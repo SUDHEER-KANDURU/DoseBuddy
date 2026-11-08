@@ -263,3 +263,17 @@ CREATE TABLE IF NOT EXISTS ai_messages (
     CONSTRAINT fk_ai_messages_conv FOREIGN KEY (conversation_id) REFERENCES ai_conversations(id) ON DELETE CASCADE,
     CONSTRAINT fk_ai_messages_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+-- Composite indexes for frequent user timeline and history queries
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='vital_records' AND index_name='idx_vital_records_user_time')=0,
+  'ALTER TABLE vital_records ADD INDEX idx_vital_records_user_time (user_id, recorded_at)', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='bmi_records' AND index_name='idx_bmi_records_user_time')=0,
+  'ALTER TABLE bmi_records ADD INDEX idx_bmi_records_user_time (user_id, created_at)', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='activities' AND index_name='idx_activities_user_time')=0,
+  'ALTER TABLE activities ADD INDEX idx_activities_user_time (user_id, created_at)', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+

@@ -3323,8 +3323,8 @@ async function renderReports(preloadedHistory) {
         dailySummary.forEach(day => {
             const dateKey = (day.date || "").substring(0, 10);
             if (!buckets[dateKey]) return; // outside our display window
-            buckets[dateKey].taken = day.takenCount || 0;
-            buckets[dateKey].missed = day.missedCount || 0;
+            buckets[dateKey].taken = day.takenCount ?? day.taken ?? 0;
+            buckets[dateKey].missed = day.missedCount ?? day.missed ?? 0;
         });
 
         const sortedKeys   = Object.keys(buckets).sort();

@@ -54,6 +54,35 @@ function unb64(value: string) {
   return Uint8Array.from(atob(normal), c => c.charCodeAt(0));
 }
 
+function safeIsoDate(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith("0000-00-00")) return null;
+    return trimmed.slice(0, 10);
+  }
+  if (value instanceof Date) {
+    return isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  }
+  const d = new Date(value as any);
+  return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
+function safeIsoDateTime(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith("0000-00-00")) return null;
+    const d = new Date(trimmed);
+    return isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  if (value instanceof Date) {
+    return isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  const d = new Date(value as any);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 async function key(secret: string) {
   let raw: Uint8Array;
   try {
@@ -134,7 +163,11 @@ async function query<T = Json[]>(
     console.error(`[DB] Query failed after ${Date.now() - queryStart}ms:`, statement.slice(0, 100));
     throw error;
   } finally {
-    await db.end();
+    try {
+      await db.end();
+    } catch {
+      // Ignore close error on dropped connection
+    }
   }
 }
 
@@ -317,9 +350,9 @@ async function upsertIntakeLog(db: any, row: {
       : [row.userId, row.medicationId, row.date, row.time, row.status, row.date, row.time, row.status, row.status];
     const [result] = await query<{ insertId: number }>(db,
       `INSERT INTO intake_logs (${columns}) VALUES (${valuesSql})
-       ON DUPLICATE KEY UPDATE status=IF(VALUES(status)='TAKEN','TAKEN',status),
+       ON DUPLICATE KEY UPDATE status=IF(VALUES(status)='TAKEN','TAKEN',IF(status IN ('TAKEN','SKIPPED'),status,VALUES(status))),
          taken_time=IF(VALUES(status)='TAKEN',NOW(),taken_time),
-         missed_time=IF(VALUES(status)='MISSED',IF(status='TAKEN',NULL,NOW()),NULL),
+         missed_time=IF(VALUES(status)='MISSED',IF(status IN ('TAKEN','SKIPPED'),NULL,NOW()),missed_time),
          updated_at=NOW(),id=LAST_INSERT_ID(id)`, values);
     return result;
   };
@@ -408,7 +441,7 @@ function logSignupFailure(phase: string, error: unknown) {
 
 async function loginBody(env: Env, user: User) {
   const base = { userId: user.id, sub: user.email };
-  const dobStr = user.dob ? (typeof user.dob === "string" ? user.dob.slice(0, 10) : new Date(user.dob).toISOString().slice(0, 10)) : null;
+  const dobStr = safeIsoDate(user.dob);
   return {
     id: user.id,
     name: user.name,
@@ -652,8 +685,8 @@ function explainFailure(outcome: string | null | undefined, category: string | n
   }
 }
 
-const mysqlDateTime = (date: Date) => date.toISOString().slice(0, 23).replace("T", " ");
-const mysqlDate = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+const mysqlDateTime = (date: Date) => isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 23).replace("T", " ");
+const mysqlDate = (value: unknown) => safeIsoDate(value) ?? "";
 
 const PRESCRIPTION_PROMPT = `You are an expert Clinical Pharmacist and Medical Prescription Document Parser specializing in outpatient, inpatient, printed EHR summaries, and doctor prescriptions.
 
@@ -3343,8 +3376,8 @@ const worker = {
             if (!Array.isArray(times)) times = [];
             times = times.filter((t: any) => t && (t.timeOfDay != null || t.time != null));
 
-            const sDate = x.start_date ? (typeof x.start_date === "string" ? x.start_date.slice(0, 10) : new Date(x.start_date).toISOString().slice(0, 10)) : null;
-            const eDate = x.end_date ? (typeof x.end_date === "string" ? x.end_date.slice(0, 10) : new Date(x.end_date).toISOString().slice(0, 10)) : null;
+            const sDate = safeIsoDate(x.start_date);
+            const eDate = safeIsoDate(x.end_date);
 
             return {
               ...x,
@@ -3420,121 +3453,131 @@ const worker = {
       // ── Intake Logs ─────────────────────────────────────────────────────
       const logsToday = path.match(/^\/api\/logs\/today\/(\d+)$/);
       if (logsToday && request.method === "GET") {
-        const target = await getUser(env, Number(logsToday[1]));
-        if (!target) return json({ message: "User not found" }, 400);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
-
-        const targetZone = canonicalTimeZone(target.time_zone);
-        const requestedDate = url.searchParams.get("date");
-        if (requestedDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
-          return json({ message: "date must be in YYYY-MM-DD format" }, 400);
-        }
-        // The dashboard supplies its local calendar date. Honor it so an
-        // account without the newer users.time_zone column can still reload
-        // adherence rows created by /logs/mark. Older clients may omit date;
-        // for those, derive it only from a stored, valid zone.
-        const todayStr = requestedDate ?? (targetZone ? zonedParts(Date.now(), targetZone).date : null);
-        if (!todayStr) return json({ message: "A date is required when the user's time zone is unavailable" }, 400);
-
-        let meds: Json[];
+        let db: any = null;
         try {
-          [meds] = await query<Json[]>(
-            env,
-            "SELECT m.id AS med_id, m.name AS med_name, m.dosage, mt.time_of_day FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND m.end_date>=?",
-            [target.id, todayStr, todayStr]
-          );
-        } catch (error) {
-          // The legacy medication read path already treats a missing `active`
-          // column as an installation that predates soft deletion. Apply that
-          // same compatibility rule here so a successful mark can be reflected
-          // after dashboard reload. Other SQL errors must still fail visibly.
-          if (!medicationSchemaNotReady(error)) throw error;
-          [meds] = await query<Json[]>(
-            env,
-            "SELECT m.id AS med_id, m.name AS med_name, m.dosage, mt.time_of_day FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.start_date<=? AND m.end_date>=?",
-            [target.id, todayStr, todayStr]
-          );
-        }
-        const [logs] = await query<Json[]>(
-          env,
-          "SELECT id, medication_id, DATE_FORMAT(date,'%Y-%m-%d') AS date, TIME_FORMAT(time,'%H:%i') AS time, status FROM intake_logs WHERE marker_user_id=? AND date=?",
-          [target.id, todayStr]
-        );
+          db = await getDbConnection(env);
+          const target = await getUser(db, Number(logsToday[1]));
+          if (!target) return json({ message: "User not found" }, 400);
+          if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
 
-        const logMap = new Map<string, Json>();
-        for (const l of logs) {
-          logMap.set(`${l.medication_id}_${l.time}`, l);
-        }
+          const targetZone = canonicalTimeZone(target.time_zone);
+          const requestedDate = url.searchParams.get("date");
+          if (requestedDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
+            return json({ message: "date must be in YYYY-MM-DD format" }, 400);
+          }
+          // The dashboard supplies its local calendar date. Honor it so an
+          // account without the newer users.time_zone column can still reload
+          // adherence rows created by /logs/mark. Older clients may omit date;
+          // for those, derive it only from a stored, valid zone.
+          const todayStr = requestedDate ?? (targetZone ? zonedParts(Date.now(), targetZone).date : null);
+          if (!todayStr) return json({ message: "A date is required when the user's time zone is unavailable" }, 400);
 
-        // Build an occurrence map for the same user+date so we can return
-        // occurrence_id, occurrence_state, and snooze_until in each dose item.
-        // Wrapped in try/catch with optionalTableMissing and columnMissing guards
-        // so legacy schemas (without dose_occurrences or without snooze_until)
-        // degrade gracefully.
-        const occurrenceMap = new Map<string, Json>();
-        try {
-          let occRows: Json[] | undefined;
+          let meds: Json[];
           try {
-            const [rows] = await query<Json[]>(
-              env,
-              "SELECT id AS occurrence_id, medication_id, TIME_FORMAT(local_time,'%H:%i') AS local_time, state, snooze_until FROM dose_occurrences WHERE user_id=? AND local_date=?",
-              [target.id, todayStr]
+            [meds] = await query<Json[]>(
+              db,
+              "SELECT m.id AS med_id, m.name AS med_name, m.dosage, mt.time_of_day FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL)",
+              [target.id, todayStr, todayStr]
             );
-            occRows = rows;
-          } catch (columnErr) {
-            if (!columnMissing(columnErr, "snooze_until")) throw columnErr;
-            const [fallbackRows] = await query<Json[]>(
-              env,
-              "SELECT id AS occurrence_id, medication_id, TIME_FORMAT(local_time,'%H:%i') AS local_time, state FROM dose_occurrences WHERE user_id=? AND local_date=?",
-              [target.id, todayStr]
+          } catch (error) {
+            // The legacy medication read path already treats a missing `active`
+            // column as an installation that predates soft deletion. Apply that
+            // same compatibility rule here so a successful mark can be reflected
+            // after dashboard reload. Other SQL errors must still fail visibly.
+            if (!medicationSchemaNotReady(error)) throw error;
+            [meds] = await query<Json[]>(
+              db,
+              "SELECT m.id AS med_id, m.name AS med_name, m.dosage, mt.time_of_day FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL)",
+              [target.id, todayStr, todayStr]
             );
-            occRows = fallbackRows;
           }
-          if (Array.isArray(occRows)) {
-            for (const o of occRows) {
-              occurrenceMap.set(`${o.medication_id}_${o.local_time}`, o);
+          const [logs] = await query<Json[]>(
+            db,
+            "SELECT id, medication_id, DATE_FORMAT(date,'%Y-%m-%d') AS date, TIME_FORMAT(time,'%H:%i') AS time, status FROM intake_logs WHERE marker_user_id=? AND date=?",
+            [target.id, todayStr]
+          );
+
+          const logMap = new Map<string, Json>();
+          for (const l of logs) {
+            logMap.set(`${l.medication_id}_${l.time}`, l);
+          }
+
+          // Build an occurrence map for the same user+date so we can return
+          // occurrence_id, occurrence_state, and snooze_until in each dose item.
+          // Wrapped in try/catch with optionalTableMissing and columnMissing guards
+          // so legacy schemas (without dose_occurrences or without snooze_until)
+          // degrade gracefully.
+          const occurrenceMap = new Map<string, Json>();
+          try {
+            let occRows: Json[] | undefined;
+            try {
+              const [rows] = await query<Json[]>(
+                db,
+                "SELECT id AS occurrence_id, medication_id, TIME_FORMAT(local_time,'%H:%i') AS local_time, state, snooze_until FROM dose_occurrences WHERE user_id=? AND local_date=?",
+                [target.id, todayStr]
+              );
+              occRows = rows;
+            } catch (columnErr) {
+              if (!columnMissing(columnErr, "snooze_until")) throw columnErr;
+              const [fallbackRows] = await query<Json[]>(
+                db,
+                "SELECT id AS occurrence_id, medication_id, TIME_FORMAT(local_time,'%H:%i') AS local_time, state FROM dose_occurrences WHERE user_id=? AND local_date=?",
+                [target.id, todayStr]
+              );
+              occRows = fallbackRows;
             }
+            if (Array.isArray(occRows)) {
+              for (const o of occRows) {
+                occurrenceMap.set(`${o.medication_id}_${o.local_time}`, o);
+              }
+            }
+          } catch (occErr) {
+            if (!optionalTableMissing(occErr, "dose_occurrences")) throw occErr;
+            // Legacy schema: no occurrence data available — occurrenceMap stays empty.
           }
-        } catch (occErr) {
-          if (!optionalTableMissing(occErr, "dose_occurrences")) throw occErr;
-          // Legacy schema: no occurrence data available — occurrenceMap stays empty.
+
+          const doses = meds.map(m => {
+            const timeParts = String(m.time_of_day || "00:00").split(":");
+            const rawTime = `${timeParts[0].padStart(2, "0")}:${(timeParts[1] || "00").padStart(2, "0")}`;
+            const foundLog = logMap.get(`${m.med_id}_${rawTime}`);
+            const foundOcc = occurrenceMap.get(`${m.med_id}_${rawTime}`);
+            let status = "PENDING";
+            let logId = null;
+
+            if (foundLog) {
+              status = String(foundLog.status).toUpperCase();
+              logId = foundLog.id;
+            }
+
+            // occurrence_state from dose_occurrences takes precedence when available
+            // because it is the authoritative ledger. Fall back to intake_log status.
+            const occurrenceState: string | null = foundOcc ? String(foundOcc.state) : null;
+            const snoozeUntil: string | null = safeIsoDateTime(foundOcc?.snooze_until);
+
+            return {
+              id: logId,
+              date: todayStr,
+              time: rawTime,
+              medicationId: m.med_id,
+              medicationName: m.med_name,
+              dosage: m.dosage,
+              status,
+              occurrence_id: foundOcc ? Number(foundOcc.occurrence_id) : null,
+              occurrence_state: occurrenceState,
+              snooze_until: snoozeUntil
+            };
+          });
+
+          doses.sort((a, b) => a.time.localeCompare(b.time));
+          return json(doses);
+        } catch (error) {
+          console.error(`[Logs Today] Error loading today doses for user ${logsToday[1]}:`, error instanceof Error ? error.message : error);
+          return json({ message: "Unable to load scheduled doses" }, 500);
+        } finally {
+          if (db) {
+            try { await db.end(); } catch {}
+          }
         }
-
-        const doses = meds.map(m => {
-          const rawTime = String(m.time_of_day || "00:00:00").substring(0, 5);
-          const foundLog = logMap.get(`${m.med_id}_${rawTime}`);
-          const foundOcc = occurrenceMap.get(`${m.med_id}_${rawTime}`);
-          let status = "PENDING";
-          let logId = null;
-
-          if (foundLog) {
-            status = String(foundLog.status).toUpperCase();
-            logId = foundLog.id;
-          }
-
-          // occurrence_state from dose_occurrences takes precedence when available
-          // because it is the authoritative ledger. Fall back to intake_log status.
-          const occurrenceState: string | null = foundOcc ? String(foundOcc.state) : null;
-          const snoozeUntil: string | null = foundOcc?.snooze_until
-            ? new Date(foundOcc.snooze_until).toISOString()
-            : null;
-
-          return {
-            id: logId,
-            date: todayStr,
-            time: rawTime,
-            medicationId: m.med_id,
-            medicationName: m.med_name,
-            dosage: m.dosage,
-            status,
-            occurrence_id: foundOcc ? Number(foundOcc.occurrence_id) : null,
-            occurrence_state: occurrenceState,
-            snooze_until: snoozeUntil
-          };
-        });
-
-        doses.sort((a, b) => a.time.localeCompare(b.time));
-        return json(doses);
       }
 
       if (path === "/api/logs/mark" && request.method === "POST") {
@@ -3587,7 +3630,7 @@ const worker = {
             }
             const logResult = await upsertIntakeLog(db, {
               occurrenceId,
-              userId: Number(actor.id),
+              userId: Number(med.user_id),
               medicationId: Number(med.id),
               date: b.date,
               time: localTime,
@@ -3602,7 +3645,7 @@ const worker = {
                 : `Missed ${med.name} (${med.dosage}) scheduled for ${localTime}`;
               const activityType = status === "TAKEN" ? "DOSE_TAKEN" : status === "SKIPPED" ? "DOSE_SKIPPED" : "DOSE_MISSED";
               await query(db, "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,?,?,?,?,NOW())",
-                [actor.id, activityType, activityMsg, "INTAKE_LOG", logResult.insertId]);
+                [Number(med.user_id), activityType, activityMsg, "INTAKE_LOG", logResult.insertId]);
             }
             return { success: true, logId: logResult.insertId };
           });
@@ -3627,7 +3670,9 @@ const worker = {
       }
 
       if (path === "/api/logs/mark-missed-batch" && request.method === "POST") {
-        const { body: b } = await requestBody(request);
+        const { body: b, error: parseError } = await requestBody(request);
+        if (parseError) return json({ message: "Invalid JSON in request body" }, 400);
+
         const list = Array.isArray(b)
           ? b
           : Array.isArray((b as any)?.doses)
@@ -3637,133 +3682,203 @@ const worker = {
           : (b as any)?.medicationId
           ? [b]
           : [];
+
+        if (list.length === 0) {
+          return json({ created: 0 });
+        }
+
+        // Deduplicate batch items by medId + date + time
+        const seenKeys = new Set<string>();
+        const uniqueList: any[] = [];
+        for (const item of list) {
+          const medId = Number(item?.medicationId ?? item?.medId);
+          const rawTime = String(item?.time || "");
+          const [h, m_min] = rawTime.split(":");
+          const localTime = (h && m_min !== undefined) ? `${String(h).padStart(2, "0")}:${String(m_min).slice(0, 2).padStart(2, "0")}` : rawTime.substring(0, 5);
+          const dateStr = String(item?.date || "");
+          const key = `${medId}_${dateStr}_${localTime}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            uniqueList.push({ ...item, medId, localTime, dateStr });
+          }
+        }
+
         let created = 0;
         let dispatchPending = 0;
+        let processed = 0;
+        let skipped = 0;
+        let failed = 0;
         let db: any = null;
+
         try {
           db = await getDbConnection(env);
-          for (const req of list) {
-            const medId = Number(req?.medicationId ?? req?.medId);
-            if (!medId || isNaN(medId) || typeof req.date !== "string" || typeof req.time !== "string") continue;
-            const localTime = String(req.time).substring(0, 5);
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(req.date) || !/^\d{2}:\d{2}$/.test(localTime)) continue;
+          let evaluatedAccessCount = 0;
+          let accessDeniedCount = 0;
 
-            const transition = await transact(db, async () => {
-              const med = await findActiveScheduledMedication(db, medId, req.date, localTime);
-              if (!med) return null;
-              const owner = await getUser(db, Number(med.user_id));
-              if (!owner || !accessible(actor, owner)) throw new Error("Access denied");
-              const zone = canonicalTimeZone(owner.time_zone) ?? "UTC";
-              const scheduledInstant = resolveLocalOccurrence(req.date, localTime, zone);
-              if (Date.now() < scheduledInstant.getTime() + 60_000) return null;
+          for (const req of uniqueList) {
+            const medId = req.medId;
+            if (!medId || isNaN(medId) || typeof req.dateStr !== "string" || typeof req.localTime !== "string") {
+              skipped++;
+              continue;
+            }
+            const localTime = req.localTime;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(req.dateStr) || !/^\d{2}:\d{2}$/.test(localTime)) {
+              skipped++;
+              continue;
+            }
 
-              // Check existing intake_logs: never overwrite TAKEN or SKIPPED, and skip if already MISSED
-              const [existingLogs] = await query<any[]>(db,
-                "SELECT id, status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? ORDER BY id DESC LIMIT 1 FOR UPDATE",
-                [med.user_id, med.id, req.date, localTime]);
-              const existingLogStatus = (existingLogs?.[0]?.status || "").toUpperCase();
-              if (existingLogStatus === "TAKEN" || existingLogStatus === "SKIPPED") {
-                return null;
-              }
+            try {
+              const transition = await transact(db, async () => {
+                const med = await findActiveScheduledMedication(db, medId, req.date, localTime);
+                if (!med) return null;
+                const owner = await getUser(db, Number(med.user_id));
+                if (!owner || !accessible(actor, owner)) {
+                  evaluatedAccessCount++;
+                  accessDeniedCount++;
+                  throw new Error("Access denied");
+                }
+                evaluatedAccessCount++;
 
-              const scheduleVersion = Number(med.schedule_version ?? 1);
-              let occurrenceId: number | null = null;
-              let changed = true;
-
-              try {
-                occurrenceId = await upsertOccurrence(db, {
-                  medicationId: Number(med.id),
-                  userId: Number(med.user_id),
-                  scheduleVersion,
-                  localDate: req.date,
-                  localTime,
-                  scheduledAtUtc: mysqlDateTime(scheduledInstant)
-                });
-
-                // Do not mark missed if currently snoozed
+                const zone = canonicalTimeZone(owner.time_zone) ?? "UTC";
+                let scheduledInstant: Date;
                 try {
-                  const [occRows] = await db.query(
-                    "SELECT state, snooze_until FROM dose_occurrences WHERE id=? FOR UPDATE",
-                    [occurrenceId]
-                  );
-                  const occRow = occRows?.[0];
-                  if (occRow) {
-                    if (occRow.state && occRow.state !== "PENDING") {
-                      return null;
-                    }
-                    if (occRow.snooze_until) {
-                      const snoozeTime = new Date(occRow.snooze_until).getTime();
-                      if (!isNaN(snoozeTime) && snoozeTime > Date.now()) {
-                        return null;
-                      }
-                    }
-                  }
-                } catch (snoozeErr) {
-                  if (!columnMissing(snoozeErr, "snooze_until") && !optionalTableMissing(snoozeErr, "dose_occurrences")) {
-                    throw snoozeErr;
-                  }
+                  scheduledInstant = resolveLocalOccurrence(req.date, localTime, zone);
+                } catch {
+                  return null;
+                }
+                if (Date.now() < scheduledInstant.getTime() + 60_000) return null;
+
+                // Check existing intake_logs: never overwrite TAKEN or SKIPPED, and skip if already MISSED
+                const [existingLogs] = await query<any[]>(db,
+                  "SELECT id, status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? ORDER BY id DESC LIMIT 1 FOR UPDATE",
+                  [med.user_id, med.id, req.date, localTime]);
+                const existingLogStatus = (existingLogs?.[0]?.status || "").toUpperCase();
+                if (existingLogStatus === "TAKEN" || existingLogStatus === "SKIPPED") {
+                  return null;
                 }
 
-                changed = await markOccurrenceMissed(db, occurrenceId);
-              } catch (occErr) {
-                if (!optionalTableMissing(occErr, "dose_occurrences")) throw occErr;
-                occurrenceId = null;
-              }
+                const scheduleVersion = Number(med.schedule_version ?? 1);
+                let occurrenceId: number | null = null;
+                let changed = true;
 
-              // Idempotency: if dose_occurrences was present and unchanged, or intake_logs was already MISSED, do not duplicate
-              if (!changed || existingLogStatus === "MISSED") {
-                return null;
-              }
+                try {
+                  occurrenceId = await upsertOccurrence(db, {
+                    medicationId: Number(med.id),
+                    userId: Number(med.user_id),
+                    scheduleVersion,
+                    localDate: req.date,
+                    localTime,
+                    scheduledAtUtc: mysqlDateTime(scheduledInstant)
+                  });
 
-              const log = await upsertIntakeLog(db, {
-                occurrenceId,
-                userId: Number(med.user_id),
-                medicationId: Number(med.id),
-                date: req.date,
-                time: localTime,
-                scheduledAt: mysqlDateTime(scheduledInstant),
-                status: "MISSED"
+                  // Do not mark missed if currently snoozed
+                  try {
+                    const [occRows] = await db.query(
+                      "SELECT state, snooze_until FROM dose_occurrences WHERE id=? FOR UPDATE",
+                      [occurrenceId]
+                    );
+                    const occRow = occRows?.[0];
+                    if (occRow) {
+                      if (occRow.state && occRow.state !== "PENDING") {
+                        return null;
+                      }
+                      if (occRow.snooze_until) {
+                        const snoozeTime = new Date(occRow.snooze_until).getTime();
+                        if (!isNaN(snoozeTime) && snoozeTime > Date.now()) {
+                          return null;
+                        }
+                      }
+                    }
+                  } catch (snoozeErr) {
+                    if (!columnMissing(snoozeErr, "snooze_until") && !optionalTableMissing(snoozeErr, "dose_occurrences")) {
+                      throw snoozeErr;
+                    }
+                  }
+
+                  changed = await markOccurrenceMissed(db, occurrenceId);
+                } catch (occErr) {
+                  if (!optionalTableMissing(occErr, "dose_occurrences")) throw occErr;
+                  occurrenceId = null;
+                }
+
+                // Idempotency: if dose_occurrences was present and unchanged, or intake_logs was already MISSED, do not duplicate
+                if (!changed || existingLogStatus === "MISSED") {
+                  return null;
+                }
+
+                const log = await upsertIntakeLog(db, {
+                  occurrenceId,
+                  userId: Number(med.user_id),
+                  medicationId: Number(med.id),
+                  date: req.date,
+                  time: localTime,
+                  scheduledAt: mysqlDateTime(scheduledInstant),
+                  status: "MISSED"
+                });
+
+                await query(db,
+                  "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,'DOSE_MISSED',?,'INTAKE_LOG',?,NOW())",
+                  [med.user_id, `Missed ${med.name} (${med.dosage}) scheduled for ${localTime}`, log.insertId]
+                );
+
+                const dose = {
+                  occurrence_id: occurrenceId,
+                  medication_id: Number(med.id),
+                  user_id: Number(med.user_id),
+                  schedule_version: scheduleVersion,
+                  local_date: req.date,
+                  time_str: localTime,
+                  scheduled_at_utc: mysqlDateTime(scheduledInstant),
+                  medication_name: String(med.name),
+                  dosage: String(med.dosage),
+                  event_type: "MISSED"
+                };
+                return dose;
               });
 
-              await query(db,
-                "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,'DOSE_MISSED',?,'INTAKE_LOG',?,NOW())",
-                [med.user_id, `Missed ${med.name} (${med.dosage}) scheduled for ${localTime}`, log.insertId]
-              );
-
-              const dose = {
-                occurrence_id: occurrenceId,
-                medication_id: Number(med.id),
-                user_id: Number(med.user_id),
-                schedule_version: scheduleVersion,
-                local_date: req.date,
-                time_str: localTime,
-                scheduled_at_utc: mysqlDateTime(scheduledInstant),
-                medication_name: String(med.name),
-                dosage: String(med.dosage),
-                event_type: "MISSED"
-              };
-              return dose;
-            });
-
-            if (transition && transition.occurrence_id) {
-              created++;
-              try {
-                await worker.sendDoseNotification(env, db, transition);
-              } catch (error) {
-                dispatchPending++;
-                console.error(`[DoseBuddy API] Missed notification queued for scheduler recovery (${transition.occurrence_id}):`, error instanceof Error ? error.message : "unknown");
+              processed++;
+              if (transition && transition.occurrence_id) {
+                created++;
+                try {
+                  await worker.sendDoseNotification(env, db, transition);
+                } catch (error) {
+                  dispatchPending++;
+                  console.error(`[DoseBuddy API] Missed notification queued for scheduler recovery (${transition.occurrence_id}):`, error instanceof Error ? error.message : "unknown");
+                }
+              } else if (transition) {
+                created++;
+              } else {
+                skipped++;
               }
-            } else if (transition) {
-              created++;
+            } catch (doseErr) {
+              const msg = doseErr instanceof Error ? doseErr.message : String(doseErr);
+              if (msg === "Access denied") {
+                failed++;
+              } else {
+                console.error(`[DoseBuddy API] mark-missed-batch item error for medId=${medId}:`, msg);
+                failed++;
+              }
             }
           }
+
+          if (evaluatedAccessCount > 0 && accessDeniedCount === evaluatedAccessCount && created === 0 && processed === 0) {
+            return json({ message: "Access denied" }, 403);
+          }
+
+          const wantsDetails = url.searchParams.get("details") === "true" || Boolean((b as any)?.details);
+          if (wantsDetails) {
+            return json({ created, processed, skipped, failed, ...(dispatchPending ? { dispatchPending } : {}) });
+          }
+
           return json(dispatchPending ? { created, dispatchPending } : { created });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Unable to mark dose missed";
           console.error("[DoseBuddy API] mark-missed-batch error:", message);
-          return json({ message }, message === "Access denied" ? 403 : 400);
+          return json({ message }, message === "Access denied" ? 403 : 500);
         } finally {
-          if (db) await db.end();
+          if (db) {
+            try { await db.end(); } catch {}
+          }
         }
       }
 
@@ -4136,11 +4251,11 @@ const worker = {
           countMap.set(c.day_str, { taken: Number(c.taken || 0), missed: Number(c.missed || 0) });
         }
 
-        const result: Array<{ date: string; taken: number; missed: number }> = [];
+        const result: Array<{ date: string; taken: number; missed: number; takenCount: number; missedCount: number }> = [];
         for (let i = days - 1; i >= 0; i--) {
           const dStr = addLocalDays(today, -i);
           const c = countMap.get(dStr) || { taken: 0, missed: 0 };
-          result.push({ date: dStr, taken: c.taken, missed: c.missed });
+          result.push({ date: dStr, taken: c.taken, missed: c.missed, takenCount: c.taken, missedCount: c.missed });
         }
 
         return json(result);
@@ -4455,7 +4570,7 @@ const worker = {
         if (!accessible(actor, target)) return plain("Access denied", 403);
         if (request.method === "GET") {
           const { password_hash, ...safe } = target;
-          const dobStr = safe.dob ? (typeof safe.dob === "string" ? safe.dob.slice(0, 10) : new Date(safe.dob).toISOString().slice(0, 10)) : null;
+          const dobStr = safe.dob ? safeIsoDate(safe.dob) : null;
           return json({ ...safe, dob: dobStr, patientEmail: target.patient_email, emergencyContact: target.emergency_contact, acceptedTerms: Boolean(target.accepted_terms), timeZone: target.time_zone ?? null });
         }
         if (request.method === "PUT") {
@@ -4467,7 +4582,7 @@ const worker = {
             [b.name ?? target.name, b.phone ?? null, dobVal, b.gender ?? null, b.emergencyContact ?? null, target.id]
           );
           const { password_hash, ...safe } = (await getUser(env, target.id))!;
-          const dobStr = safe.dob ? (typeof safe.dob === "string" ? safe.dob.slice(0, 10) : new Date(safe.dob).toISOString().slice(0, 10)) : null;
+          const dobStr = safe.dob ? safeIsoDate(safe.dob) : null;
           return json({ ...safe, dob: dobStr, patientEmail: safe.patient_email, emergencyContact: safe.emergency_contact, acceptedTerms: Boolean(safe.accepted_terms), timeZone: safe.time_zone ?? null });
         }
       }
@@ -4489,7 +4604,7 @@ const worker = {
         console.error(`[Worker] ${request.method} ${path} - Error after ${duration}ms:`, e instanceof Error ? e.message : "unknown");
       }
       console.error("DoseBuddy Worker error", e instanceof Error ? e.message : "unknown");
-      return json({ message: "Internal server error", error: e instanceof Error ? e.message : String(e) }, 500);
+      return json({ message: "Internal server error" }, 500);
     } finally {
       const duration = Date.now() - startTime;
       if (path.includes('/medications/add') || path.includes('/logs/mark')) {

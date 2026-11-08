@@ -94,14 +94,31 @@ export async function markOccurrenceSkipped(db: SqlConnection, occurrenceId: num
   return updateOccurrenceState(db, "SKIPPED", occurrenceId, ["skipped_at", "updated_at"], "state='PENDING'");
 }
 
+function isDeadlockError(error: unknown): boolean {
+  const e = error as { code?: unknown; errno?: unknown };
+  return e?.code === "ER_LOCK_DEADLOCK" || e?.errno === 1213 || e?.code === "ER_LOCK_WAIT_TIMEOUT" || e?.errno === 1205;
+}
+
 export async function transact<T>(db: SqlConnection, operation: () => Promise<T>): Promise<T> {
-  await db.beginTransaction();
-  try {
-    const result = await operation();
-    await db.commit();
-    return result;
-  } catch (error) {
-    await db.rollback();
-    throw error;
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    await db.beginTransaction();
+    try {
+      const result = await operation();
+      await db.commit();
+      return result;
+    } catch (error) {
+      try {
+        await db.rollback();
+      } catch {
+        // Rollback failure shouldn't mask the underlying transaction error
+      }
+      if (isDeadlockError(error) && attempt < maxAttempts) {
+        await new Promise(resolve => setTimeout(resolve, 25 * attempt));
+        continue;
+      }
+      throw error;
+    }
   }
+  throw new Error("Transaction failed after retry attempts");
 }
