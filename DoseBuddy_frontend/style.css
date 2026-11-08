@@ -1502,29 +1502,32 @@ tr.due-now { animation: pulse-row 2s ease infinite; }
 
 .auth-page {
   display: grid;
-  grid-template-columns: minmax(360px, 460px) minmax(380px, 500px);
-  width: 100%;
-  max-width: 960px;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  width: min(1100px, calc(100vw - 64px));
+  max-width: 1100px;
+  min-height: 720px;
   background: #E4DDD3;
   border-radius: 28px;
   overflow: hidden;
   box-shadow: 0 20px 50px rgba(26, 23, 20, 0.12), 0 4px 16px rgba(26, 23, 20, 0.05);
   border: 1px solid var(--border);
   margin: auto;
-  min-height: 600px;
-  transition: max-width var(--transition);
+  box-sizing: border-box;
+  transition: max-width var(--transition), width var(--transition);
 }
 
 .auth-page:has(.auth-card-wide) {
-  max-width: 1020px;
-  grid-template-columns: minmax(360px, 460px) minmax(420px, 560px);
+  width: min(1160px, calc(100vw - 48px));
+  max-width: 1160px;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
 }
 
 /* ── Left Brand Panel ────────────────────────────────────────── */
 .auth-brand-panel {
+  min-width: 0;
   background: #087f78;
   color: #ffffff;
-  padding: 36px 32px 28px 32px;
+  padding: 44px 38px 32px 38px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1643,9 +1646,10 @@ tr.due-now { animation: pulse-row 2s ease infinite; }
 
 /* ── Right Authentication Panel ──────────────────────────────── */
 .auth-card {
+  min-width: 0;
   width: 100%;
   background: var(--bg);
-  padding: 38px 40px;
+  padding: 44px 48px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -3788,13 +3792,7 @@ body.dark-mode .brand-logo-circle {
   transition: opacity var(--transition), transform var(--transition);
 }
 
-.auth-card-wide {
-  max-width: 520px;
-}
-
-.auth-page {
-  max-width: 520px;
-}
+/* Legacy 520px card override removed for split-screen responsiveness */
 
 #login-header { margin-bottom: var(--space-4); }
 
@@ -5112,8 +5110,9 @@ body.dark-mode #auth-view {
 
 #auth-view .auth-card,
 body.dark-mode #auth-view .auth-card {
-  background: linear-gradient(160deg, #f5f1ec 80%, rgba(0,161,155,0.04) 100%) !important;
-  border: 1px solid #cfc8be !important;
+  background: var(--bg, #E4DDD3) !important;
+  border: none !important;
+  box-shadow: none !important;
   color: #1a1714 !important;
 }
 

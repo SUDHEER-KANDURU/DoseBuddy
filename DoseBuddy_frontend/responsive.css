@@ -2108,14 +2108,37 @@ body.dark-mode #auth-view select:focus {
   }
 }
 
+/* ── Laptop Responsive Rules (1024px–1280px) ───────────────── */
+@media (max-width: 1280px) and (min-width: 961px) {
+  .auth-page {
+    width: min(1020px, calc(100vw - 48px)) !important;
+    min-height: 680px !important;
+  }
+  .auth-brand-panel {
+    padding: 36px 30px 28px 30px !important;
+  }
+  .auth-card {
+    padding: 38px 36px !important;
+  }
+  .auth-illustration-card {
+    max-width: 350px !important;
+  }
+}
+
 /* ── Split Screen Auth Layout Responsive Rules ───────────────── */
 @media (max-width: 960px) {
+  #auth-view.active {
+    padding: 24px 16px !important;
+  }
   .auth-page {
     grid-template-columns: 1fr !important;
-    max-width: 480px !important;
+    width: 100% !important;
+    max-width: 500px !important;
     border-radius: 20px !important;
     min-height: auto !important;
     margin: 16px auto !important;
+    padding: 0 !important;
+    overflow: hidden !important;
   }
   .auth-brand-panel {
     padding: 24px 22px 20px 22px !important;
@@ -2152,8 +2175,11 @@ body.dark-mode #auth-view select:focus {
     align-items: flex-start !important;
   }
   .auth-page {
+    width: 100% !important;
+    max-width: 100% !important;
     margin: 8px auto 20px !important;
     border-radius: 16px !important;
+    padding: 0 !important;
   }
   .auth-brand-panel {
     padding: 20px 16px 16px 16px !important;
