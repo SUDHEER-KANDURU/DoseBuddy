@@ -59,6 +59,7 @@ public class ScheduledDoseService {
         Map<LocalDate, MutableDailyCounts> daily = new LinkedHashMap<>();
         Map<String, Integer> missedByMedicine = new HashMap<>();
         int taken = 0;
+        int skipped = 0;
         int missed = 0;
         int pending = 0;
 
@@ -89,6 +90,7 @@ public class ScheduledDoseService {
                             counts.missed++;
                             missedByMedicine.merge(medication.getName(), 1, Integer::sum);
                         }
+                        case "SKIPPED" -> { skipped++; counts.skipped++; }
                         default -> { pending++; counts.pending++; }
                     }
                 }
@@ -99,19 +101,19 @@ public class ScheduledDoseService {
         Map<LocalDate, DailyCounts> immutableDaily = new LinkedHashMap<>();
         Set<LocalDate> perfectDays = new HashSet<>();
         daily.forEach((date, counts) -> {
-            DailyCounts value = new DailyCounts(counts.total, counts.taken, counts.missed, counts.pending);
+            DailyCounts value = new DailyCounts(counts.total, counts.taken, counts.skipped, counts.missed, counts.pending);
             immutableDaily.put(date, value);
             if (counts.total > 0 && counts.taken == counts.total) perfectDays.add(date);
         });
 
-        int completed = taken + missed;
+        int completed = taken + skipped + missed;
         double adherence = completed == 0 ? 0.0
                 : Math.round((taken * 1000.0) / completed) / 10.0;
         Map.Entry<String, Integer> mostMissed = missedByMedicine.entrySet().stream()
                 .max(Map.Entry.comparingByValue()).orElse(null);
 
         return new Summary(start, end, doses, immutableDaily, perfectDays,
-                doses.size(), taken, missed, pending, adherence,
+                doses.size(), taken, skipped, missed, pending, adherence,
                 mostMissed == null ? "-" : mostMissed.getKey(),
                 mostMissed == null ? 0 : mostMissed.getValue());
     }
@@ -126,8 +128,9 @@ public class ScheduledDoseService {
     }
 
     private static int priority(String status) {
-        if ("TAKEN".equalsIgnoreCase(status)) return 3;
-        if ("MISSED".equalsIgnoreCase(status)) return 2;
+        if ("TAKEN".equalsIgnoreCase(status)) return 4;
+        if ("MISSED".equalsIgnoreCase(status)) return 3;
+        if ("SKIPPED".equalsIgnoreCase(status)) return 2;
         return 1;
     }
 
@@ -135,6 +138,7 @@ public class ScheduledDoseService {
                                         LocalDateTime now) {
         if (log != null && "TAKEN".equalsIgnoreCase(log.getStatus())) return "TAKEN";
         if (log != null && "MISSED".equalsIgnoreCase(log.getStatus())) return "MISSED";
+        if (log != null && "SKIPPED".equalsIgnoreCase(log.getStatus())) return "SKIPPED";
         return LocalDateTime.of(date, time).isAfter(now) ? "PENDING" : "MISSED";
     }
 
@@ -147,6 +151,7 @@ public class ScheduledDoseService {
     private static class MutableDailyCounts {
         int total;
         int taken;
+        int skipped;
         int missed;
         int pending;
     }
@@ -154,16 +159,16 @@ public class ScheduledDoseService {
     public record Dose(Long logId, Long medicationId, String medicationName, String dosage,
                        LocalDate date, LocalTime time, String status) {}
 
-    public record DailyCounts(int total, int taken, int missed, int pending) {}
+    public record DailyCounts(int total, int taken, int skipped, int missed, int pending) {}
 
     public record Summary(LocalDate start, LocalDate end, List<Dose> doses,
                           Map<LocalDate, DailyCounts> daily, Set<LocalDate> perfectDays,
-                          int total, int taken, int missed, int pending,
+                          int total, int taken, int skipped, int missed, int pending,
                           double adherencePercentage, String mostMissedMedicine,
                           int mostMissedCount) {
         static Summary empty(LocalDate start, LocalDate end) {
             return new Summary(start, end, List.of(), Map.of(), Set.of(),
-                    0, 0, 0, 0, 0.0, "-", 0);
+                    0, 0, 0, 0, 0, 0.0, "-", 0);
         }
     }
 }

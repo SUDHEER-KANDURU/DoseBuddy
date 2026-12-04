@@ -697,7 +697,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setupAiHandlers();
     setupBmiCalculator();
     setupVitals();
-    setupSymptomDiary();
+    setupDoctorHealthReport();
     setupHamburgerMenu();
     setupThemeFromStorage();
     setupNotificationsUI();
@@ -789,7 +789,7 @@ function switchView(viewId) {
     // refresh token).  If either is missing, force the user to the login screen.
     const protectedViews = [
         "dashboard-view", "add-medicine-view", "reports-view",
-        "history-view", "bmi-view", "vitals-view", "symptoms-view",
+        "history-view", "bmi-view", "vitals-view",
         "ai-view", "profile-view", "notifications-view"
     ];
     if (protectedViews.includes(viewId) && (!currentUser || !getRefreshToken())) {
@@ -819,109 +819,7 @@ function switchView(viewId) {
         renderReports();
     } else if (viewId === "vitals-view") {
         renderVitalsView();
-    } else if (viewId === "symptoms-view") {
-        loadSymptomEntries();
     }
-}
-
-function setupSymptomDiary() {
-    const form = document.getElementById("symptom-form");
-    if (!form) return;
-    const severity = document.getElementById("symptom-severity");
-    severity?.addEventListener("input", () => { document.getElementById("symptom-severity-label").textContent = `${severity.value} of 10`; });
-    const onset = document.getElementById("symptom-onset");
-    if (onset) { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); onset.value = now.toISOString().slice(0,16); }
-    document.getElementById("symptoms-retry")?.addEventListener("click", loadSymptomEntries);
-    form.addEventListener("submit", async event => {
-        event.preventDefault();
-        const error = document.getElementById("symptom-form-error"); error.textContent = "";
-        const button = document.getElementById("symptom-submit");
-        const onsetValue = document.getElementById("symptom-onset").value;
-        const onsetDate = new Date(onsetValue);
-        if (Number.isNaN(onsetDate.getTime()) || symptomLocalInputValue(onsetDate) !== onsetValue) {
-            error.textContent = "Choose a valid local date and time."; return;
-        }
-        button.disabled = true;
-        const duration = document.getElementById("symptom-duration").value;
-        const medication = document.getElementById("symptom-medication").value;
-        const payload = {
-            symptom: document.getElementById("symptom-name").value.trim(),
-            severity: Number(severity.value),
-            onsetAt: onsetDate.toISOString(),
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-            durationMinutes: duration ? Number(duration) : null,
-            medicationId: medication ? Number(medication) : null,
-            possibleSideEffect: document.getElementById("symptom-side-effect").checked,
-            status: document.getElementById("symptom-status").value,
-            notes: document.getElementById("symptom-notes").value.trim()
-        };
-        try {
-            const response = await authFetch(`${API_BASE}/symptoms`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
-            const body = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(body.message || "Could not save this entry.");
-            form.reset(); severity.value = "5"; document.getElementById("symptom-severity-label").textContent = "5 of 10";
-            const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); onset.value = now.toISOString().slice(0,16);
-            showToast("Symptom entry saved.", "success", 3000); await loadSymptomEntries();
-        } catch (e) { error.textContent = e.message || "Could not save this entry. Please try again."; }
-        finally { button.disabled = false; }
-    });
-    loadSymptomMedications();
-}
-
-async function loadSymptomMedications() {
-    const select = document.getElementById("symptom-medication"); if (!select || !currentUser) return;
-    try {
-        const response = await authFetch(`${API_BASE}/symptoms/medications`);
-        if (!response.ok) return;
-        const meds = await response.json();
-        (Array.isArray(meds) ? meds : []).forEach(med => {
-            const option = document.createElement("option"); option.value = med.id; option.textContent = med.name || "Medication"; select.appendChild(option);
-        });
-    } catch (_) { /* Medication association remains optional if the list is unavailable. */ }
-}
-
-async function loadSymptomEntries() {
-    const loading=document.getElementById("symptoms-loading"), list=document.getElementById("symptoms-list"), empty=document.getElementById("symptoms-empty"), error=document.getElementById("symptoms-load-error");
-    if(!currentUser||!list)return;
-    loading.hidden=false;empty.hidden=true;error.hidden=true;list.replaceChildren();
-    try {
-        const response=await authFetch(`${API_BASE}/symptoms`); if(!response.ok) throw new Error("load failed");
-        const entries=await response.json(); loading.hidden=true;
-        if(!Array.isArray(entries)||entries.length===0){empty.hidden=false;return;}
-        entries.forEach(entry=>{
-            const article=document.createElement("article");article.className="symptom-entry";
-            const title=document.createElement("h4");title.textContent=entry.symptom;
-            const meta=document.createElement("p");meta.className="symptom-entry-meta";
-            const onsetText=formatSymptomOnset(entry.onsetAt,entry.timeZone);
-            meta.textContent=`${Number(entry.severity)}/10 · ${onsetText} · ${entry.status==="RESOLVED"?"Resolved":"Ongoing"}`;
-            const note=document.createElement("p");note.textContent=entry.notes||"";
-            const flags=document.createElement("p");flags.className="symptom-entry-meta";
-            flags.textContent=[entry.possibleSideEffect?"User-reported possible medication association":"",entry.medicationId?"Medication selected":""].filter(Boolean).join(" · ");
-            const actions=document.createElement("div");actions.className="symptom-entry-actions";
-            const resolve=document.createElement("button");resolve.type="button";resolve.className="text-btn";resolve.textContent=entry.status==="RESOLVED"?"Mark ongoing":"Mark resolved";
-            resolve.addEventListener("click",()=>updateSymptomEntry(entry.id,{status:entry.status==="RESOLVED"?"ONGOING":"RESOLVED"}));
-            const remove=document.createElement("button");remove.type="button";remove.className="text-btn symptom-delete";remove.textContent="Delete";remove.addEventListener("click",()=>deleteSymptomEntry(entry.id));
-            actions.append(resolve,remove);article.append(title,meta);if(note.textContent)article.append(note);if(flags.textContent)article.append(flags);article.append(actions);list.append(article);
-        });
-    } catch (_) { loading.hidden=true;error.hidden=false; }
-}
-
-async function updateSymptomEntry(id, patch) { try { const r=await authFetch(`${API_BASE}/symptoms/${id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(patch)});if(!r.ok)throw Error();await loadSymptomEntries(); }catch(_){showToast("Could not update this entry.","error",4000);} }
-async function deleteSymptomEntry(id) { if(!window.confirm("Delete this symptom entry? This cannot be undone."))return;try{const r=await authFetch(`${API_BASE}/symptoms/${id}`,{method:"DELETE"});if(!r.ok)throw Error();await loadSymptomEntries();}catch(_){showToast("Could not delete this entry.","error",4000);} }
-function formatSymptomOnset(value, timeZone) {
-    if (!value) return "Time not available";
-    const normalized = String(value).replace(" ", "T");
-    const localParts = normalized.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/);
-    if (!localParts) return normalized;
-    const instant = new Date(`${localParts[1]}:00Z`);
-    try { return new Intl.DateTimeFormat(undefined, {dateStyle:"medium", timeStyle:"short", timeZone:timeZone || "UTC"}).format(instant); }
-    // Legacy rows could predate IANA validation. Preserve a readable instant
-    // with an explicit UTC fallback rather than displaying a raw database value.
-    catch (_) { return new Intl.DateTimeFormat(undefined, {dateStyle:"medium", timeStyle:"short", timeZone:"UTC"}).format(instant); }
-}
-function symptomLocalInputValue(date) {
-    const pad = value => String(value).padStart(2, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function showAuthView() {
@@ -11344,6 +11242,185 @@ async function fetchAllHistoryPages(userId, maxRecords = 5000) {
         if (batch.length < size) break;
     }
     return records.slice(0, maxRecords);
+}
+
+let doctorHealthReport = null;
+function setupDoctorHealthReport() {
+    const period = document.getElementById("doctor-report-period");
+    const custom = document.getElementById("doctor-report-custom-range");
+    period?.addEventListener("change", () => { custom.hidden = period.value !== "custom"; doctorHealthReport = null; });
+    document.getElementById("preview-health-report")?.addEventListener("click", loadDoctorHealthReport);
+    document.getElementById("download-health-report")?.addEventListener("click", downloadDoctorHealthReport);
+    document.getElementById("share-health-report")?.addEventListener("click", shareDoctorHealthReport);
+}
+
+function doctorReportRange() {
+    const end = new Date(`${doctorReportTodayDate()}T00:00:00Z`);
+    const period = document.getElementById("doctor-report-period")?.value || "7";
+    let start = new Date(end);
+    if (period === "custom") {
+        const fromValue = document.getElementById("doctor-report-from")?.value;
+        const toValue = document.getElementById("doctor-report-to")?.value;
+        if (!fromValue || !toValue) throw new Error("Choose both dates for your custom range.");
+        start = new Date(`${fromValue}T00:00:00Z`);
+        const selectedEnd = new Date(`${toValue}T00:00:00Z`);
+        if (!doctorIsValidDate(fromValue) || !doctorIsValidDate(toValue) || Number.isNaN(start.getTime()) || Number.isNaN(selectedEnd.getTime()) || start > selectedEnd) throw new Error("The start date must be before or the same as end date, using valid calendar dates.");
+        if (selectedEnd > end) throw new Error("The report end date cannot be in the future.");
+        if ((selectedEnd - start) / 86400000 > 365) throw new Error("Choose a range of 366 days or less.");
+        return {from:fromValue,to:toValue};
+    }
+    if (period === "90") {
+        const year=end.getUTCFullYear(), month=end.getUTCMonth(), day=end.getUTCDate();
+        const targetMonth=new Date(Date.UTC(year,month-3,1));
+        const lastDay=new Date(Date.UTC(targetMonth.getUTCFullYear(),targetMonth.getUTCMonth()+1,0)).getUTCDate();
+        start=new Date(Date.UTC(targetMonth.getUTCFullYear(),targetMonth.getUTCMonth(),Math.min(day,lastDay)));
+    } else start.setUTCDate(start.getUTCDate()-Number(period)+1);
+    return {from:doctorLocalDateString(start),to:doctorLocalDateString(end)};
+}
+
+function doctorReportTodayDate() {
+    const zone=currentUser?.timeZone;
+    if(zone){
+        try{
+            const parts=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+            const part=type=>parts.find(item=>item.type===type)?.value;
+            return `${part("year")}-${part("month")}-${part("day")}`;
+        }catch(_){/* Use the device's local calendar if the stored zone is invalid. */}
+    }
+    const today=new Date();
+    const pad=n=>String(n).padStart(2,"0");
+    return `${today.getFullYear()}-${pad(today.getMonth()+1)}-${pad(today.getDate())}`;
+}
+
+function doctorIsValidDate(value) {
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+    const date=new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===value;
+}
+
+function doctorLocalDateString(date) {
+    const pad = n => String(n).padStart(2,"0");
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth()+1)}-${pad(date.getUTCDate())}`;
+}
+
+async function loadDoctorHealthReport() {
+    const status=document.getElementById("doctor-report-status"), preview=document.getElementById("doctor-report-preview");
+    try {
+        if(!currentUser) throw new Error("Please sign in to generate a report.");
+        const range=doctorReportRange(); status.textContent="Preparing your report…"; preview.replaceChildren();
+        const params=new URLSearchParams(range);
+        const response=await authFetch(`${API_BASE}/health-reports?${params.toString()}`);
+        const body=await response.json().catch(()=>({}));
+        if(!response.ok) throw new Error(body.message||"Could not prepare this report.");
+        doctorHealthReport=normalizeDoctorHealthReport(body); renderDoctorHealthReportPreview(doctorHealthReport);
+        status.textContent=`Report preview ready for ${range.from} to ${range.to}.`;
+    } catch(error) { doctorHealthReport=null; preview.replaceChildren(); status.textContent=error.message||"Could not prepare this report. Please try again."; }
+}
+
+function normalizeDoctorHealthReport(source) {
+    if (source && Object.prototype.hasOwnProperty.call(source,"doseSummary")) {
+        return {
+            patientName:source.patientName||null,patientAge:Number.isFinite(source.patientAge)?source.patientAge:null,
+            generatedAtUtc:source.generatedAtUtc,from:source.from,to:source.to,
+            medications:(source.medications||[]).map(m=>({...m,schedule:m.schedule||m.times||[]})),
+            doseSummary:source.doseSummary||{},dailyTrend:(source.dailyTrend||[]).map(d=>({...d,pending:d.pending??Math.max(0,(d.scheduled||0)-(d.taken||0)-(d.skipped||0)-(d.missed||0))})),
+            doseHistory:source.doseHistory||[],vitals:source.vitals||[],bmi:source.bmi||[],
+            dataNotes:source.dataNotes||[],disclaimer:source.disclaimer||"This report summarizes information recorded by the user in DoseBuddy. It is intended to support discussions with healthcare professionals and is not a medical diagnosis."
+        };
+    }
+    const dob=source.patient?.dateOfBirth;
+    let age=null;
+    if(dob){const born=new Date(`${dob}T00:00:00Z`),now=new Date();let years=now.getUTCFullYear()-born.getUTCFullYear();if(now.getUTCMonth()<born.getUTCMonth()||(now.getUTCMonth()===born.getUTCMonth()&&now.getUTCDate()<born.getUTCDate()))years--;if(years>=0&&years<=125)age=years;}
+    const doses=source.doses||{};
+    return {
+        patientName:source.patient?.name||null,patientAge:age,generatedAtUtc:source.generatedAt,
+        from:source.period?.from,to:source.period?.to,
+        medications:(source.medications||[]).map(m=>({id:m.id,name:m.name,dosage:m.dosage,instructions:m.instructions||null,startDate:m.startDate,endDate:m.endDate,schedule:m.times||[]})),
+        doseSummary:{scheduled:doses.scheduled||0,taken:doses.taken||0,skipped:doses.skipped||0,missed:doses.missed||0,pending:doses.pending||0,adherencePercentage:doses.adherencePercentage||0},
+        dailyTrend:(doses.daily||[]).map(d=>({date:d.date,scheduled:d.scheduled||0,taken:d.taken||0,skipped:d.skipped||0,missed:d.missed||0,pending:Math.max(0,(d.scheduled||0)-(d.taken||0)-(d.skipped||0)-(d.missed||0))})),
+        doseHistory:source.doseHistory||[],
+        vitals:(source.vitals||[]).map(v=>({recordedAt:v.recordedAt,bpSystolic:v.bpSystolic,bpDiastolic:v.bpDiastolic,bloodSugar:v.bloodSugar,weightKg:v.weight,heartRate:v.heartRate,temperatureC:v.temperature,notes:v.notes})),
+        bmi:(source.bmi||[]).map(b=>({recordedAt:b.createdAt,bmi:b.bmiValue,category:b.bmiCategory,heightCm:b.height,weightKg:b.weight})),
+        dataNotes:source.dataNotes||[],disclaimer:"This report summarizes information recorded by the user in DoseBuddy. It is intended to support discussions with healthcare professionals and is not a medical diagnosis."
+    };
+}
+
+function doctorPreviewTable(title, headers, rows) {
+    const section=document.createElement("section"); section.className="doctor-preview-section";
+    const heading=document.createElement("h4"); heading.textContent=title; section.append(heading);
+    if(!rows.length){const p=document.createElement("p");p.className="doctor-preview-muted";p.textContent="No records in this period.";section.append(p);return section;}
+    const wrap=document.createElement("div");wrap.className="doctor-preview-table-wrap";
+    const table=document.createElement("table");const thead=document.createElement("thead"),hr=document.createElement("tr");
+    headers.forEach(h=>{const th=document.createElement("th");th.scope="col";th.textContent=h;hr.append(th);});thead.append(hr);table.append(thead);
+    const tbody=document.createElement("tbody");rows.forEach(row=>{const tr=document.createElement("tr");row.forEach(value=>{const td=document.createElement("td");td.textContent=value==null||value===""?"—":String(value);tr.append(td);});tbody.append(tr);});table.append(tbody);wrap.append(table);section.append(wrap);return section;
+}
+
+function renderDoctorHealthReportPreview(report) {
+    const root=document.getElementById("doctor-report-preview");root.replaceChildren();
+    const header=document.createElement("div");header.className="doctor-preview-header";
+    const title=document.createElement("h3");title.textContent="DoseBuddy Health Summary";
+    const period=document.createElement("p");period.textContent=`${report.from} to ${report.to} · Generated ${doctorReportDateTime(report.generatedAtUtc)}`;header.append(title,period);root.append(header);
+    const patient=document.createElement("p");patient.className="doctor-preview-patient";patient.textContent=`Patient: ${report.patientName||"Not provided"}${report.patientAge==null?"":` · Age ${report.patientAge}`}`;root.append(patient);
+    const d=report.doseSummary||{};
+    root.append(doctorPreviewTable("Medication summary",["Medicine","Dose","Schedule","Period"],(report.medications||[]).map(m=>[m.name,m.dosage,(m.schedule||[]).map(t=>String(t).slice(0,5)).join(", "),`${m.startDate||"—"} – ${m.endDate||"—"}`])));
+    const stats=document.createElement("p");stats.className="doctor-preview-stats";stats.textContent=`Doses scheduled: ${d.scheduled??0} · Taken: ${d.taken??0} · Skipped: ${d.skipped??0} · Missed: ${d.missed??0} · Pending: ${d.pending??0} · Adherence: ${d.adherencePercentage??0}%`;root.append(stats);
+    root.append(doctorPreviewTable("Daily dose trend",["Date","Scheduled","Taken","Skipped","Missed","Pending"],(report.dailyTrend||[]).map(x=>[x.date,x.scheduled,x.taken,x.skipped,x.missed,x.pending])));
+    const chart=document.createElement("div");chart.className="doctor-preview-chart";chart.setAttribute("role","img");chart.setAttribute("aria-label","Daily taken doses compared with scheduled doses");
+    (report.dailyTrend||[]).forEach(day=>{const item=document.createElement("div");item.className="doctor-preview-chart-item";const bar=document.createElement("span");bar.className="doctor-preview-chart-bar";bar.style.height=`${Math.max(3,Math.round(48*(day.scheduled?day.taken/day.scheduled:0)))}px`;bar.title=`${day.date}: ${day.taken} taken of ${day.scheduled} scheduled`;const label=document.createElement("small");label.textContent=String(day.date).slice(5);item.append(bar,label);chart.append(item);});root.append(chart);
+    root.append(doctorPreviewTable("Dose history",["Date","Time","Medicine","Dosage","Status"],(report.doseHistory||[]).map(x=>[x.date,x.time,x.medicationName,x.dosage,x.status])));
+    root.append(doctorPreviewTable("Vitals",["Recorded","Blood pressure","Glucose","Weight","Heart rate","Temperature","Notes"],(report.vitals||[]).map(x=>[doctorReportDateTime(x.recordedAt),x.bpSystolic==null?"":`${x.bpSystolic}/${x.bpDiastolic??"—"} mmHg`,x.bloodSugar==null?"":`${x.bloodSugar} mg/dL`,x.weightKg==null?"":`${x.weightKg} kg`,x.heartRate==null?"":`${x.heartRate} bpm`,x.temperatureC==null?"":`${x.temperatureC} °C`,x.notes])));
+    root.append(doctorPreviewTable("BMI records",["Recorded","BMI","Category","Height","Weight"],(report.bmi||[]).map(x=>[doctorReportDateTime(x.recordedAt),x.bmi,x.category,x.heightCm==null?"":`${x.heightCm} cm`,x.weightKg==null?"":`${x.weightKg} kg`])));
+    const notes=document.createElement("p");notes.className="doctor-preview-muted";notes.textContent=(report.dataNotes||[]).join(" ");root.append(notes);
+    const overview=document.createElement("p");overview.className="doctor-preview-muted";overview.textContent=`Recorded overview: ${(report.vitals||[]).length} vital records and ${(report.bmi||[]).length} BMI records in this period. Legacy symptom diary records are not included.`;root.append(overview);
+    const disclaimer=document.createElement("p");disclaimer.className="doctor-report-disclaimer";disclaimer.textContent=report.disclaimer;root.append(disclaimer);
+}
+
+function doctorReportDateTime(value) {
+    if(!value)return "—";const normalized=String(value).replace(" ","T");const date=new Date(/[zZ]|[+-]\d\d:\d\d$/.test(normalized)?normalized:`${normalized}Z`);
+    return Number.isNaN(date.getTime())?String(value):date.toLocaleString();
+}
+
+function buildDoctorHealthReportPdf(report) {
+    if(!window.jspdf?.jsPDF) throw new Error("PDF tools are unavailable. Refresh the page and try again.");
+    const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a4"}),W=doc.internal.pageSize.getWidth();
+    let y=pdfHeader(doc,"Doctor-ready Health Report",`Period: ${report.from} to ${report.to} · Generated: ${doctorReportDateTime(report.generatedAtUtc)}`);
+    const section=(name,needed=20)=>{if(y+needed>278){doc.addPage();y=pdfHeader(doc,"Health Report (continued)",`Period: ${report.from} to ${report.to}`);}y=pdfSection(doc,y,name);};
+    section("Patient information");y=pdfInfoRow(doc,y,"Name",report.patientName||"Not provided");if(report.patientAge!=null)y=pdfInfoRow(doc,y,"Age",`${report.patientAge} years`);y=pdfInfoRow(doc,y,"Report period",`${report.from} to ${report.to}`);y+=2;
+    section("Medication summary");
+    doc.autoTable({startY:y,margin:{left:10,right:10},head:[["Medicine","Dosage","Schedule","Start","End"]],body:(report.medications||[]).map(m=>[m.name||"—",m.dosage||"—",(m.schedule||[]).map(t=>String(t).slice(0,5)).join(", ")||"—",m.startDate||"—",m.endDate||"—"]),styles:{fontSize:7.5,cellPadding:2.2,overflow:"linebreak"},headStyles:{fillColor:PDF_BRAND,textColor:255},didDrawPage:()=>{}});y=doc.lastAutoTable.finalY+4;
+    section("Medication adherence",32);const d=report.doseSummary||{};for(const [label,value] of [["Scheduled",d.scheduled??0],["Taken",d.taken??0],["Skipped",d.skipped??0],["Missed",d.missed??0],["Pending",d.pending??0],["Adherence",`${d.adherencePercentage??0}%`]])y=pdfInfoRow(doc,y,label,value);y+=2;
+    section("Daily adherence trend",55);const trend=report.dailyTrend||[];if(trend.length){const chartLeft=20,chartWidth=W-40,barGap=chartWidth/trend.length,maximum=Math.max(1,...trend.map(x=>x.scheduled||0));trend.forEach((day,index)=>{const x=chartLeft+index*barGap+1,bh=30*(day.taken||0)/maximum;doc.setFillColor(...PDF_BRAND);doc.rect(x,y+32-bh,Math.max(1,barGap-2),bh,"F");if(trend.length<=14){doc.setFontSize(5.5);doc.setTextColor(...PDF_MUTED);doc.text(String(day.date).slice(5),x,y+36,{angle:45});}});doc.setFontSize(7);doc.setTextColor(...PDF_DARK);doc.text("Taken doses (bar height relative to scheduled doses)",20,y+44);y+=50;}else{doc.setFontSize(8);doc.text("No scheduled doses in this period.",14,y+4);y+=10;}
+    section("Dose history");doc.autoTable({startY:y,margin:{left:10,right:10},head:[["Date","Time","Medicine","Dosage","Status"]],body:(report.doseHistory||[]).map(x=>[x.date,x.time,x.medicationName,x.dosage||"—",x.status]),styles:{fontSize:7,cellPadding:2,overflow:"linebreak"},headStyles:{fillColor:PDF_BRAND,textColor:255}});y=doc.lastAutoTable.finalY+4;
+    const bmiTrend=(report.bmi||[]).filter(x=>Number.isFinite(Number(x.bmi)));if(bmiTrend.length>1){section("BMI trend",58);y=drawDoctorReportLineChart(doc,y,bmiTrend.map(x=>({date:x.recordedAt,value:Number(x.bmi)})),"BMI records",W);}
+    const weightTrend=(report.vitals||[]).filter(x=>Number.isFinite(Number(x.weightKg)));if(weightTrend.length>1){section("Weight trend",58);y=drawDoctorReportLineChart(doc,y,weightTrend.map(x=>({date:x.recordedAt,value:Number(x.weightKg)})),"Recorded weight (kg)",W);}
+    const systolicTrend=(report.vitals||[]).filter(x=>Number.isFinite(Number(x.bpSystolic)));if(systolicTrend.length>1){section("Blood pressure trend",58);y=drawDoctorReportLineChart(doc,y,systolicTrend.map(x=>({date:x.recordedAt,value:Number(x.bpSystolic)})),"Recorded systolic values (mmHg)",W);}
+    const glucoseTrend=(report.vitals||[]).filter(x=>Number.isFinite(Number(x.bloodSugar)));if(glucoseTrend.length>1){section("Blood glucose trend",58);y=drawDoctorReportLineChart(doc,y,glucoseTrend.map(x=>({date:x.recordedAt,value:Number(x.bloodSugar)})),"Recorded glucose values (mg/dL)",W);}
+    section("Vitals");doc.autoTable({startY:y,margin:{left:10,right:10},head:[["Recorded","BP (mmHg)","Glucose","Weight","Heart rate","Temp"]],body:(report.vitals||[]).map(x=>[doctorReportDateTime(x.recordedAt),x.bpSystolic==null?"—":`${x.bpSystolic}/${x.bpDiastolic??"—"}`,x.bloodSugar==null?"—":`${x.bloodSugar} mg/dL`,x.weightKg==null?"—":`${x.weightKg} kg`,x.heartRate==null?"—":`${x.heartRate} bpm`,x.temperatureC==null?"—":`${x.temperatureC} °C`]),styles:{fontSize:6.5,cellPadding:2,overflow:"linebreak"},headStyles:{fillColor:PDF_BRAND,textColor:255}});y=doc.lastAutoTable.finalY+4;
+    section("BMI records");doc.autoTable({startY:y,margin:{left:10,right:10},head:[["Recorded","BMI","Category","Height","Weight"]],body:(report.bmi||[]).map(x=>[doctorReportDateTime(x.recordedAt),x.bmi??"—",x.category||"—",x.heightCm==null?"—":`${x.heightCm} cm`,x.weightKg==null?"—":`${x.weightKg} kg`]),styles:{fontSize:7,cellPadding:2},headStyles:{fillColor:PDF_BRAND,textColor:255}});y=doc.lastAutoTable.finalY+5;
+    section("Notes");doc.setFontSize(8);doc.setTextColor(...PDF_DARK);(report.dataNotes||[]).forEach(n=>{if(y>275){doc.addPage();y=pdfHeader(doc,"Health Report (continued)",`Period: ${report.from} to ${report.to}`);}const lines=doc.splitTextToSize(`• ${n}`,W-28);doc.text(lines,14,y);y+=lines.length*4+2;});
+    if(y>260){doc.addPage();y=pdfHeader(doc,"Health Report (continued)",`Period: ${report.from} to ${report.to}`);}section("Disclaimer",20);doc.setFontSize(8);doc.setTextColor(...PDF_DARK);doc.text(doc.splitTextToSize(report.disclaimer||"This report summarizes information recorded by the user in DoseBuddy. It is intended to support discussions with healthcare professionals and is not a medical diagnosis.",W-28),14,y+2);
+    pdfFooter(doc);return doc;
+}
+
+function drawDoctorReportLineChart(doc,y,points,label,pageWidth) {
+    const left=24,right=pageWidth-14,top=y+4,bottom=y+39,values=points.map(p=>p.value),min=Math.min(...values),max=Math.max(...values),span=max-min||1;
+    doc.setDrawColor(...PDF_BORDER);doc.line(left,bottom,right,bottom);doc.line(left,top,left,bottom);doc.setDrawColor(...PDF_BRAND);doc.setFillColor(...PDF_BRAND);
+    const coords=points.map((p,i)=>({x:left+(right-left)*(points.length===1?0:i/(points.length-1)),y:bottom-((p.value-min)/span)*(bottom-top)}));
+    for(let i=1;i<coords.length;i++)doc.line(coords[i-1].x,coords[i-1].y,coords[i].x,coords[i].y);
+    coords.forEach(c=>doc.circle(c.x,c.y,0.8,"F"));doc.setFontSize(6.5);doc.setTextColor(...PDF_MUTED);doc.text(`Range: ${min}–${max}`,left,top-1);doc.text(label,left,bottom+6);return y+49;
+}
+
+async function downloadDoctorHealthReport() {
+    const status=document.getElementById("doctor-report-status");if(!doctorHealthReport){status.textContent="Preview the report before downloading.";return;}
+    try{const doc=buildDoctorHealthReportPdf(doctorHealthReport);doc.save(`DoseBuddy_Health_Report_${doctorHealthReport.from}_${doctorHealthReport.to}.pdf`);status.textContent="Your PDF report has been downloaded.";}catch(e){status.textContent=e.message||"Could not create the PDF.";}
+}
+
+async function shareDoctorHealthReport() {
+    const status=document.getElementById("doctor-report-status");if(!doctorHealthReport){status.textContent="Preview the report before sharing.";return;}
+    try{const doc=buildDoctorHealthReportPdf(doctorHealthReport);const blob=doc.output("blob");const file=new File([blob],`DoseBuddy_Health_Report_${doctorHealthReport.from}_${doctorHealthReport.to}.pdf`,{type:"application/pdf"});
+        if(navigator.canShare?.({files:[file]})&&navigator.share){await navigator.share({title:"DoseBuddy Health Report",text:"Health information recorded in DoseBuddy.",files:[file]});status.textContent="Report shared.";}
+        else{doc.save(file.name);status.textContent="Native sharing is unavailable here. The PDF was downloaded so you can share it.";}
+    }catch(e){if(e.name==="AbortError")return;status.textContent=e.message||"Could not share the report.";}
 }
 
 

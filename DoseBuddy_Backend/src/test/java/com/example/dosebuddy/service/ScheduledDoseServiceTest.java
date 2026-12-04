@@ -89,6 +89,27 @@ class ScheduledDoseServiceTest {
         assertThat(result.perfectDays()).containsExactly(day);
     }
 
+    @Test
+    void keepsSkippedDistinctAndIncludesItInRecordedAdherence() {
+        LocalDate day = LocalDate.of(2026, 6, 12);
+        medication.setStartDate(day);
+        medication.setEndDate(day);
+        medication.setTimes(List.of(time(8, 0), time(12, 0), time(16, 0), time(20, 0)));
+        when(medicationRepository.findScheduledInRange(user, day, day)).thenReturn(List.of(medication));
+        when(intakeLogRepository.findLogsWithMedication(user, day, day)).thenReturn(List.of(
+                log(day, 8, 0, "TAKEN"), log(day, 12, 0, "SKIPPED"), log(day, 16, 0, "MISSED")));
+
+        ScheduledDoseService.Summary result = service.summarize(
+                user, day, day, LocalDateTime.of(day, LocalTime.of(18, 0)));
+
+        assertThat(result.taken()).isEqualTo(1);
+        assertThat(result.skipped()).isEqualTo(1);
+        assertThat(result.missed()).isEqualTo(1);
+        assertThat(result.pending()).isEqualTo(1);
+        assertThat(result.daily().get(day).skipped()).isEqualTo(1);
+        assertThat(result.adherencePercentage()).isEqualTo(33.3);
+    }
+
     private MedicationTime time(int hour, int minute) {
         MedicationTime value = new MedicationTime();
         value.setMedication(medication);

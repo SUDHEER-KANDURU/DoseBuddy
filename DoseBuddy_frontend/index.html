@@ -656,19 +656,19 @@
                 <div class="legal-section-header">
                     <h4>Data Privacy &amp; Storage</h4>
                 </div>
-                <p>Your user profile, medicine data, and any symptom diary entries you choose to record are stored in our database to provide app functionality. Diary entries are associated with your account and are not included in AI requests or notifications by default. We do not sell, rent, or share your personal health information with third parties without your explicit consent.</p>
+                <p>Your user profile, medicine data, dose history, vitals, and BMI records are stored in our database to provide app functionality. Previously recorded symptom diary entries, if any, may remain stored with your account; the diary feature has been removed and these legacy entries are not displayed, included in health reports, or sent to AI services. Contact dosebuddy.health@gmail.com to request deletion of legacy diary data. We do not sell, rent, or share your personal health information with third parties without your explicit consent.</p>
             </div>
             <div class="legal-section">
                 <div class="legal-section-header">
                     <h4>Data We Collect</h4>
                 </div>
-                <p>We collect the information you provide during registration (name, email, phone, date of birth, gender, emergency contact), your medication data (medicine names, dosages, schedules, intake logs), and symptom diary details you choose to submit (symptom, severity, onset, duration, notes, and optional medication association). A selected medication or possible side-effect flag records your observation only; it does not establish medical causation.</p>
+                <p>We collect the information you provide during registration (name, email, phone, date of birth, gender, emergency contact), your medication data (medicine names, dosages, schedules, intake logs), and health measurements you choose to record. Previously recorded symptom diary entries, if any, are retained as legacy account data unless you request deletion.</p>
             </div>
             <div class="legal-section">
                 <div class="legal-section-header">
                     <h4>AI Features &amp; Data Usage</h4>
                 </div>
-                <p>When you use AI-powered features (Medicine Assistant, Symptom Checker), your queries may be processed by third-party AI services. We do not send symptom diary entries to AI services automatically. Queries you choose to enter may be processed by those services.</p>
+                <p>When you use AI-powered features (Medicine Assistant, Symptom Checker), the queries you choose to enter may be processed by third-party AI services. Legacy symptom diary entries are not sent to AI services.</p>
             </div>
             <div class="legal-section">
                 <div class="legal-section-header">
@@ -767,11 +767,6 @@
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
                 </svg>
                 History
-            </button>
-
-            <button class="nav-btn menu-link sidebar-link" data-view="symptoms-view" aria-label="Symptoms diary">
-                <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v8m-4-4h8M4.9 19.1a10 10 0 1114.2 0 10 10 0 01-14.2 0z"/></svg>
-                Symptoms
             </button>
 
             <button class="nav-btn menu-link sidebar-link" data-view="bmi-view">
@@ -1289,7 +1284,7 @@
                     <div class="export-controls">
                         <button class="export-btn export-btn-pdf" id="export-history-pdf" title="Export history as PDF">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
-                            Export PDF
+                            Download PDF
                         </button>
                     </div>
                 </div>
@@ -1353,44 +1348,6 @@
             </div>
 
         </section>
-        <section id="symptoms-view" class="view app-view" aria-labelledby="symptoms-title">
-            <div class="page-header symptoms-header">
-                <div><h2 class="page-title" id="symptoms-title">Symptoms &amp; Side-effect Diary</h2><p class="page-subtitle">Record what you experience. A medication association is your observation and does not establish a cause.</p></div>
-            </div>
-            <div class="symptoms-layout">
-                <section class="card symptoms-form-card" aria-labelledby="symptom-form-title">
-                    <h3 id="symptom-form-title">Log a symptom</h3>
-                    <form id="symptom-form">
-                        <label class="symptom-field-label" for="symptom-name">Symptom</label>
-                        <input id="symptom-name" name="symptom" maxlength="120" required autocomplete="off" placeholder="e.g. headache">
-                        <label class="symptom-field-label" for="symptom-severity">Severity <span id="symptom-severity-label">5 of 10</span></label>
-                        <input id="symptom-severity" name="severity" type="range" min="1" max="10" value="5" aria-describedby="symptom-severity-help">
-                        <small id="symptom-severity-help">1 = mild, 10 = severe</small>
-                        <label class="symptom-field-label" for="symptom-onset">When did it start? (your local time)</label>
-                        <input id="symptom-onset" name="onsetAt" type="datetime-local" required>
-                        <label class="symptom-field-label" for="symptom-duration">Duration (optional)</label>
-                        <input id="symptom-duration" name="durationMinutes" type="number" min="1" max="525600" placeholder="Minutes">
-                        <label class="symptom-field-label" for="symptom-medication">Related medication (optional)</label>
-                        <select id="symptom-medication" name="medicationId"><option value="">No medication selected</option></select>
-                        <label class="symptom-check"><input id="symptom-side-effect" type="checkbox"><span>I think this may be related to a medication</span></label>
-                        <label class="symptom-field-label" for="symptom-status">Status</label>
-                        <select id="symptom-status"><option value="ONGOING">Ongoing</option><option value="RESOLVED">Resolved</option></select>
-                        <label class="symptom-field-label" for="symptom-notes">Notes (optional)</label>
-                        <textarea id="symptom-notes" maxlength="2000" rows="3" placeholder="Anything else you'd like to remember"></textarea>
-                        <p id="symptom-form-error" class="error-text" role="alert" aria-live="polite"></p>
-                        <button id="symptom-submit" class="primary-btn" type="submit">Save entry</button>
-                    </form>
-                </section>
-                <section class="card symptoms-history-card" aria-labelledby="symptoms-history-title">
-                    <h3 id="symptoms-history-title">Your entries</h3>
-                    <p id="symptoms-loading" role="status" aria-live="polite">Loading entries…</p>
-                    <div id="symptoms-empty" class="symptoms-empty" hidden><p>No entries yet. Your symptom diary is private to your account.</p></div>
-                    <div id="symptoms-load-error" class="error-text" role="alert" hidden>Could not load entries. <button type="button" id="symptoms-retry" class="text-btn">Try again</button></div>
-                    <div id="symptoms-list" class="symptoms-list" aria-live="polite"></div>
-                </section>
-            </div>
-        </section>
-
         <section id="reports-view" class="view app-view">
             <div class="reports-page-header">
                 <div class="reports-header-left">
@@ -1418,11 +1375,40 @@
                     <div class="export-controls" id="reports-export-controls">
                         <button class="export-btn export-btn-pdf" id="export-reports-pdf" title="Export PDF report">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
-                            Export PDF
+                            Analytics PDF
                         </button>
                     </div>
                 </div>
             </div>
+
+            <section class="card doctor-report-builder" aria-labelledby="doctor-report-title">
+                <div class="doctor-report-builder-heading">
+                    <div>
+                        <h3 id="doctor-report-title">Doctor-ready health report</h3>
+                        <p>Preview your recorded health information before downloading or sharing it.</p>
+                    </div>
+                </div>
+                <div class="doctor-report-controls">
+                    <label for="doctor-report-period">Reporting period</label>
+                    <select id="doctor-report-period">
+                        <option value="7">Last 7 days</option>
+                        <option value="30">Last 30 days</option>
+                        <option value="90">Last 3 months</option>
+                        <option value="custom">Custom date range</option>
+                    </select>
+                    <div id="doctor-report-custom-range" class="doctor-report-custom-range" hidden>
+                        <label for="doctor-report-from">From</label><input id="doctor-report-from" type="date">
+                        <label for="doctor-report-to">To</label><input id="doctor-report-to" type="date">
+                    </div>
+                    <button type="button" class="secondary-btn" id="preview-health-report">Preview report</button>
+                    <button type="button" class="export-btn export-btn-pdf" id="download-health-report">Download PDF</button>
+                    <button type="button" class="secondary-btn" id="share-health-report">Share</button>
+                </div>
+                <p id="doctor-report-status" class="doctor-report-status" role="status" aria-live="polite">Choose a period and preview your report.</p>
+                <div id="doctor-report-preview" class="doctor-report-preview" aria-live="polite">
+                    <p class="doctor-report-empty">Your private report preview will appear here.</p>
+                </div>
+            </section>
 
             <!-- Overview Statistics Cards — Row 1: 4 cards -->
             <div class="adash-stats-row" id="adash-stats-row">

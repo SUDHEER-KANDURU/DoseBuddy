@@ -5,10 +5,18 @@ import { webPushFixture } from "./web-push-fixture.ts";
 
 const patient = { id: 1, email: "patient@example.test", password_hash: "password123", name: "Patient", role: "PATIENT", time_zone: "UTC", accepted_terms: 1 };
 const caregiver = { id: 2, email: "caregiver@example.test", password_hash: "password123", name: "Caregiver", role: "CAREGIVER", patient_email: patient.email, time_zone: "UTC", accepted_terms: 1 };
+const utcDateOffset = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const dateOffsetInZone = (days: number, timeZone: string) => {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const today = `${parts.find(x => x.type === "year")?.value}-${parts.find(x => x.type === "month")?.value}-${parts.find(x => x.type === "day")?.value}`;
+  const date = new Date(`${today}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 
 class RouteDbAdapter {
   calls: Array<[string, unknown[]]> = [];
-  actor = patient;
+  actor: any = patient;
   medication = { id: 7, user_id: 1, name: "Current med", dosage: "5mg", instructions: null, start_date: "2026-01-01", end_date: "2026-12-31", active: 1, schedule_version: 3 };
   failMedicationInsert?: Error;
   failTimeZoneUpdate?: Error;
@@ -18,6 +26,10 @@ class RouteDbAdapter {
   rollbacks = 0;
   activePushSubscriptions: any[] = [];
   missingPushSubscriptionTable = false;
+  reportMedications: any[] = [{ id: 7, name: "Current med", dosage: "5mg", start_date: "2020-01-01", end_date: null, scheduled_times: "08:00,20:00" }];
+  reportDoseRows: any[] = [{ id: 4, date: utcDateOffset(-3), time: "09:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "TAKEN" }];
+  reportVitals: any[] = [{ recorded_at: `${utcDateOffset(-3)} 05:00:00`, bp_systolic: 118, bp_diastolic: 76, blood_sugar: null, weight: 64.5, heart_rate: 72, temperature: 36.8, notes: "Recorded at home" }];
+  reportBmi: any[] = [{ created_at: `${utcDateOffset(-3)} 05:00:00`, bmi_value: 22.4, bmi_category: "NORMAL", height: 170, weight: 64.5 }];
 
   async query(statement: string, values: unknown[] = []): Promise<any> {
     this.calls.push([statement, values]);
@@ -25,11 +37,11 @@ class RouteDbAdapter {
     if (statement.startsWith("UPDATE users SET time_zone") && this.failTimeZoneUpdate) throw this.failTimeZoneUpdate;
     if (statement.startsWith("INSERT INTO intake_logs") && this.failIntakeLogInsert) throw this.failIntakeLogInsert;
     if (statement.includes("FROM users WHERE email=?")) {
-      const user = String(values[0]) === caregiver.email ? caregiver : patient;
+      const user = String(values[0]) === caregiver.email ? caregiver : this.actor;
       return [[user], undefined];
     }
     if (statement.includes("FROM users WHERE id=?")) {
-      return [[Number(values[0]) === caregiver.id ? caregiver : patient], undefined];
+      return [[Number(values[0]) === caregiver.id ? caregiver : this.actor], undefined];
     }
     if (statement.includes("SELECT id,endpoint,subscription_data FROM push_subscriptions") && this.missingPushSubscriptionTable) {
       throw Object.assign(new Error("Table 'dosebuddy_test.push_subscriptions' doesn't exist"), { code: "ER_NO_SUCH_TABLE", errno: 1146 });
@@ -41,6 +53,10 @@ class RouteDbAdapter {
     if (statement.includes("JSON_ARRAYAGG") && statement.includes("FROM medications")) {
       return [[{ ...this.medication, times: [{ id: 1, timeOfDay: "08:00:00" }] }], undefined];
     }
+    if (statement.includes("FROM medications m LEFT JOIN medication_times")) return [this.reportMedications, undefined];
+    if (statement.includes("FROM intake_logs l LEFT JOIN medications")) return [this.reportDoseRows, undefined];
+    if (statement.includes("FROM vital_records WHERE user_id=? AND recorded_at")) return [this.reportVitals, undefined];
+    if (statement.includes("FROM bmi_records WHERE user_id=? AND created_at")) return [this.reportBmi, undefined];
     if (statement.includes("FROM intake_logs l JOIN medications m")) {
       return [[{ id: 4, date: "2026-10-13", time: "09:00", medicationId: 7, medicineName: this.medication.name, dosage: this.medication.dosage, status: "MISSED" }], undefined];
     }
@@ -112,6 +128,90 @@ test("history route returns the medicineName field used by the UI", async () => 
     dosage: "5mg",
     status: "MISSED"
   }]);
+});
+
+test("health report matches the frontend DTO, date-bounds records, and uses authenticated ownership", async () => {
+  const db = new RouteDbAdapter();
+  const to = dateOffsetInZone(0, "Asia/Kolkata");
+  const from = dateOffsetInZone(-6, "Asia/Kolkata");
+  db.reportDoseRows = [
+    { id: 4, date: utcDateOffset(-3), time: "09:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "TAKEN" },
+    { id: 5, date: utcDateOffset(-2), time: "20:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "MISSED" },
+    { id: 6, date: utcDateOffset(-1), time: "08:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "SKIPPED" }
+  ];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized(`/api/health-reports?from=${from}&to=${to}`, accessToken), env(db));
+  assert.equal(response.status, 200);
+  const report = await response.json() as any;
+  assert.equal(report.from, from);
+  assert.equal(report.to, to);
+  assert.equal(report.patientName, "Patient");
+  assert.equal(report.patientAge, null);
+  assert.ok(report.generatedAtUtc);
+  assert.equal(report.doseSummary.scheduled, 14);
+  assert.equal(report.doseSummary.taken, 1);
+  assert.equal(report.doseSummary.skipped, 1);
+  assert.equal(report.doseSummary.missed, 1);
+  assert.equal(report.doseSummary.pending, 11);
+  assert.equal(report.doseSummary.adherencePercentage, 33.3);
+  assert.equal(report.doseHistory.length, 3);
+  assert.equal(report.doseHistory[0].status, "TAKEN");
+  assert.equal(report.medications[0].schedule.length, 2);
+  assert.equal(report.dailyTrend[0].pending, 2);
+  assert.equal(Object.hasOwn(report, "symptoms"), false);
+  assert.ok(report.dataNotes.some((note: string) => note.includes("Legacy symptom diary records")));
+  assert.deepEqual(report.vitals[0], {
+    recordedAt: new Date(`${utcDateOffset(-3)}T05:00:00+05:30`).toISOString(), bpSystolic: 118, bpDiastolic: 76,
+    bloodSugar: null, weightKg: 64.5, heartRate: 72, temperatureC: 36.8, notes: "Recorded at home"
+  });
+  assert.deepEqual(report.bmi[0], {
+    recordedAt: new Date(`${utcDateOffset(-3)}T05:00:00+05:30`).toISOString(), bmi: 22.4, category: "NORMAL", heightCm: 170, weightKg: 64.5
+  });
+  assert.match(report.disclaimer, /not a medical diagnosis/);
+  assert.equal(db.calls.some(([sql]) => sql.includes("FROM symptom_entries")), false);
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM intake_logs l LEFT JOIN medications") && values[0] === patient.id));
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM vital_records") && values[0] === patient.id));
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM bmi_records") && values[0] === patient.id));
+});
+
+test("health report rejects invalid, reversed, future, and excessive date ranges before reading health data", async () => {
+  const db = new RouteDbAdapter();
+  const today = utcDateOffset(0);
+  const tomorrow = utcDateOffset(1);
+  const yesterday = utcDateOffset(-1);
+  const tooEarly = utcDateOffset(-366);
+  const { accessToken } = await login(db);
+  for (const range of [
+    "from=2026-02-30&to=2026-03-01",
+    `from=${today}&to=${yesterday}`,
+    `from=${tomorrow}&to=${tomorrow}`,
+    `from=${tooEarly}&to=${today}`
+  ]) {
+    const response = await worker.fetch(authorized(`/api/health-reports?${range}`, accessToken), env(db));
+    assert.equal(response.status, 400, range);
+  }
+  assert.equal(db.calls.some(([sql]) => sql.includes("FROM symptom_entries")), false);
+});
+
+test("health report uses the persisted timezone for date boundaries and calculates age only from a stored birth date", async () => {
+  const db = new RouteDbAdapter();
+  db.actor = { ...patient, time_zone: "Asia/Kolkata", dob: "1990-01-01" };
+  const to = utcDateOffset(0);
+  const from = utcDateOffset(-6);
+  const nextDay = new Date(`${to}T00:00:00Z`);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const expectedFrom = new Date(`${from}T00:00:00+05:30`).toISOString().slice(0, 19).replace("T", " ");
+  const expectedTo = new Date(`${nextDay.toISOString().slice(0, 10)}T00:00:00+05:30`).toISOString().slice(0, 19).replace("T", " ");
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized(`/api/health-reports?from=${from}&to=${to}`, accessToken), env(db));
+  assert.equal(response.status, 200);
+  const report = await response.json() as any;
+  assert.equal(report.patientAge, 36);
+  for (const table of ["vital_records", "bmi_records"]) {
+    const query = db.calls.find(([sql]) => sql.includes(`FROM ${table}`));
+    assert.ok(query, `${table} should be included in the report`);
+    assert.deepEqual(query[1], [patient.id, expectedFrom, expectedTo]);
+  }
 });
 
 test("medication, push, and TAKEN routes execute through the database adapter", async () => {

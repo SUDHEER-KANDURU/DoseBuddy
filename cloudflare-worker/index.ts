@@ -2928,6 +2928,149 @@ const worker = {
       const actor = await userFor(request, env);
       if (!actor) return json({ message: "Unauthorized" }, 401);
 
+      // Doctor-ready reports read only the authenticated actor's records. The
+      // endpoint intentionally has no userId parameter, so a caller cannot
+      // substitute another account's records in a report URL.
+      if (path === "/api/health-reports" && request.method === "GET") {
+        const from = url.searchParams.get("from") || "";
+        const to = url.searchParams.get("to") || "";
+        const validDate = (value: string) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+          const [year, month, day] = value.split("-").map(Number);
+          const check = new Date(Date.UTC(year, month - 1, day));
+          return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day;
+        };
+        if (!validDate(from) || !validDate(to) || from > to) {
+          return json({ message: "Provide a valid date range using YYYY-MM-DD with start on or before end." }, 400);
+        }
+
+        const zone = canonicalTimeZone(actor.time_zone) || "UTC";
+        const today = zonedParts(Date.now(), zone).date;
+        const dayCount = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+        if (to > today || dayCount > 366) {
+          return json({ message: "Report dates cannot be in the future and the range cannot exceed 366 days." }, 400);
+        }
+
+        const nextDate = addLocalDays(to, 1);
+        const localToSqlUtc = (date: string) => resolveLocalOccurrence(date, "00:00", zone).toISOString().slice(0, 19).replace("T", " ");
+        const onsetFromUtc = localToSqlUtc(from);
+        const onsetToUtc = localToSqlUtc(nextDate);
+        const dateNotes: string[] = [];
+        const [medicationRows] = await query<Json[]>(env,
+          "SELECT m.id,m.name,m.dosage,m.start_date,m.end_date,GROUP_CONCAT(TIME_FORMAT(mt.time_of_day,'%H:%i') ORDER BY mt.time_of_day SEPARATOR ',') AS scheduled_times FROM medications m LEFT JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL) GROUP BY m.id",
+          [actor.id, to, from]);
+
+        const medications = medicationRows.map(row => ({
+          id: Number(row.id), name: String(row.name || "Medication"), dosage: row.dosage || null,
+          startDate: safeIsoDate(row.start_date), endDate: safeIsoDate(row.end_date),
+          times: typeof row.scheduled_times === "string" ? row.scheduled_times.split(",").filter(Boolean) : []
+        }));
+        const scheduledByDate = new Map<string, number>();
+        for (const medication of medications) {
+          const first = medication.startDate && medication.startDate > from ? medication.startDate : from;
+          const last = medication.endDate && medication.endDate < to ? medication.endDate : to;
+          if (first > last || medication.times.length === 0) continue;
+          for (let date = first; date <= last; date = addLocalDays(date, 1)) {
+            scheduledByDate.set(date, (scheduledByDate.get(date) || 0) + medication.times.length);
+          }
+        }
+
+        const [doseRows] = await query<Json[]>(env,
+          "SELECT l.id,DATE_FORMAT(l.date,'%Y-%m-%d') AS date,TIME_FORMAT(l.time,'%H:%i') AS time,l.medication_id AS medicationId,m.name AS medicineName,m.dosage,l.status FROM intake_logs l LEFT JOIN medications m ON m.id=l.medication_id AND m.user_id=l.marker_user_id WHERE l.marker_user_id=? AND l.date BETWEEN ? AND ? ORDER BY l.date,l.time,l.id",
+          [actor.id, from, to]);
+        const counts = { taken: 0, skipped: 0, missed: 0 };
+        const dailyMap = new Map<string, { taken: number; skipped: number; missed: number }>();
+        for (const row of doseRows) {
+          const status = String(row.status || "").toUpperCase();
+          if (status !== "TAKEN" && status !== "SKIPPED" && status !== "MISSED") continue;
+          counts[status.toLowerCase() as "taken" | "skipped" | "missed"]++;
+          const day = dailyMap.get(String(row.date)) || { taken: 0, skipped: 0, missed: 0 };
+          day[status.toLowerCase() as "taken" | "skipped" | "missed"]++;
+          dailyMap.set(String(row.date), day);
+        }
+        // Match /api/logs/adherence/stats: skipped doses are completed outcomes
+        // and reduce the recorded-dose adherence rate; pending doses do not.
+        const completed = counts.taken + counts.skipped + counts.missed;
+        const scheduled = [...scheduledByDate.values()].reduce((sum, count) => sum + count, 0);
+        const daily = [];
+        for (let date = from; date <= to; date = addLocalDays(date, 1)) {
+          const day = dailyMap.get(date) || { taken: 0, skipped: 0, missed: 0 };
+          const dayScheduled = scheduledByDate.get(date) || 0;
+          daily.push({ date, scheduled: dayScheduled, ...day,
+            pending: Math.max(0, dayScheduled - day.taken - day.skipped - day.missed) });
+        }
+
+        dateNotes.push("Legacy symptom diary records are not included in health reports after removal of the diary feature.");
+
+        let vitals: Json[] = [];
+        try {
+          [vitals] = await query<Json[]>(env,
+            "SELECT id,bp_systolic,bp_diastolic,blood_sugar,weight,heart_rate,temperature,notes,recorded_at FROM vital_records WHERE user_id=? AND recorded_at>=? AND recorded_at<? ORDER BY recorded_at",
+            [actor.id, onsetFromUtc, onsetToUtc]);
+        } catch (error) {
+          if (!optionalTableMissing(error, "vital_records")) throw error;
+          dateNotes.push("Vitals data is unavailable because the vitals table is not installed.");
+        }
+        let bmi: Json[] = [];
+        try {
+          [bmi] = await query<Json[]>(env,
+            "SELECT id,height,weight,bmi_value,bmi_category,created_at FROM bmi_records WHERE user_id=? AND created_at>=? AND created_at<? ORDER BY created_at",
+            [actor.id, onsetFromUtc, onsetToUtc]);
+        } catch (error) {
+          if (!optionalTableMissing(error, "bmi_records")) throw error;
+          dateNotes.push("BMI data is unavailable because the BMI table is not installed.");
+        }
+
+        const dob = safeIsoDate(actor.dob);
+        const reportToday = zonedParts(Date.now(), zone).date;
+        let patientAge: number | null = null;
+        if (dob && dob <= reportToday) {
+          const birth = dob.split("-").map(Number);
+          const current = reportToday.split("-").map(Number);
+          patientAge = current[0] - birth[0] - (current[1] < birth[1] || (current[1] === birth[1] && current[2] < birth[2]) ? 1 : 0);
+        }
+
+        return json({
+          patientName: actor.name || null,
+          patientAge,
+          generatedAtUtc: new Date().toISOString(),
+          from,
+          to,
+          medications: medications.map(medication => ({ ...medication, schedule: medication.times })),
+          doseSummary: {
+            scheduled, taken: counts.taken, skipped: counts.skipped, missed: counts.missed,
+            pending: Math.max(0, scheduled - completed),
+            adherencePercentage: completed ? Math.round((counts.taken * 1000) / completed) / 10 : 0
+          },
+          dailyTrend: daily,
+          doseHistory: doseRows.map(row => ({
+            date: String(row.date || ""),
+            time: String(row.time || ""),
+            medicationName: row.medicineName || "Medication",
+            dosage: row.dosage || null,
+            status: String(row.status || "").toUpperCase()
+          })),
+          vitals: vitals.map(row => ({
+            recordedAt: safeIsoDateTime(row.recorded_at),
+            bpSystolic: row.bp_systolic == null ? null : Number(row.bp_systolic),
+            bpDiastolic: row.bp_diastolic == null ? null : Number(row.bp_diastolic),
+            bloodSugar: row.blood_sugar == null ? null : Number(row.blood_sugar),
+            weightKg: row.weight == null ? null : Number(row.weight),
+            heartRate: row.heart_rate == null ? null : Number(row.heart_rate),
+            temperatureC: row.temperature == null ? null : Number(row.temperature), notes: row.notes || null
+          })),
+          bmi: bmi.map(row => ({
+            recordedAt: safeIsoDateTime(row.created_at),
+            bmi: row.bmi_value == null ? null : Number(row.bmi_value),
+            category: row.bmi_category || null,
+            heightCm: row.height == null ? null : Number(row.height),
+            weightKg: row.weight == null ? null : Number(row.weight)
+          })),
+          dataNotes: dateNotes,
+          disclaimer: "This report summarizes information recorded by the user in DoseBuddy. It is intended to support discussions with healthcare professionals and is not a medical diagnosis."
+        });
+      }
+
       // ── Debug / AI ──────────────────────────────────────────────────────
       if (path === "/api/debug/db" && request.method === "GET") {
         const [probe] = await query<Json[]>(env, "SELECT 1 AS connected");
