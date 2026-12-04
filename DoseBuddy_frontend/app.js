@@ -697,6 +697,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setupAiHandlers();
     setupBmiCalculator();
     setupVitals();
+    setupSymptomDiary();
     setupHamburgerMenu();
     setupThemeFromStorage();
     setupNotificationsUI();
@@ -788,7 +789,7 @@ function switchView(viewId) {
     // refresh token).  If either is missing, force the user to the login screen.
     const protectedViews = [
         "dashboard-view", "add-medicine-view", "reports-view",
-        "history-view", "bmi-view", "vitals-view",
+        "history-view", "bmi-view", "vitals-view", "symptoms-view",
         "ai-view", "profile-view", "notifications-view"
     ];
     if (protectedViews.includes(viewId) && (!currentUser || !getRefreshToken())) {
@@ -818,7 +819,109 @@ function switchView(viewId) {
         renderReports();
     } else if (viewId === "vitals-view") {
         renderVitalsView();
+    } else if (viewId === "symptoms-view") {
+        loadSymptomEntries();
     }
+}
+
+function setupSymptomDiary() {
+    const form = document.getElementById("symptom-form");
+    if (!form) return;
+    const severity = document.getElementById("symptom-severity");
+    severity?.addEventListener("input", () => { document.getElementById("symptom-severity-label").textContent = `${severity.value} of 10`; });
+    const onset = document.getElementById("symptom-onset");
+    if (onset) { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); onset.value = now.toISOString().slice(0,16); }
+    document.getElementById("symptoms-retry")?.addEventListener("click", loadSymptomEntries);
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const error = document.getElementById("symptom-form-error"); error.textContent = "";
+        const button = document.getElementById("symptom-submit");
+        const onsetValue = document.getElementById("symptom-onset").value;
+        const onsetDate = new Date(onsetValue);
+        if (Number.isNaN(onsetDate.getTime()) || symptomLocalInputValue(onsetDate) !== onsetValue) {
+            error.textContent = "Choose a valid local date and time."; return;
+        }
+        button.disabled = true;
+        const duration = document.getElementById("symptom-duration").value;
+        const medication = document.getElementById("symptom-medication").value;
+        const payload = {
+            symptom: document.getElementById("symptom-name").value.trim(),
+            severity: Number(severity.value),
+            onsetAt: onsetDate.toISOString(),
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+            durationMinutes: duration ? Number(duration) : null,
+            medicationId: medication ? Number(medication) : null,
+            possibleSideEffect: document.getElementById("symptom-side-effect").checked,
+            status: document.getElementById("symptom-status").value,
+            notes: document.getElementById("symptom-notes").value.trim()
+        };
+        try {
+            const response = await authFetch(`${API_BASE}/symptoms`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(body.message || "Could not save this entry.");
+            form.reset(); severity.value = "5"; document.getElementById("symptom-severity-label").textContent = "5 of 10";
+            const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); onset.value = now.toISOString().slice(0,16);
+            showToast("Symptom entry saved.", "success", 3000); await loadSymptomEntries();
+        } catch (e) { error.textContent = e.message || "Could not save this entry. Please try again."; }
+        finally { button.disabled = false; }
+    });
+    loadSymptomMedications();
+}
+
+async function loadSymptomMedications() {
+    const select = document.getElementById("symptom-medication"); if (!select || !currentUser) return;
+    try {
+        const response = await authFetch(`${API_BASE}/symptoms/medications`);
+        if (!response.ok) return;
+        const meds = await response.json();
+        (Array.isArray(meds) ? meds : []).forEach(med => {
+            const option = document.createElement("option"); option.value = med.id; option.textContent = med.name || "Medication"; select.appendChild(option);
+        });
+    } catch (_) { /* Medication association remains optional if the list is unavailable. */ }
+}
+
+async function loadSymptomEntries() {
+    const loading=document.getElementById("symptoms-loading"), list=document.getElementById("symptoms-list"), empty=document.getElementById("symptoms-empty"), error=document.getElementById("symptoms-load-error");
+    if(!currentUser||!list)return;
+    loading.hidden=false;empty.hidden=true;error.hidden=true;list.replaceChildren();
+    try {
+        const response=await authFetch(`${API_BASE}/symptoms`); if(!response.ok) throw new Error("load failed");
+        const entries=await response.json(); loading.hidden=true;
+        if(!Array.isArray(entries)||entries.length===0){empty.hidden=false;return;}
+        entries.forEach(entry=>{
+            const article=document.createElement("article");article.className="symptom-entry";
+            const title=document.createElement("h4");title.textContent=entry.symptom;
+            const meta=document.createElement("p");meta.className="symptom-entry-meta";
+            const onsetText=formatSymptomOnset(entry.onsetAt,entry.timeZone);
+            meta.textContent=`${Number(entry.severity)}/10 · ${onsetText} · ${entry.status==="RESOLVED"?"Resolved":"Ongoing"}`;
+            const note=document.createElement("p");note.textContent=entry.notes||"";
+            const flags=document.createElement("p");flags.className="symptom-entry-meta";
+            flags.textContent=[entry.possibleSideEffect?"User-reported possible medication association":"",entry.medicationId?"Medication selected":""].filter(Boolean).join(" · ");
+            const actions=document.createElement("div");actions.className="symptom-entry-actions";
+            const resolve=document.createElement("button");resolve.type="button";resolve.className="text-btn";resolve.textContent=entry.status==="RESOLVED"?"Mark ongoing":"Mark resolved";
+            resolve.addEventListener("click",()=>updateSymptomEntry(entry.id,{status:entry.status==="RESOLVED"?"ONGOING":"RESOLVED"}));
+            const remove=document.createElement("button");remove.type="button";remove.className="text-btn symptom-delete";remove.textContent="Delete";remove.addEventListener("click",()=>deleteSymptomEntry(entry.id));
+            actions.append(resolve,remove);article.append(title,meta);if(note.textContent)article.append(note);if(flags.textContent)article.append(flags);article.append(actions);list.append(article);
+        });
+    } catch (_) { loading.hidden=true;error.hidden=false; }
+}
+
+async function updateSymptomEntry(id, patch) { try { const r=await authFetch(`${API_BASE}/symptoms/${id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(patch)});if(!r.ok)throw Error();await loadSymptomEntries(); }catch(_){showToast("Could not update this entry.","error",4000);} }
+async function deleteSymptomEntry(id) { if(!window.confirm("Delete this symptom entry? This cannot be undone."))return;try{const r=await authFetch(`${API_BASE}/symptoms/${id}`,{method:"DELETE"});if(!r.ok)throw Error();await loadSymptomEntries();}catch(_){showToast("Could not delete this entry.","error",4000);} }
+function formatSymptomOnset(value, timeZone) {
+    if (!value) return "Time not available";
+    const normalized = String(value).replace(" ", "T");
+    const localParts = normalized.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/);
+    if (!localParts) return normalized;
+    const instant = new Date(`${localParts[1]}:00Z`);
+    try { return new Intl.DateTimeFormat(undefined, {dateStyle:"medium", timeStyle:"short", timeZone:timeZone || "UTC"}).format(instant); }
+    // Legacy rows could predate IANA validation. Preserve a readable instant
+    // with an explicit UTC fallback rather than displaying a raw database value.
+    catch (_) { return new Intl.DateTimeFormat(undefined, {dateStyle:"medium", timeStyle:"short", timeZone:"UTC"}).format(instant); }
+}
+function symptomLocalInputValue(date) {
+    const pad = value => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function showAuthView() {

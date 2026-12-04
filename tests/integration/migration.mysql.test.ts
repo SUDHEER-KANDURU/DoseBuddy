@@ -39,6 +39,12 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
         provider_status SMALLINT NULL,outcome VARCHAR(32) NOT NULL,processing_lag_ms INT NOT NULL,
         delivery_latency_ms INT NOT NULL,retry_count INT NOT NULL DEFAULT 0,error_category VARCHAR(100) NULL
       );
+      -- Simulate an interrupted diary rollout: the core entry shape exists but
+      -- optional columns, index, foreign keys, and constraints do not.
+      CREATE TABLE symptom_entries (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT NOT NULL, medication_id BIGINT NULL,
+        symptom VARCHAR(120) NOT NULL, severity TINYINT NOT NULL, onset_at DATETIME(3) NOT NULL
+      );
       INSERT INTO users (id,name,email,password_hash,role) VALUES (1,'fixture','fixture@example.test','${await bcrypt.hash("legacy-fixture-password", 10)}','PATIENT');
       INSERT INTO medications (id,user_id,name,dosage,instructions,start_date,end_date) VALUES (1,1,'Existing','1mg',NULL,'2026-01-01','2026-12-31');
       INSERT INTO medication_times VALUES (1,1,'08:00:00');
@@ -129,6 +135,29 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
 
     await db.query(migration);
     await db.query(migration);
+
+    const [symptomColumns]: any = await db.query("SELECT COLUMN_NAME AS column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries'");
+    const symptomColumnNames = new Set(symptomColumns.map((row: any) => row.column_name));
+    for (const column of ["medication_id", "duration_minutes", "time_zone", "notes", "possible_side_effect", "status", "resolved_at", "created_at", "updated_at"]) {
+      assert.ok(symptomColumnNames.has(column), `partial symptom table must be repaired with ${column}`);
+    }
+    const [symptomIndexes]: any = await db.query("SELECT INDEX_NAME AS index_name FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND index_name='idx_symptom_user_onset'");
+    assert.equal(symptomIndexes.length, 1, "partial symptom table must receive its user/onset index once");
+    const [symptomConstraints]: any = await db.query("SELECT CONSTRAINT_NAME AS constraint_name FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND table_name='symptom_entries'");
+    const symptomConstraintNames = new Set(symptomConstraints.map((row: any) => row.constraint_name));
+    for (const name of ["fk_symptom_user", "fk_symptom_medication", "chk_symptom_severity", "chk_symptom_duration", "chk_symptom_status"]) {
+      assert.ok(symptomConstraintNames.has(name), `partial symptom table must receive ${name}`);
+    }
+    await assert.rejects(
+      db.query("INSERT INTO symptom_entries (user_id,symptom,severity,onset_at,time_zone,status) VALUES (1,'invalid severity',11,NOW(3),'UTC','ONGOING')"),
+      /CONSTRAINT|check/i,
+      "database severity constraint must reject direct invalid writes"
+    );
+    await db.query("INSERT INTO medications (id,user_id,name,dosage,instructions,start_date,end_date,active,schedule_version) VALUES (900,1,'Temporary diary medication','1mg',NULL,'2026-01-01','2026-12-31',1,1)");
+    const [symptomInserted]: any = await db.query("INSERT INTO symptom_entries (user_id,medication_id,symptom,severity,onset_at,time_zone,status) VALUES (1,900,'headache',5,NOW(3),'UTC','ONGOING')");
+    await db.query("DELETE FROM medications WHERE id=900");
+    const [clearedMedication]: any = await db.query("SELECT medication_id FROM symptom_entries WHERE id=?", [symptomInserted.insertId]);
+    assert.equal(clearedMedication[0].medication_id, null, "medication deletion must preserve the diary row and clear its association");
 
     // Reproduce the production 409 condition: the legacy users table had no
     // time_zone column. The migration must add it and the authenticated Worker

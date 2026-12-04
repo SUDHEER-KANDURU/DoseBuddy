@@ -32,4 +32,6 @@ public interface MedicationRepository extends JpaRepository<Medication, Long> {
 
     @Query("SELECT MIN(m.startDate) FROM Medication m WHERE m.user = :user")
     LocalDate findEarliestStartDate(@Param("user") User user);
+
+    List<Medication> findByUser_IdOrderByNameAsc(Long userId);
 }

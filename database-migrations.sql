@@ -277,3 +277,75 @@ SET @sql = IF((SELECT COUNT(*) FROM information_schema.statistics WHERE table_sc
   'ALTER TABLE activities ADD INDEX idx_activities_user_time (user_id, created_at)', 'DO 0');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
+-- Symptom & Side-effect Diary (additive; medication deletion keeps diary entries)
+CREATE TABLE IF NOT EXISTS symptom_entries (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    medication_id BIGINT NULL,
+    symptom VARCHAR(120) NOT NULL,
+    severity TINYINT NOT NULL,
+    onset_at DATETIME(3) NOT NULL,
+    duration_minutes INT NULL,
+    time_zone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    notes VARCHAR(2000) NULL,
+    possible_side_effect BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(16) NOT NULL DEFAULT 'ONGOING',
+    resolved_at DATETIME(3) NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    INDEX idx_symptom_user_onset (user_id, onset_at),
+    CONSTRAINT fk_symptom_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_symptom_medication FOREIGN KEY (medication_id) REFERENCES medications(id) ON DELETE SET NULL
+);
+
+-- Repair an interrupted/partial diary rollout. These statements are deliberately
+-- additive and use information_schema guards so a repeat run does not duplicate
+-- indexes or constraints. A partial table still must contain its core identity,
+-- ownership, symptom, severity, and onset columns; failing closed is safer than
+-- inventing patient data for a malformed historical table.
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='medication_id')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN medication_id BIGINT NULL', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='duration_minutes')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN duration_minutes INT NULL', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='time_zone')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN time_zone VARCHAR(64) NOT NULL DEFAULT ''UTC''', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='notes')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN notes VARCHAR(2000) NULL', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='possible_side_effect')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN possible_side_effect BOOLEAN NOT NULL DEFAULT FALSE', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='status')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT ''ONGOING''', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='resolved_at')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN resolved_at DATETIME(3) NULL', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='created_at')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND column_name='updated_at')=0,
+  'ALTER TABLE symptom_entries ADD COLUMN updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND index_name='idx_symptom_user_onset')=0,
+  'CREATE INDEX idx_symptom_user_onset ON symptom_entries (user_id, onset_at)', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.key_column_usage WHERE constraint_schema=DATABASE() AND table_name='symptom_entries' AND column_name='user_id' AND referenced_table_name='users' AND referenced_column_name='id')=0,
+  'ALTER TABLE symptom_entries ADD CONSTRAINT fk_symptom_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.key_column_usage WHERE constraint_schema=DATABASE() AND table_name='symptom_entries' AND column_name='medication_id' AND referenced_table_name='medications' AND referenced_column_name='id')=0,
+  'ALTER TABLE symptom_entries ADD CONSTRAINT fk_symptom_medication FOREIGN KEY (medication_id) REFERENCES medications(id) ON DELETE SET NULL', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND table_name='symptom_entries' AND constraint_name='chk_symptom_severity')=0,
+  'ALTER TABLE symptom_entries ADD CONSTRAINT chk_symptom_severity CHECK (severity BETWEEN 1 AND 10)', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND table_name='symptom_entries' AND constraint_name='chk_symptom_duration')=0,
+  'ALTER TABLE symptom_entries ADD CONSTRAINT chk_symptom_duration CHECK (duration_minutes IS NULL OR duration_minutes BETWEEN 1 AND 525600)', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = IF((SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND table_name='symptom_entries' AND constraint_name='chk_symptom_status')=0,
+  'ALTER TABLE symptom_entries ADD CONSTRAINT chk_symptom_status CHECK (status IN (''ONGOING'',''RESOLVED''))', 'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
