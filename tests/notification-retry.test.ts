@@ -206,6 +206,7 @@ test("missed-dose processing dispatches one MISSED push only after the atomic tr
   let sends = 0;
   const db: any = {
     query: async (sql: string) => {
+      if (sql.includes("caregiver_relationships") || sql.includes("caregiver_alert_attempts")) return [[], undefined];
       if (sql.includes("FROM dose_occurrences o JOIN medications m") && sql.includes("o.state='PENDING'")) {
         return [state === "PENDING" ? [{
           occurrence_id: 1, medication_id: 2, user_id: 3, schedule_version: 1,
@@ -260,6 +261,7 @@ test("scheduler reconciles a committed MISSED occurrence when first dispatch nev
   };
   const db: any = {
     query: async (sql: string) => {
+      if (sql.includes("caregiver_alert_attempts")) return [sql.trimStart().startsWith("UPDATE") ? { affectedRows: 0 } : [], undefined];
       if (sql.includes("FROM dose_occurrences o JOIN medications m") && sql.includes("o.state='PENDING'")) {
         return [state === "PENDING" ? [row] : [], undefined];
       }

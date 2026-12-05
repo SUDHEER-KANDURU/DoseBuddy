@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createProductionAdapter, assertMode, assertNoProductionWrite, redact } from "../scripts/migration/production-adapter.mjs";
+import { getMigrationDefinition } from "../scripts/migration/registry.mjs";
+import { readinessContextHash } from "../scripts/migration/readiness.mjs";
+import { createHash } from "node:crypto";
 
 const adapterArgs = (run: any) => ({
   run, mysqlsh: "mysqlsh", wrangler: "wrangler",
@@ -59,4 +62,38 @@ test("backup mode requires separate authorization and verified artifacts", async
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("execute mode requires fresh registered-profile evidence and matching explicit approval before starting MySQL Shell", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "dbb-caregiver-execute-"));
+  const wrapper = path.join(root, "caregiver-wrapper.sql");
+  await writeFile(wrapper, "SELECT 1;\n");
+  const migration = getMigrationDefinition("caregiver-support");
+  const evidence = {
+    target: { worker: "dosebuddy", binding: "HYPERDRIVE", hyperdriveId: "18124332f92a4a538050187dc00e8a84", database: "defaultdb", deploymentId: "d" },
+    backup: { done: true, consistent: true, inventoryVerified: true, restoredLocally: true, fingerprintsMatch: true, backupId: "b", fingerprint: "bf" },
+    preflight: { schemaIsPreMigration: true, noPartialMigration: true, noDuplicatesOrOrphans: true, noBlockingLocks: true, wrapperVerified: true, stopsOnSqlError: true, fingerprint: "pf" }
+  };
+  const contextHash = readinessContextHash({ migrationId: migration.id, migrationHash: migration.sha256, ...evidence });
+  const approval = { phrase: migration.approvalPhrase, contextHash, sessionId: "session", approvedAt: 100 };
+  const wrapperHash = createHash("sha256").update(await readFile(wrapper)).digest("hex").toUpperCase();
+  let starts = 0;
+  const adapter = createProductionAdapter({
+    ...adapterArgs(async () => { starts++; return { code: 0, stdout: "ok" }; }),
+    migrationId: migration.id,
+    migrationPath: migration.path,
+    wrapperPath: wrapper,
+    driftPath: String(migration.preflightPath),
+    postverifyPath: String(migration.postverifyPath)
+  });
+  const options = { allowExecute: true, approval, sessionId: "session", now: 101, ...evidence, contextHash, wrapperHash,
+    finalCheck: { clean: true, contextHash } };
+  await assert.rejects(() => adapter.runMode("execute", { ...options, backup: { ...evidence.backup, fingerprintsMatch: false } }), /Migration gate failed/);
+  await assert.rejects(() => adapter.runMode("execute", { ...options, approval: { ...approval, approvedAt: -1_000_000 } }), /stale/);
+  assert.equal(starts, 0, "a failed evidence or approval gate must not start a subprocess");
+  const result = await adapter.runMode("execute", options);
+  assert.equal(result.result.stdout, "ok");
+  assert.equal(result.postverify.stdout, "ok");
+  assert.equal(starts, 2, "wrapper and post-verification run only after all guards pass");
+  await rm(root, { recursive: true, force: true });
 });

@@ -1025,13 +1025,62 @@ test("health endpoint returns 403 for a non-owner and for a missing target (indi
   assert.deepEqual(await missing.json(), { message: "Access denied" });
 });
 
-test("health endpoint authorizes the caregiver branch through the reused accessible helper", async () => {
+test("legacy patient_email does not authorize caregiver health access", async () => {
   const db = new HealthAdapter();
   const { accessToken } = await login(db, caregiver.email);
-  // caregiver.patient_email === patient.email, so accessible(caregiver, patient) is true.
   const response = await worker.fetch(authorized("/api/notifications/health/1", accessToken), env(db, { VAPID_PUBLIC_KEY: "pub", VAPID_PRIVATE_KEY: "priv", VAPID_EMAIL: "a@b.c" }));
-  assert.equal(response.status, 200);
-  assert.equal("status" in (await response.json() as any), false);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { message: "Access denied" });
+});
+
+test("caregiver medication access requires an active schedule grant for the exact patient", async () => {
+  class ExplicitGrantAdapter extends RouteDbAdapter {
+    granted = false;
+    async query(statement: string, values: unknown[] = []) {
+      if (statement.includes("FROM caregiver_relationships")) {
+        assert.deepEqual(values, [caregiver.id, patient.id]);
+        return [this.granted ? [{ id: 9 }] : [], undefined];
+      }
+      return super.query(statement, values);
+    }
+  }
+  const db = new ExplicitGrantAdapter();
+  const { accessToken } = await login(db, caregiver.email);
+  const request = () => authorized("/api/medications/today/1?date=2026-10-31", accessToken);
+  const denied = await worker.fetch(request(), env(db));
+  assert.equal(denied.status, 403);
+  db.granted = true;
+  const allowed = await worker.fetch(request(), env(db));
+  assert.equal(allowed.status, 200);
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM medications m") && values[0] === patient.id));
+});
+
+test("patient caregiver invitation requires explicit consent and binds ownership to the authenticated patient", async () => {
+  class InvitationAdapter extends RouteDbAdapter {
+    insertedValues?: unknown[];
+    async query(statement: string, values: unknown[] = []) {
+      if (statement.includes("SELECT COUNT(*) AS n FROM caregiver_invitations")) return [[{ n: 0 }], undefined];
+      if (statement.includes("SELECT id FROM caregiver_invitations")) return [[], undefined];
+      if (statement.startsWith("INSERT INTO caregiver_invitations")) { this.insertedValues = values; return [{ insertId: 55 }, undefined]; }
+      return super.query(statement, values);
+    }
+  }
+  const db = new InvitationAdapter();
+  const { accessToken } = await login(db);
+  const endpoint = "https://dosebuddy.test/api/caregiver/invitations";
+  const denied = await worker.fetch(authorized(endpoint.replace("https://dosebuddy.test", ""), accessToken, "POST", {
+    email: caregiver.email, permissions: { viewMedicationSchedule: true }, consentGiven: false
+  }), env(db));
+  assert.equal(denied.status, 400);
+  assert.equal(db.insertedValues, undefined);
+  const created = await worker.fetch(authorized("/api/caregiver/invitations", accessToken, "POST", {
+    email: caregiver.email, permissions: { viewMedicationSchedule: true, missedDoseAlerts: true }, consentGiven: true
+  }), env(db));
+  assert.equal(created.status, 201);
+  assert.deepEqual(await created.json(), { invitationId: 55, email: caregiver.email, status: "PENDING", expiresInDays: 7 });
+  assert.equal(db.insertedValues?.[0], patient.id, "patient ownership comes from the authenticated token");
+  assert.equal(db.insertedValues?.[2], true);
+  assert.equal(db.insertedValues?.[4], true);
 });
 
 test("health endpoint tolerates a legacy schema missing the delivery-attempts table", async () => {

@@ -13,6 +13,12 @@ import { webPushFixture } from "../web-push-fixture.ts";
 const url = disposableMysqlUrl();
 const mysqlConfig = disposableMysqlConfig();
 
+function dateOffset(days: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return zonedParts(date, "Asia/Kolkata").date;
+}
+
 test("notification migration converges twice from the legacy ledger", { skip: !url }, async () => {
   const db = await createConnection({ ...mysqlConfig!, multipleStatements: true });
   const migration = await readFile(new URL("../../database-migrations.sql", import.meta.url), "utf8");
@@ -20,12 +26,16 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     // This fixture drops its own tables in finally. Never let an integration
     // run erase pre-existing data, even when the URL allowlist was satisfied.
     const [preexistingTables]: any = await db.query("SHOW TABLES");
-    assert.equal(preexistingTables.length, 0, "Refusing destructive fixture: dosebuddy_test must be empty before this test");
+    assert.equal(preexistingTables.length, 0, "Refusing destructive fixture: the configured disposable test schema must be empty before this test");
     await db.query(`
       CREATE TABLE users (id BIGINT PRIMARY KEY, name VARCHAR(50), email VARCHAR(255) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL, role VARCHAR(32) NOT NULL, accepted_terms TINYINT NOT NULL DEFAULT 1, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);
       CREATE TABLE medications (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL, dosage VARCHAR(255) NOT NULL, instructions TEXT NULL, start_date DATE NOT NULL, end_date DATE NOT NULL);
       CREATE TABLE medication_times (id BIGINT PRIMARY KEY AUTO_INCREMENT, medication_id BIGINT NOT NULL, time_of_day TIME NOT NULL);
       CREATE TABLE activities (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT NOT NULL, type VARCHAR(64) NOT NULL, message TEXT NOT NULL, related_entity_type VARCHAR(64) NOT NULL, related_entity_id BIGINT NOT NULL, created_at DATETIME NOT NULL);
+      -- These are part of the legacy application schema and are prerequisites
+      -- for the canonical migration's composite-index section.
+      CREATE TABLE vital_records (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT NOT NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE bmi_records (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
       CREATE TABLE dose_occurrences (
         id BIGINT PRIMARY KEY AUTO_INCREMENT, medication_id INT NOT NULL, user_id INT NOT NULL, schedule_version BIGINT NOT NULL,
         local_date DATE NOT NULL, local_time TIME NOT NULL, scheduled_at_utc DATETIME(3) NOT NULL, state VARCHAR(16) NOT NULL DEFAULT 'PENDING',
@@ -83,16 +93,18 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
       body: JSON.stringify(body)
     }), workerEnv as any);
 
+    const fixtureStartDate = dateOffset(-1);
+    const fixtureEndDate = dateOffset(30);
     assert.equal((await save({
-      userId: 999, name: "test", dosage: "1231", instructions: "", startDate: "2026-10-12", endDate: "2026-10-12", times: ["19:07"]
+      userId: 999, name: "test", dosage: "1231", instructions: "", startDate: fixtureStartDate, endDate: fixtureEndDate, times: ["19:07"]
     })).status, 200);
     assert.equal((await save({
-      userId: 999, name: "Example (generic)", dosage: "10mg", instructions: "with food", startDate: "2026-10-12", endDate: "2026-11-11", times: ["08:00", "13:00", "18:00"]
+      userId: 999, name: "Example (generic)", dosage: "10mg", instructions: "with food", startDate: fixtureStartDate, endDate: fixtureEndDate, times: ["08:00", "13:00", "18:00"]
     })).status, 200);
     const [legacyMeds]: any = await db.query("SELECT user_id,name,dosage,instructions,DATE_FORMAT(start_date,'%Y-%m-%d') AS start_date,DATE_FORMAT(end_date,'%Y-%m-%d') AS end_date FROM medications WHERE id > 1 ORDER BY id");
     assert.deepEqual(legacyMeds, [
-      { user_id: 1, name: "test", dosage: "1231", instructions: "", start_date: "2026-10-12", end_date: "2026-10-12" },
-      { user_id: 1, name: "Example (generic)", dosage: "10mg", instructions: "with food", start_date: "2026-10-12", end_date: "2026-11-11" }
+      { user_id: 1, name: "test", dosage: "1231", instructions: "", start_date: fixtureStartDate, end_date: fixtureEndDate },
+      { user_id: 1, name: "Example (generic)", dosage: "10mg", instructions: "with food", start_date: fixtureStartDate, end_date: fixtureEndDate }
     ]);
     const [legacyTimes]: any = await db.query("SELECT mt.time_of_day FROM medication_times mt JOIN medications m ON m.id=mt.medication_id WHERE m.id > 1 ORDER BY mt.medication_id,mt.id");
     assert.deepEqual(legacyTimes.map((row: any) => String(row.time_of_day).slice(0, 5)), ["19:07", "08:00", "13:00", "18:00"]);
@@ -141,8 +153,8 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     for (const column of ["medication_id", "duration_minutes", "time_zone", "notes", "possible_side_effect", "status", "resolved_at", "created_at", "updated_at"]) {
       assert.ok(symptomColumnNames.has(column), `partial symptom table must be repaired with ${column}`);
     }
-    const [symptomIndexes]: any = await db.query("SELECT INDEX_NAME AS index_name FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND index_name='idx_symptom_user_onset'");
-    assert.equal(symptomIndexes.length, 1, "partial symptom table must receive its user/onset index once");
+    const [symptomIndexes]: any = await db.query("SELECT COUNT(DISTINCT INDEX_NAME) AS index_count FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='symptom_entries' AND index_name='idx_symptom_user_onset'");
+    assert.equal(Number(symptomIndexes[0].index_count), 1, "partial symptom table must receive its user/onset index once");
     const [symptomConstraints]: any = await db.query("SELECT CONSTRAINT_NAME AS constraint_name FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND table_name='symptom_entries'");
     const symptomConstraintNames = new Set(symptomConstraints.map((row: any) => row.constraint_name));
     for (const name of ["fk_symptom_user", "fk_symptom_medication", "chk_symptom_severity", "chk_symptom_duration", "chk_symptom_status"]) {
@@ -306,7 +318,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     const [events]: any = await db.query("SELECT event_id FROM push_delivery_attempts WHERE event_id LIKE 'duplicate%' ORDER BY id");
     assert.equal(new Set(events.map((row: any) => row.event_id)).size, 2);
   } finally {
-    await db.query("SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS push_delivery_attempts,dose_occurrences,push_subscriptions,intake_logs,activities,medication_times,medications,users; SET FOREIGN_KEY_CHECKS=1");
+    await db.query("SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS ai_messages,ai_conversations,push_delivery_attempts,dose_occurrences,push_subscriptions,intake_logs,activities,medication_times,symptom_entries,vital_records,bmi_records,medications,users; SET FOREIGN_KEY_CHECKS=1");
     await db.end();
   }
 });

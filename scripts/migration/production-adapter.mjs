@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { runBackup } from "./backup-runner.mjs";
+import { assertReadyForExecution, canonicalMigrationHash, readinessContextHash } from "./readiness.mjs";
+import { getMigrationDefinition } from "./registry.mjs";
 
 const REDACT = /(mysql:\/\/[^\s]+|password\s*=\s*\S+|--password(?:=|\s+)\S+)/gi;
 export const MODES = new Set(["inspect", "prepare-backup", "dry-run", "execute"]);
@@ -25,13 +27,17 @@ export async function runChecked(run, command, args, { timeoutMs = 60_000, label
   return { stdout: redact(result.stdout || ""), stderr: redact(result.stderr || "") };
 }
 /** Builds concrete operations. `run` is injected so tests never start a process. */
-export function createProductionAdapter({ run, mysqlsh, wrangler, targetUri, migrationPath, wrapperPath, driftPath, postverifyPath }) {
+export function createProductionAdapter({ run, mysqlsh, wrangler, targetUri, migrationId = "canonical", migrationPath, wrapperPath, driftPath, postverifyPath }) {
   if (!run || !mysqlsh || !wrangler) throw new Error("Adapter requires explicit tool paths and a subprocess runner.");
-  assertTargetUri(targetUri); assertScriptPath(driftPath, "10-gate-drift-readonly.sql"); assertScriptPath(postverifyPath, "10-postverify-v0-v9.sql");
+  const migration = getMigrationDefinition(migrationId);
+  const activeDriftPath = driftPath ?? migration.preflightPath;
+  const activePostverifyPath = postverifyPath ?? migration.postverifyPath;
+  assertTargetUri(targetUri); assertScriptPath(activeDriftPath, migrationId === "canonical" ? "10-gate-drift-readonly.sql" : "caregiver-preflight-readonly.sql");
+  assertScriptPath(activePostverifyPath, migrationId === "canonical" ? "10-postverify-v0-v9.sql" : "caregiver-postverify-readonly.sql");
   const inspect = async () => {
     await runChecked(run, wrangler, ["deployments", "status", "--name", "dosebuddy"], { label: "Worker deployment inspection" });
     await runChecked(run, wrangler, ["hyperdrive", "get", "18124332f92a4a538050187dc00e8a84"], { label: "Hyperdrive inspection" });
-    return runChecked(run, mysqlsh, ["--sql", "--uri", targetUri, "--ssl-mode=REQUIRED", "--file", driftPath], { label: "Read-only drift and identity inspection" });
+    return runChecked(run, mysqlsh, ["--sql", "--uri", targetUri, "--ssl-mode=REQUIRED", "--file", activeDriftPath], { label: "Read-only drift and identity inspection" });
   };
   return {
     async runMode(mode, options = {}) {
@@ -44,9 +50,19 @@ export function createProductionAdapter({ run, mysqlsh, wrangler, targetUri, mig
         const backup = await runBackup({ root: options.backupRoot, mysqlsh, targetUri, run, now: options.now, runId: options.runId });
         return { mode, productionWrites: false, backup };
       }
+      if (options.migrationId && options.migrationId !== migrationId) throw new Error("Migration adapter profile mismatch.");
+      const activeMigrationPath = migrationPath ?? migration.path;
+      const migrationHash = await canonicalMigrationHash(activeMigrationPath);
+      if (migrationHash !== migration.sha256) throw new Error("Migration adapter registered SQL hash mismatch.");
+      const contextHash = readinessContextHash({ migrationId, migrationHash, target: options.target, backup: options.backup, preflight: options.preflight });
+      if (options.contextHash !== contextHash || options.finalCheck?.clean !== true || options.finalCheck.contextHash !== contextHash) {
+        throw new Error("Migration adapter requires fresh evidence and a matching immediate drift/lock recheck.");
+      }
+      assertReadyForExecution({ migrationId, migrationHash, target: options.target, backup: options.backup, preflight: options.preflight,
+        approval: options.approval, sessionId: options.sessionId, now: options.now ?? Date.now() });
       const wrapperHash = await sha256(wrapperPath);
-      if (wrapperHash !== options.wrapperHash) throw new Error("Wrapper hash mismatch.");
-      return { mode, productionWrites: true, result: await runChecked(run, mysqlsh, ["--sql", "--uri", targetUri, "--ssl-mode=REQUIRED", "--file", wrapperPath], { timeoutMs: 5 * 60_000, label: "Migration wrapper" }), postverify: await runChecked(run, mysqlsh, ["--sql", "--uri", targetUri, "--ssl-mode=REQUIRED", "--file", postverifyPath], { label: "Post-verification" }) };
+      if (!/^[A-F0-9]{64}$/.test(options.wrapperHash ?? "") || wrapperHash !== options.wrapperHash) throw new Error("Wrapper hash mismatch.");
+      return { mode, productionWrites: true, result: await runChecked(run, mysqlsh, ["--sql", "--uri", targetUri, "--ssl-mode=REQUIRED", "--file", wrapperPath], { timeoutMs: 5 * 60_000, label: "Migration wrapper" }), postverify: await runChecked(run, mysqlsh, ["--sql", "--uri", targetUri, "--ssl-mode=REQUIRED", "--file", activePostverifyPath], { label: "Post-verification" }) };
     }, migrationPath
   };
 }

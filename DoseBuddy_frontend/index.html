@@ -523,6 +523,7 @@
                     </div>
                     <input type="hidden" id="su-role" value="PATIENT">
 
+                    <p class="auth-help-text" id="caregiver-signup-note" hidden>After creating your account, a patient can invite you and choose exactly what you may see.</p>
                     <div class="form-group" id="su-patient-email-group" style="display:none;">
                         <label for="su-patient-email">Patient's Email <span class="req-star">*</span></label>
                         <div class="input-icon-wrap">
@@ -781,6 +782,11 @@
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h2l2-7 3 14 3-10 2 3h6"/>
                 </svg>
                 Vitals Log
+            </button>
+
+            <button class="nav-btn menu-link sidebar-link" data-view="caregiver-view">
+                <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m16-10a4 4 0 100-8 4 4 0 000 8zM9 11a4 4 0 100-8 4 4 0 000 8z"/></svg>
+                Caregiver &amp; Family
             </button>
 
             <button class="nav-btn menu-link sidebar-link" data-view="ai-view">
@@ -2206,6 +2212,43 @@
 
         </section>
 
+        <section id="caregiver-view" class="view app-view" aria-labelledby="caregiver-page-title">
+            <div class="page-header"><div><h1 class="page-title" id="caregiver-page-title">Caregiver &amp; Family Support</h1><p class="page-subtitle">Share access only with clear permission from the patient.</p></div></div>
+            <p id="caregiver-status" class="caregiver-status" role="status" aria-live="polite"></p>
+            <div id="patient-caregiver-panel" class="card" hidden>
+                <h2 class="card-title">Invite a caregiver</h2><p class="card-subtitle">The person must have a DoseBuddy caregiver account. You can change or revoke access at any time.</p>
+                <form id="caregiver-invite-form" class="caregiver-form">
+                    <label for="caregiver-invite-email">Caregiver account email</label><input id="caregiver-invite-email" type="email" maxlength="254" autocomplete="email" required>
+                    <fieldset><legend>Choose permissions</legend>
+                        <label><input type="checkbox" name="cg-permission" value="viewMedicationSchedule"> View medication schedule</label>
+                        <label><input type="checkbox" name="cg-permission" value="viewAdherenceHistory"> View adherence history</label>
+                        <label><input type="checkbox" name="cg-permission" value="missedDoseAlerts"> Receive generic missed-dose alerts after 30 minutes</label>
+                        <label><input type="checkbox" name="cg-permission" value="patientApprovedChatAlerts"> Receive updates I send manually</label>
+                    </fieldset>
+                    <label class="caregiver-consent"><input id="caregiver-chat-consent" type="checkbox"> I consent to manually send brief, user-reported updates. No chat transcript will be shared automatically.</label>
+                    <label class="caregiver-consent"><input id="caregiver-link-consent" type="checkbox" required> I consent to link this caregiver with only the permissions selected above.</label>
+                    <button type="submit" class="primary-btn">Send invitation</button>
+                </form>
+                <div id="caregiver-access-list" class="caregiver-list"></div>
+                <div id="caregiver-update-panel" class="caregiver-update-panel" hidden>
+                    <h3>Send a patient-approved update</h3><p>Only the text you enter is sent. It is labeled as patient-reported information, not an AI diagnosis.</p>
+                    <label for="caregiver-update-recipient">Caregiver</label><select id="caregiver-update-recipient"></select>
+                    <label for="caregiver-update-message">Your brief update (maximum 240 characters)</label><textarea id="caregiver-update-message" maxlength="240"></textarea>
+                    <button type="button" id="caregiver-send-update" class="secondary-btn">Send update</button>
+                </div>
+            </div>
+            <div id="caregiver-account-panel" class="card" hidden>
+                <h2 class="card-title">Invitations</h2><div id="caregiver-invitations-list" class="caregiver-list"></div>
+                <h2 class="card-title">Linked patients</h2><div id="caregiver-patients-list" class="caregiver-list"></div>
+            </div>
+            <div class="card hospital-finder-card">
+                <h2 class="card-title">Nearby hospitals</h2><p class="card-subtitle">Listings are for location information only and are not medical advice. Your precise location is sent to the configured places provider only when you choose nearby search.</p>
+                <label for="hospital-query">Search by city or neighborhood</label><div class="hospital-search-row"><input id="hospital-query" type="search" maxlength="120" placeholder="e.g. Chennai"><button type="button" id="hospital-search-btn" class="secondary-btn">Search</button><button type="button" id="hospital-nearby-btn" class="secondary-btn">Use my location</button></div>
+                <div id="hospital-results" role="status" aria-live="polite"></div>
+            </div>
+            <p class="urgent-help-note"><strong>Immediate danger?</strong> Call your local emergency services now. DoseBuddy and its AI are not emergency services.</p>
+        </section>
+
         <section id="ai-view" class="view app-view">
 
             <div class="page-header ai-page-header">
@@ -2504,7 +2547,7 @@
                 <details class="faq-item"><summary class="faq-question">How do reminders work?</summary><p class="faq-answer">DoseBuddy sends browser notifications at the exact times you set for each medicine. Make sure to allow notifications when prompted.</p></details>
                 <details class="faq-item"><summary class="faq-question">How is adherence calculated?</summary><p class="faq-answer">Adherence is the percentage of doses marked as taken out of total scheduled doses for today. Check the Reports page for your 7-day trend.</p></details>
                 <details class="faq-item"><summary class="faq-question">How does dark mode work?</summary><p class="faq-answer">Toggle dark mode using the <strong>Dark Mode</strong> button at the bottom of the sidebar. Your preference is saved automatically.</p></details>
-                <details class="faq-item"><summary class="faq-question">Can a caregiver manage medicines?</summary><p class="faq-answer">Yes. Sign up as a Caretaker and enter the patient email. You can view their schedule but only the patient account can add or delete medicines.</p></details>
+                <details class="faq-item"><summary class="faq-question">How do I link a caregiver?</summary><p class="faq-answer">A patient sends an invitation from Caregiver &amp; Family and chooses each permission. The caregiver signs in with the invited email and accepts. Patients can change permissions or revoke access at any time.</p></details>
             </div>
         </div>
         <div class="modal-footer modal-footer-single"><button class="modal-btn-secondary" data-modal="modal-help">Close</button></div>

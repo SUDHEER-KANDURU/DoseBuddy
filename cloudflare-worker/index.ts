@@ -4,6 +4,7 @@ import { addLocalDays, canonicalTimeZone, occurrencesThroughInstant, resolveLoca
 import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, transact, upsertOccurrence } from "./dose-occurrences.ts";
 import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
+import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, validateCaregiverPermissions, validateHospitalSearch } from "./caregiver-support.ts";
 
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -15,6 +16,7 @@ export interface Env {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_EMAIL?: string;
+  GOOGLE_PLACES_API_KEY?: string;
   /** Test-only database adapter; Cloudflare bindings never provide this property. */
   TEST_DB_FACTORY?: () => Promise<any>;
 }
@@ -35,7 +37,7 @@ type User = Json & { id: number; email: string; password_hash: string; role: str
 const enc = new TextEncoder(), dec = new TextDecoder(), ACCESS = 900, REFRESH = 604800;
 const cors = {
   "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   "access-control-allow-headers": "Authorization, Content-Type",
   "access-control-max-age": "3600"
 };
@@ -182,9 +184,22 @@ async function userFor(request: Request, env: Env) {
   return c?.type === "access" && typeof c.userId === "number" ? getUser(env, c.userId) : null;
 }
 
-const accessible = (actor: User, target: User) =>
-  actor.id === target.id ||
-  (actor.role?.toUpperCase() === "CAREGIVER" && actor.patient_email?.toLowerCase() === target.email.toLowerCase());
+async function accessible(
+  envOrDb: Env | any,
+  actor: User,
+  target: User,
+  permission?: "viewMedicationSchedule" | "viewAdherenceHistory" | "missedDoseAlerts"
+): Promise<boolean> {
+  if (actor.id === target.id) return true;
+  if (!permission || actor.role?.toUpperCase() !== "CAREGIVER" || target.role?.toUpperCase() !== "PATIENT") return false;
+  if (envOrDb && typeof envOrDb.query === "function") return caregiverHasPermission(envOrDb, actor.id, target.id, permission);
+  let db: any;
+  try {
+    db = await getDbConnection(envOrDb as Env);
+    return await caregiverHasPermission(db, actor.id, target.id, permission);
+  } catch { return false; }
+  finally { if (db) try { await db.end(); } catch {} }
+}
 
 async function requestBody(request: Request): Promise<{ body: Json; error?: string }> {
   try {
@@ -2834,7 +2849,10 @@ const worker = {
           password = String(b.password ?? ""),
           name = String(b.name ?? "").trim(),
           role = String(b.role || "PATIENT").toUpperCase(),
-          patientEmail = role === "CAREGIVER" ? String(b.patientEmail ?? "").trim().toLowerCase() : null,
+          // Caregiver access is granted only through a patient-approved invite.
+          // The legacy patient_email column is retained for compatibility but is
+          // never populated from signup input or used for authorization.
+          patientEmail = null,
           acceptedTerms = b.acceptedTerms !== undefined ? Boolean(b.acceptedTerms) : true,
           // Default a non-null time zone so no user is left NULL; honor the signup body's zone if valid.
           signupZone = canonicalTimeZone(b.timeZone) ?? "UTC";
@@ -2842,7 +2860,6 @@ const worker = {
         if (!email || !password || !name) return json({ message: "Name, email and password are required" }, 400);
         if (b.acceptedTerms === false) return json({ message: "You must accept the Terms & Conditions to create an account" }, 400);
         if (password.length < 8) return json({ message: "Password must be at least 8 characters" }, 400);
-        if (role === "CAREGIVER" && !patientEmail) return json({ message: "Patient email is required for caregivers" }, 400);
 
         const passwordHash = await bcrypt.hash(password, 10);
         let db: any = null;
@@ -2927,6 +2944,252 @@ const worker = {
       // ── Protected Route Guard ───────────────────────────────────────────
       const actor = await userFor(request, env);
       if (!actor) return json({ message: "Unauthorized" }, 401);
+
+      // Patient-initiated links are the only caregiver authorization source.
+      // Legacy users.patient_email is intentionally ignored for access control.
+      if (path === "/api/caregiver/invitations" && request.method === "POST") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Only a patient can invite a caregiver" }, 403);
+        const { body: b, error } = await requestBody(request);
+        if (error) return json({ message: "Invalid JSON" }, 400);
+        const email = String(b.email || "").trim().toLowerCase();
+        const permissions = validateCaregiverPermissions(b.permissions);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || email === actor.email.toLowerCase()) {
+          return json({ message: "Enter a valid caregiver account email" }, 400);
+        }
+        if (!permissions || b.consentGiven !== true || (permissions.patientApprovedChatAlerts && b.chatbotConsentGiven !== true)) {
+          return json({ message: "Review the selected permissions and confirm consent before sending" }, 400);
+        }
+        try {
+          const [targetRows] = await query<User[]>(env, "SELECT id,role FROM users WHERE email=? LIMIT 1", [email]);
+          if (targetRows[0] && String(targetRows[0].role).toUpperCase() !== "CAREGIVER") return json({ message: "The invited account must have the caregiver role" }, 400);
+          const [rateRows] = await query<Json[]>(env,
+            "SELECT COUNT(*) AS n FROM caregiver_invitations WHERE patient_id=? AND created_at>=DATE_SUB(NOW(),INTERVAL 1 DAY)", [actor.id]);
+          if (Number(rateRows[0]?.n || 0) >= 10) return json({ message: "Invitation limit reached. Try again tomorrow." }, 429);
+          await query(env, "UPDATE caregiver_invitations SET status='EXPIRED' WHERE patient_id=? AND caregiver_email=? AND status='PENDING' AND expires_at<=NOW(3)", [actor.id, email]);
+          const [existingRows] = await query<Json[]>(env,
+            "SELECT id FROM caregiver_invitations WHERE patient_id=? AND caregiver_email=? AND status='PENDING' AND expires_at>NOW() LIMIT 1", [actor.id, email]);
+          if (existingRows.length) return json({ message: "An invitation is already pending for this email" }, 409);
+          const [insert] = await query<Json>(env,
+            `INSERT INTO caregiver_invitations
+             (patient_id,caregiver_email,status,can_view_medication_schedule,can_view_adherence_history,receive_missed_dose_alerts,receive_chatbot_alerts,patient_consent_at,chatbot_consent_at,expires_at,created_at)
+             VALUES (?,?,'PENDING',?,?,?,?,NOW(3),IF(?=1,NOW(3),NULL),DATE_ADD(NOW(3),INTERVAL 7 DAY),NOW(3))`,
+            [actor.id, email, permissions.viewMedicationSchedule, permissions.viewAdherenceHistory, permissions.missedDoseAlerts,
+              permissions.patientApprovedChatAlerts, permissions.patientApprovedChatAlerts]);
+          return json({ invitationId: Number(insert.insertId), email, status: "PENDING", expiresInDays: 7 }, 201);
+        } catch (err) {
+          if (optionalTableMissing(err, "caregiver_invitations")) return json({ message: "Caregiver support requires the caregiver database migration" }, 503);
+          if ((err as any)?.code === "ER_DUP_ENTRY") return json({ message: "An invitation is already pending for this email" }, 409);
+          throw err;
+        }
+      }
+
+      if (path === "/api/caregiver/invitations" && request.method === "GET") {
+        if (actor.role?.toUpperCase() !== "CAREGIVER") return json({ message: "Caregiver account required" }, 403);
+        try {
+          await query(env, "UPDATE caregiver_invitations SET status='EXPIRED' WHERE caregiver_email=? AND status='PENDING' AND expires_at<=NOW()", [actor.email.toLowerCase()]);
+          const [rows] = await query<Json[]>(env,
+            `SELECT i.id AS invitationId,u.name AS patientName,i.can_view_medication_schedule AS viewMedicationSchedule,
+              i.can_view_adherence_history AS viewAdherenceHistory,i.receive_missed_dose_alerts AS missedDoseAlerts,
+              i.receive_chatbot_alerts AS patientApprovedChatAlerts,i.expires_at AS expiresAt
+             FROM caregiver_invitations i JOIN users u ON u.id=i.patient_id
+             WHERE i.caregiver_email=? AND i.status='PENDING' AND i.expires_at>NOW() ORDER BY i.created_at DESC`, [actor.email.toLowerCase()]);
+          return json(rows);
+        } catch (err) {
+          if (optionalTableMissing(err, "caregiver_invitations")) return json({ message: "Caregiver support database migration is required" }, 503);
+          throw err;
+        }
+      }
+
+      const acceptInvite = path.match(/^\/api\/caregiver\/invitations\/(\d+)\/accept$/);
+      if (acceptInvite && request.method === "POST") {
+        if (actor.role?.toUpperCase() !== "CAREGIVER") return json({ message: "Caregiver account required" }, 403);
+        const db = await getDbConnection(env);
+        try {
+          const relationship = await transact(db, async () => {
+            const [rows] = await query<Json[]>(db,
+              `SELECT * FROM caregiver_invitations WHERE id=? AND caregiver_email=? AND status='PENDING' AND expires_at>NOW() FOR UPDATE`,
+              [Number(acceptInvite[1]), actor.email.toLowerCase()]);
+            const invite = rows[0];
+            if (!invite) return null;
+            const [updated] = await query<Json>(db,
+              "UPDATE caregiver_invitations SET status='ACCEPTED',accepted_at=NOW() WHERE id=? AND status='PENDING'", [invite.id]);
+            if (Number(updated.affectedRows) !== 1) return null;
+            await query(db,
+              `INSERT INTO caregiver_relationships
+               (patient_id,caregiver_user_id,status,can_view_medication_schedule,can_view_adherence_history,receive_missed_dose_alerts,receive_chatbot_alerts,patient_consent_at,chatbot_consent_at,created_at,updated_at)
+               VALUES (?,?,'ACTIVE',?,?,?,?,?, ?,NOW(),NOW())
+               ON DUPLICATE KEY UPDATE status='ACTIVE',can_view_medication_schedule=VALUES(can_view_medication_schedule),
+               can_view_adherence_history=VALUES(can_view_adherence_history),receive_missed_dose_alerts=VALUES(receive_missed_dose_alerts),
+               receive_chatbot_alerts=VALUES(receive_chatbot_alerts),patient_consent_at=VALUES(patient_consent_at),
+               chatbot_consent_at=VALUES(chatbot_consent_at),revoked_at=NULL,updated_at=NOW()`,
+              [invite.patient_id, actor.id, invite.can_view_medication_schedule, invite.can_view_adherence_history,
+                invite.receive_missed_dose_alerts, invite.receive_chatbot_alerts, invite.patient_consent_at,
+                invite.receive_chatbot_alerts ? invite.chatbot_consent_at : null]);
+            return { patientId: Number(invite.patient_id), status: "ACTIVE" };
+          });
+          return relationship ? json(relationship) : json({ message: "Invitation is expired, canceled, or not addressed to this account" }, 404);
+        } catch (err) {
+          if (optionalTableMissing(err, "caregiver_invitations") || optionalTableMissing(err, "caregiver_relationships")) return json({ message: "Caregiver support database migration is required" }, 503);
+          throw err;
+        } finally { await db.end(); }
+      }
+
+      if (path === "/api/caregiver/relationships" && request.method === "GET") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        try {
+          const [rows] = await query<Json[]>(env,
+            `SELECT r.id AS relationshipId,u.name AS caregiverName,u.email AS caregiverEmail,r.status,
+              r.can_view_medication_schedule AS viewMedicationSchedule,r.can_view_adherence_history AS viewAdherenceHistory,
+              r.receive_missed_dose_alerts AS missedDoseAlerts,r.receive_chatbot_alerts AS patientApprovedChatAlerts
+             FROM caregiver_relationships r JOIN users u ON u.id=r.caregiver_user_id WHERE r.patient_id=? ORDER BY r.updated_at DESC`, [actor.id]);
+          const [invitations] = await query<Json[]>(env,
+            "SELECT id AS invitationId,caregiver_email AS caregiverEmail,status,expires_at AS expiresAt FROM caregiver_invitations WHERE patient_id=? ORDER BY created_at DESC LIMIT 50", [actor.id]);
+          return json({ relationships: rows, invitations });
+        } catch (err) {
+          if (optionalTableMissing(err, "caregiver_relationships") || optionalTableMissing(err, "caregiver_invitations")) return json({ message: "Caregiver support database migration is required" }, 503);
+          throw err;
+        }
+      }
+
+      const patientList = path === "/api/caregiver/patients" && request.method === "GET";
+      if (patientList) {
+        if (actor.role?.toUpperCase() !== "CAREGIVER") return json({ message: "Caregiver account required" }, 403);
+        try {
+          const [rows] = await query<Json[]>(env,
+            `SELECT r.id AS relationshipId,u.id AS patientId,u.name AS patientName,
+              r.can_view_medication_schedule AS viewMedicationSchedule,r.can_view_adherence_history AS viewAdherenceHistory,
+              r.receive_missed_dose_alerts AS missedDoseAlerts,r.receive_chatbot_alerts AS patientApprovedChatAlerts
+             FROM caregiver_relationships r JOIN users u ON u.id=r.patient_id
+             WHERE r.caregiver_user_id=? AND r.status='ACTIVE' ORDER BY r.created_at DESC`, [actor.id]);
+          return json(rows);
+        } catch (err) {
+          if (optionalTableMissing(err, "caregiver_relationships")) return json({ message: "Caregiver support database migration is required" }, 503);
+          throw err;
+        }
+      }
+
+      const relationshipAction = path.match(/^\/api\/caregiver\/relationships\/(\d+)$/);
+      if (relationshipAction && (request.method === "PATCH" || request.method === "DELETE")) {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        try {
+          if (request.method === "DELETE") {
+            const [result] = await query<Json>(env,
+              `UPDATE caregiver_relationships SET status='REVOKED',can_view_medication_schedule=0,can_view_adherence_history=0,
+               receive_missed_dose_alerts=0,receive_chatbot_alerts=0,chatbot_consent_at=NULL,revoked_at=NOW(),updated_at=NOW()
+               WHERE id=? AND patient_id=? AND status='ACTIVE'`, [Number(relationshipAction[1]), actor.id]);
+            return Number(result.affectedRows) ? json({ status: "REVOKED" }) : json({ message: "Relationship not found" }, 404);
+          }
+          const { body: b, error } = await requestBody(request);
+          if (error) return json({ message: "Invalid JSON" }, 400);
+          const permissions = validateCaregiverPermissions(b.permissions);
+          if (!permissions || b.consentGiven !== true || (permissions.patientApprovedChatAlerts && b.chatbotConsentGiven !== true)) return json({ message: "Invalid permissions or missing consent" }, 400);
+          const [result] = await query<Json>(env,
+            `UPDATE caregiver_relationships SET can_view_medication_schedule=?,can_view_adherence_history=?,receive_missed_dose_alerts=?,
+             receive_chatbot_alerts=?,chatbot_consent_at=IF(?=1,NOW(),NULL),updated_at=NOW()
+             WHERE id=? AND patient_id=? AND status='ACTIVE'`,
+            [permissions.viewMedicationSchedule, permissions.viewAdherenceHistory, permissions.missedDoseAlerts,
+              permissions.patientApprovedChatAlerts, permissions.patientApprovedChatAlerts, Number(relationshipAction[1]), actor.id]);
+          return Number(result.affectedRows) ? json({ status: "ACTIVE", permissions }) : json({ message: "Relationship not found" }, 404);
+        } catch (err) {
+          if (optionalTableMissing(err, "caregiver_relationships")) return json({ message: "Caregiver support database migration is required" }, 503);
+          throw err;
+        }
+      }
+
+      const cancelInvite = path.match(/^\/api\/caregiver\/invitations\/(\d+)$/);
+      if (cancelInvite && request.method === "DELETE") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        try {
+          const [result] = await query<Json>(env,
+            "UPDATE caregiver_invitations SET status='CANCELLED',canceled_at=NOW() WHERE id=? AND patient_id=? AND status='PENDING'",
+            [Number(cancelInvite[1]), actor.id]);
+          return Number(result.affectedRows) ? json({ status: "CANCELLED" }) : json({ message: "Pending invitation not found" }, 404);
+        } catch (err) {
+          if (optionalTableMissing(err, "caregiver_invitations")) return json({ message: "Caregiver support database migration is required" }, 503);
+          throw err;
+        }
+      }
+
+      if (path === "/api/locations/hospitals" && request.method === "POST") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const { body: b, error } = await requestBody(request);
+        if (error) return json({ message: "Invalid JSON" }, 400);
+        const search = validateHospitalSearch(b);
+        if (!search) return json({ message: "Enter a city or neighborhood, or allow location access for a nearby search" }, 400);
+        if (!env.GOOGLE_PLACES_API_KEY) return json({ message: "Hospital search is not configured yet. Try a local emergency directory or call emergency services." }, 503);
+        try { return json({ hospitals: await searchGoogleHospitals(env.GOOGLE_PLACES_API_KEY, search) }); }
+        catch (err) {
+          if (err instanceof Error && err.message === "HOSPITALS_NOT_CONFIGURED") return json({ message: "Hospital search is not configured" }, 503);
+          return json({ message: "Hospital listings are unavailable right now. Please try again or use local emergency services." }, 502);
+        }
+      }
+
+      // Chat content is never copied from AI history. The patient supplies the
+      // exact short user-reported text and explicitly initiates each alert.
+      if (path === "/api/caregiver/chat-alerts" && request.method === "POST") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const { body: b, error } = await requestBody(request);
+        if (error) return json({ message: "Invalid JSON" }, 400);
+        const relationshipId = Number(b.relationshipId);
+        const requestId = String(b.requestId || "");
+        const message = String(b.message || "").trim();
+        if (!Number.isSafeInteger(relationshipId) || relationshipId < 1 || !/^[a-f0-9-]{16,64}$/i.test(requestId) || message.length < 1 || message.length > 240) {
+          return json({ message: "Choose a caregiver and enter a short update (up to 240 characters)" }, 400);
+        }
+        const db = await getDbConnection(env);
+        try {
+          const [relations] = await query<Json[]>(db,
+            `SELECT id,caregiver_user_id FROM caregiver_relationships WHERE id=? AND patient_id=? AND status='ACTIVE'
+             AND receive_chatbot_alerts=1 AND chatbot_consent_at IS NOT NULL LIMIT 1`, [relationshipId, actor.id]);
+          if (!relations[0]) return json({ message: "This caregiver has not been approved for patient updates" }, 403);
+          const [rate] = await query<Json[]>(db,
+            "SELECT COUNT(*) AS n FROM caregiver_alert_attempts WHERE relationship_id=? AND event_type='PATIENT_APPROVED_CHAT' AND created_at>=DATE_SUB(NOW(),INTERVAL 1 DAY)", [relationshipId]);
+          if (Number(rate[0]?.n || 0) >= 3) return json({ message: "Daily update limit reached for this caregiver" }, 429);
+          const [subs] = await query<Json[]>(db,
+            "SELECT id,subscription_data FROM push_subscriptions WHERE user_id=? AND active=1", [relations[0].caregiver_user_id]);
+          if (!subs.length) return json({ message: "This caregiver has no active browser notification subscription" }, 409);
+          const config = vapidConfig(env);
+          let accepted = 0;
+          const eventKey = `chat-${actor.id}-${relationshipId}-${requestId}`;
+          for (const sub of subs) {
+            const [claim] = await query<Json>(db,
+              `INSERT IGNORE INTO caregiver_alert_attempts (event_key,event_type,relationship_id,subscription_id,outcome,attempt_count,lease_expires_at)
+               VALUES (?,'PATIENT_APPROVED_CHAT',?,?, 'CLAIMED',1,DATE_ADD(NOW(3),INTERVAL 2 MINUTE))`, [eventKey, relationshipId, sub.id]);
+            if (!Number(claim.affectedRows)) continue;
+            let started = false;
+            try {
+              await db.beginTransaction();
+              const [stillAllowed] = await query<Json[]>(db,
+                `SELECT id FROM caregiver_relationships WHERE id=? AND patient_id=? AND caregiver_user_id=? AND status='ACTIVE'
+                 AND receive_chatbot_alerts=1 AND chatbot_consent_at IS NOT NULL FOR UPDATE`, [relationshipId, actor.id, relations[0].caregiver_user_id]);
+              if (!stillAllowed.length) {
+                await query(db, "UPDATE caregiver_alert_attempts SET outcome='FAILED',error_category='consent-revoked' WHERE event_key=? AND relationship_id=? AND subscription_id=?", [eventKey, relationshipId, sub.id]);
+                await db.commit();
+                continue;
+              }
+              await query(db, "UPDATE caregiver_alert_attempts SET dispatch_started_at=NOW(3),lease_expires_at=DATE_ADD(NOW(3),INTERVAL 2 MINUTE) WHERE event_key=? AND relationship_id=? AND subscription_id=?", [eventKey, relationshipId, sub.id]);
+              await db.commit();
+              started = true;
+              const result = await sendWebPush(JSON.parse(sub.subscription_data) as PushSubscriptionData,
+                buildPatientApprovedUpdatePayload(message, relationshipId, requestId), config);
+              if (result.expired) await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [sub.id]);
+              await query(db,
+                "UPDATE caregiver_alert_attempts SET outcome=?,provider_status=?,error_category=? WHERE event_key=? AND relationship_id=? AND subscription_id=?",
+                [result.ok ? "SENT" : result.expired ? "EXPIRED" : "FAILED", result.status ?? null, result.ok ? null : "provider", eventKey, relationshipId, sub.id]);
+              if (result.ok) accepted++;
+            } catch {
+              try { await db.rollback(); } catch {}
+              await query(db,
+                "UPDATE caregiver_alert_attempts SET outcome=?,error_category='dispatch-result-unknown' WHERE event_key=? AND relationship_id=? AND subscription_id=?",
+                [started ? "UNCERTAIN" : "FAILED", eventKey, relationshipId, sub.id]);
+            }
+          }
+          return accepted ? json({ acceptedSubscriptions: accepted }) : json({ message: "No caregiver notification was accepted; check the caregiver subscription and try a new patient-approved update" }, 502);
+        } catch (err) {
+          if (optionalTableMissing(err, "caregiver_alert_attempts") || optionalTableMissing(err, "caregiver_relationships")) return json({ message: "Caregiver support database migration is required" }, 503);
+          throw err;
+        } finally { await db.end(); }
+      }
 
       // Doctor-ready reports read only the authenticated actor's records. The
       // endpoint intentionally has no userId parameter, so a caller cannot
@@ -3474,7 +3737,7 @@ const worker = {
           ? await getUser(env, Number(medsId[1]))
           : (await query<User[]>(env, "SELECT * FROM users WHERE email=? LIMIT 1", [decodeURIComponent(medsEmail![1]).toLowerCase()]))[0][0];
         if (!target) return plain(medsId ? "User not found" : "Patient not found", 400);
-        if (!accessible(actor, target)) return plain("Access denied", 403);
+        if (!await accessible(env, actor, target, "viewMedicationSchedule")) return plain("Access denied", 403);
         const reqDate = url.searchParams.get("date");
         if (reqDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(reqDate)) return json({ message: "date must be in YYYY-MM-DD format" }, 400);
         const targetZone = canonicalTimeZone(target.time_zone);
@@ -3601,7 +3864,7 @@ const worker = {
           db = await getDbConnection(env);
           const target = await getUser(db, Number(logsToday[1]));
           if (!target) return json({ message: "User not found" }, 400);
-          if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+          if (!await accessible(db, actor, target, "viewAdherenceHistory")) return json({ message: "Access denied" }, 403);
 
           const targetZone = canonicalTimeZone(target.time_zone);
           const requestedDate = url.searchParams.get("date");
@@ -3737,7 +4000,7 @@ const worker = {
             const med = await findActiveScheduledMedication(db, b.medicationId, b.date, localTime);
             if (!med) throw new Error("Medication or current schedule not found");
             const owner = await getUser(db, Number(med.user_id));
-            if (!owner || !accessible(actor, owner)) throw new Error("Access denied");
+            if (!owner || owner.id !== actor.id) throw new Error("Access denied");
             // The zone is used only to compute the occurrence's scheduled_at_utc
             // for the notification ledger. A deployment whose schema predates the
             // users.time_zone column (or a user who never set one) must still be
@@ -3875,7 +4138,7 @@ const worker = {
                 const med = await findActiveScheduledMedication(db, medId, req.date, localTime);
                 if (!med) return null;
                 const owner = await getUser(db, Number(med.user_id));
-                if (!owner || !accessible(actor, owner)) {
+                if (!owner || owner.id !== actor.id) {
                   evaluatedAccessCount++;
                   accessDeniedCount++;
                   throw new Error("Access denied");
@@ -4043,7 +4306,7 @@ const worker = {
             const row = rows?.[0];
             if (!row) throw Object.assign(new Error("Occurrence not found"), { statusCode: 404 });
             const owner = await getUser(db, Number(row.user_id));
-            if (!owner || !accessible(actor, owner)) throw new Error("Access denied");
+            if (!owner || owner.id !== actor.id) throw new Error("Access denied");
             if (row.state !== "PENDING") throw Object.assign(
               new Error(`Cannot snooze a dose that is already ${row.state}`),
               { statusCode: 409 }
@@ -4281,7 +4544,7 @@ const worker = {
         // are deliberately indistinguishable here.
         const target = await getUser(env, Number(notifHealth[1]));
         if (!target) return json({ message: "Access denied" }, 403);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target, "missedDoseAlerts")) return json({ message: "Access denied" }, 403);
 
         const vapidConfigured = !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_EMAIL);
         const [[subRow]] = await query<Array<{ c: number }>>(
@@ -4357,7 +4620,7 @@ const worker = {
       if (logsHistory && request.method === "GET") {
         const target = await getUser(env, Number(logsHistory[1]));
         if (!target) return json({ message: "User not found" }, 400);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target, "viewAdherenceHistory")) return json({ message: "Access denied" }, 403);
 
         const page = Math.max(0, parseInt(url.searchParams.get("page") || "0", 10) || 0);
         const size = Math.min(500, Math.max(1, parseInt(url.searchParams.get("size") || "100", 10) || 100));
@@ -4375,7 +4638,7 @@ const worker = {
       if (logsSummary && request.method === "GET") {
         const target = await getUser(env, Number(logsSummary[1]));
         if (!target) return json({ message: "User not found" }, 400);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target, "viewAdherenceHistory")) return json({ message: "Access denied" }, 403);
 
         const isWeek = path.includes("/summary/week/");
         const days = isWeek ? 7 : Math.min(3650, Math.max(1, parseInt(url.searchParams.get("days") || "7", 10)));
@@ -4408,7 +4671,7 @@ const worker = {
       if (logsStats && request.method === "GET") {
         const target = await getUser(env, Number(logsStats[1]));
         if (!target) return json({ message: "User not found" }, 400);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target, "viewAdherenceHistory")) return json({ message: "Access denied" }, 403);
 
         const days = Math.min(3650, Math.max(0, parseInt(url.searchParams.get("days") || "0", 10)));
         const zone = canonicalTimeZone(target.time_zone) || "UTC";
@@ -4516,7 +4779,7 @@ const worker = {
       if (bmiLatest && request.method === "GET") {
         const target = await getUser(env, Number(bmiLatest[1]));
         if (!target) return json({ message: "User not found" }, 404);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const [rows] = await query<Json[]>(env, "SELECT * FROM bmi_records WHERE user_id=? ORDER BY created_at DESC LIMIT 1", [target.id]);
         if (!rows[0]) return json(null, 200);
@@ -4527,7 +4790,7 @@ const worker = {
       if (bmiRecent && request.method === "GET") {
         const target = await getUser(env, Number(bmiRecent[1]));
         if (!target) return json({ message: "User not found" }, 404);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "10", 10) || 10));
         const [rows] = await query<Json[]>(env, `SELECT * FROM bmi_records WHERE user_id=? ORDER BY created_at DESC LIMIT ${limit}`, [target.id]);
@@ -4538,7 +4801,7 @@ const worker = {
       if (bmiHistory && request.method === "GET") {
         const target = await getUser(env, Number(bmiHistory[1]));
         if (!target) return json({ message: "User not found" }, 404);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const [rows] = await query<Json[]>(env, "SELECT * FROM bmi_records WHERE user_id=? ORDER BY created_at DESC", [target.id]);
         return json(rows.map(buildBmiResponse));
@@ -4583,7 +4846,7 @@ const worker = {
       if (vitalsLatest && request.method === "GET") {
         const target = await getUser(env, Number(vitalsLatest[1]));
         if (!target) return json({ message: "User not found" }, 404);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const [rows] = await query<Json[]>(env, "SELECT * FROM vital_records WHERE user_id=? ORDER BY recorded_at DESC LIMIT 1", [target.id]);
         if (!rows[0]) return json(null, 200);
@@ -4594,7 +4857,7 @@ const worker = {
       if (vitalsRecent && request.method === "GET") {
         const target = await getUser(env, Number(vitalsRecent[1]));
         if (!target) return json({ message: "User not found" }, 404);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "10", 10) || 10));
         const [rows] = await query<Json[]>(env, `SELECT * FROM vital_records WHERE user_id=? ORDER BY recorded_at DESC LIMIT ${limit}`, [target.id]);
@@ -4605,7 +4868,7 @@ const worker = {
       if (vitalsHistory && request.method === "GET") {
         const target = await getUser(env, Number(vitalsHistory[1]));
         if (!target) return json({ message: "User not found" }, 404);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const [rows] = await query<Json[]>(env, "SELECT * FROM vital_records WHERE user_id=? ORDER BY recorded_at DESC", [target.id]);
         return json(rows.map(buildVitalResponse));
@@ -4615,7 +4878,7 @@ const worker = {
       if (vitalsTrend && request.method === "GET") {
         const target = await getUser(env, Number(vitalsTrend[1]));
         if (!target) return json({ message: "User not found" }, 404);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const period = (url.searchParams.get("period") || "week").toLowerCase();
         const days = period === "month" ? 30 : 7;
@@ -4642,7 +4905,7 @@ const worker = {
       if (streaksMatch && (request.method === "GET" || request.method === "POST")) {
         const target = await getUser(env, Number(streaksMatch[1]));
         if (!target) return json({ message: "User not found" }, 404);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const [rows] = await query<Json[]>(env, "SELECT * FROM user_streaks WHERE user_id=? LIMIT 1", [target.id]);
         let streak = rows[0];
@@ -4666,7 +4929,7 @@ const worker = {
       if (actRecent && request.method === "GET") {
         const target = await getUser(env, Number(actRecent[1]));
         if (!target) return json({ message: "User not found" }, 400);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "10", 10) || 10));
         let rows: Json[] = [];
@@ -4688,7 +4951,7 @@ const worker = {
       if (actAll && request.method === "GET") {
         const target = await getUser(env, Number(actAll[1]));
         if (!target) return json({ message: "User not found" }, 400);
-        if (!accessible(actor, target)) return json({ message: "Access denied" }, 403);
+        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
         let rows: Json[] = [];
         try {
@@ -4710,7 +4973,7 @@ const worker = {
       if (profile) {
         const target = await getUser(env, Number(profile[1]));
         if (!target) return plain("User not found", 404);
-        if (!accessible(actor, target)) return plain("Access denied", 403);
+        if (!await accessible(env, actor, target)) return plain("Access denied", 403);
         if (request.method === "GET") {
           const { password_hash, ...safe } = target;
           const dobStr = safe.dob ? safeIsoDate(safe.dob) : null;
@@ -4871,6 +5134,7 @@ const worker = {
     // subscriptions; the delivery claim table still provides dedupe and retry.
     await this.recoverUndispatchedMissedDoses(env);
     await this.recoverExpiredClaims(env);
+    await this.processCaregiverMissedAlerts(env, now);
     const [retryRows] = await query<any[]>(env,
       `SELECT DISTINCT o.id AS occurrence_id,o.medication_id,o.user_id,o.schedule_version,
               DATE_FORMAT(o.local_date,'%Y-%m-%d') AS local_date,TIME_FORMAT(o.local_time,'%H:%i') AS time_str,
@@ -4880,6 +5144,92 @@ const worker = {
     for (const dose of retryRows) {
       const db = await getDbConnection(env);
       try { await this.sendDoseNotification(env, db, dose); } finally { await db.end(); }
+    }
+  },
+
+  async processCaregiverMissedAlerts(env: Env, now: Date): Promise<void> {
+    const cutoff = mysqlDateTime(new Date(now.getTime() - 30 * 60_000));
+    let candidates: any[];
+    try {
+      await query(env, `UPDATE caregiver_alert_attempts SET outcome=IF(dispatch_started_at IS NULL,'RETRY','UNCERTAIN'),
+        next_attempt_at=IF(dispatch_started_at IS NULL,NOW(3),NULL),error_category='worker-lease-expired'
+        WHERE outcome='CLAIMED' AND lease_expires_at<=NOW(3)`);
+      const [rows] = await query<any[]>(env,
+        `SELECT o.id AS occurrence_id,o.user_id,r.id AS relationship_id,r.caregiver_user_id,ps.id AS subscription_id,ps.subscription_data
+         FROM dose_occurrences o JOIN medications m ON m.id=o.medication_id
+         JOIN caregiver_relationships r ON r.patient_id=o.user_id AND r.status='ACTIVE' AND r.receive_missed_dose_alerts=1
+         JOIN push_subscriptions ps ON ps.user_id=r.caregiver_user_id AND ps.active=1
+         WHERE o.state='MISSED' AND o.scheduled_at_utc<=? AND m.active=1 AND o.schedule_version=m.schedule_version
+           AND o.local_date BETWEEN m.start_date AND m.end_date AND (o.snooze_until IS NULL OR o.snooze_until<=NOW(3))
+           AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))
+           AND (NOT EXISTS (SELECT 1 FROM caregiver_alert_attempts a WHERE a.event_key=CONCAT('missed-',o.id)
+             AND a.relationship_id=r.id AND a.subscription_id=ps.id)
+             OR EXISTS (SELECT 1 FROM caregiver_alert_attempts a WHERE a.event_key=CONCAT('missed-',o.id)
+             AND a.relationship_id=r.id AND a.subscription_id=ps.id AND a.outcome='RETRY' AND a.next_attempt_at<=NOW(3) AND a.attempt_count<3))`, [cutoff]);
+      candidates = Array.isArray(rows) ? rows : [];
+    } catch (err) {
+      if (optionalTableMissing(err, "caregiver_alert_attempts") || optionalTableMissing(err, "caregiver_relationships")) return;
+      throw err;
+    }
+    for (const candidate of candidates) {
+      const db = await getDbConnection(env);
+      let started = false;
+      const eventKey = `missed-${candidate.occurrence_id}`;
+      try {
+        const [inserted] = await query<Json>(db,
+          `INSERT IGNORE INTO caregiver_alert_attempts (event_key,event_type,relationship_id,subscription_id,occurrence_id,outcome,attempt_count,lease_expires_at)
+           VALUES (?,'MISSED_DOSE',?,?,?,'CLAIMED',1,DATE_ADD(NOW(3),INTERVAL 2 MINUTE))`, [eventKey, candidate.relationship_id, candidate.subscription_id, candidate.occurrence_id]);
+        let claimed = Number(inserted.affectedRows) === 1;
+        if (!claimed) {
+          const [retry] = await query<Json>(db,
+            `UPDATE caregiver_alert_attempts SET outcome='CLAIMED',attempt_count=attempt_count+1,next_attempt_at=NULL,dispatch_started_at=NULL,lease_expires_at=DATE_ADD(NOW(3),INTERVAL 2 MINUTE)
+             WHERE event_key=? AND relationship_id=? AND subscription_id=? AND outcome='RETRY' AND next_attempt_at<=NOW(3) AND attempt_count<3`,
+            [eventKey, candidate.relationship_id, candidate.subscription_id]);
+          claimed = Number(retry.affectedRows) === 1;
+        }
+        if (!claimed) continue;
+        let pushConfig: ReturnType<typeof vapidConfig>;
+        try { pushConfig = vapidConfig(env); }
+        catch {
+          await query(db, `UPDATE caregiver_alert_attempts SET outcome='RETRY',next_attempt_at=DATE_ADD(NOW(3),INTERVAL 5 MINUTE),
+            error_category='push-config' WHERE event_key=? AND relationship_id=? AND subscription_id=?`,
+            [eventKey, candidate.relationship_id, candidate.subscription_id]);
+          continue;
+        }
+        await db.beginTransaction();
+        const [valid] = await query<Json[]>(db,
+          `SELECT o.id FROM dose_occurrences o JOIN medications m ON m.id=o.medication_id
+           JOIN caregiver_relationships r ON r.patient_id=o.user_id AND r.id=? AND r.caregiver_user_id=?
+             AND r.status='ACTIVE' AND r.receive_missed_dose_alerts=1
+           JOIN push_subscriptions ps ON ps.id=? AND ps.user_id=r.caregiver_user_id AND ps.active=1
+           WHERE o.id=? AND o.user_id=? AND o.state='MISSED' AND o.scheduled_at_utc<=?
+             AND m.active=1 AND o.schedule_version=m.schedule_version AND o.local_date BETWEEN m.start_date AND m.end_date AND (o.snooze_until IS NULL OR o.snooze_until<=NOW(3))
+             AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))
+           FOR UPDATE`, [candidate.relationship_id, candidate.caregiver_user_id, candidate.subscription_id, candidate.occurrence_id, candidate.user_id, cutoff]);
+        if (!valid.length) {
+          await query(db, "UPDATE caregiver_alert_attempts SET outcome='FAILED',error_category='eligibility-changed' WHERE event_key=? AND relationship_id=? AND subscription_id=?", [eventKey, candidate.relationship_id, candidate.subscription_id]);
+          await db.commit();
+          continue;
+        }
+        await query(db, "UPDATE caregiver_alert_attempts SET dispatch_started_at=NOW(3),lease_expires_at=DATE_ADD(NOW(3),INTERVAL 2 MINUTE) WHERE event_key=? AND relationship_id=? AND subscription_id=?", [eventKey, candidate.relationship_id, candidate.subscription_id]);
+        await db.commit();
+        started = true;
+        const result = await sendWebPush(JSON.parse(candidate.subscription_data) as PushSubscriptionData,
+          buildCaregiverMissedDosePayload(Number(candidate.occurrence_id)), pushConfig);
+        if (result.expired) await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [candidate.subscription_id]);
+        await query(db,
+          `UPDATE caregiver_alert_attempts SET outcome=?,provider_status=?,error_category=?,
+           next_attempt_at=IF(?='RETRY',DATE_ADD(NOW(3),INTERVAL 5 MINUTE),NULL)
+           WHERE event_key=? AND relationship_id=? AND subscription_id=?`,
+          [result.ok ? "SENT" : result.expired ? "EXPIRED" : result.retryable ? "RETRY" : "FAILED",
+            result.status ?? null, result.ok ? null : "provider", result.retryable ? "RETRY" : "", eventKey, candidate.relationship_id, candidate.subscription_id]);
+      } catch {
+        try { await db.rollback(); } catch {}
+        try {
+          await query(db, "UPDATE caregiver_alert_attempts SET outcome=?,error_category='dispatch-result-unknown' WHERE event_key=? AND relationship_id=? AND subscription_id=?",
+            [started ? "UNCERTAIN" : "FAILED", eventKey, candidate.relationship_id, candidate.subscription_id]);
+        } catch {}
+      } finally { await db.end(); }
     }
   },
 

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { getMigrationDefinition, hashMigrationBytes } from "./registry.mjs";
 
-export const CANONICAL_MIGRATION_SHA256 = "AAF64E3C61E541DB4A01F903EFE0C20BAFF2755B6A5316FF7B1D1005801C946D";
-export const FINAL_APPROVAL_PHRASE = "APPROVE_DOSEBUDDY_PRODUCTION_MIGRATION";
+export const CANONICAL_MIGRATION_SHA256 = getMigrationDefinition("canonical").sha256;
+export const FINAL_APPROVAL_PHRASE = getMigrationDefinition("canonical").approvalPhrase;
 
 function requiredString(value, label) {
   if (typeof value !== "string" || value.length === 0) throw new Error(`Migration gate failed: ${label} is missing.`);
@@ -14,13 +15,14 @@ function requiredString(value, label) {
  * A human approval must quote this value; it is not a signature and cannot
  * replace an authenticated operator or a live target query.
  */
-export function readinessContextHash({ migrationHash, target, backup, preflight }) {
-  assertCanonicalMigration(migrationHash);
+export function readinessContextHash({ migrationId = "canonical", migrationHash, target, backup, preflight }) {
+  assertMigrationHash(migrationId, migrationHash);
   assertProductionTarget(target);
   assertBackupEvidence(backup);
   assertPreflight(preflight);
   const material = JSON.stringify({
     migrationHash,
+    migrationId,
     target: {
       worker: target.worker,
       binding: target.binding,
@@ -40,12 +42,17 @@ export function readinessContextHash({ migrationHash, target, backup, preflight 
 }
 
 export async function canonicalMigrationHash(path) {
-  return createHash("sha256").update(await readFile(path)).digest("hex").toUpperCase();
+  return hashMigrationBytes(await readFile(path));
 }
 
 export function assertCanonicalMigration(hash) {
-  if (hash !== CANONICAL_MIGRATION_SHA256) {
-    throw new Error("Migration gate failed: canonical migration hash does not match the reviewed file.");
+  assertMigrationHash("canonical", hash);
+}
+
+export function assertMigrationHash(migrationId, hash) {
+  const migration = getMigrationDefinition(migrationId);
+  if (hash !== migration.sha256) {
+    throw new Error(`Migration gate failed: ${migrationId} migration hash does not match its registered file.`);
   }
 }
 
@@ -67,8 +74,9 @@ export function assertPreflight(preflight) {
   }
 }
 
-export function assertFreshFinalApproval(approval, { sessionId, contextHash, now = Date.now(), maxAgeMs = 10 * 60_000 } = {}) {
-  if (!approval || approval.phrase !== FINAL_APPROVAL_PHRASE || !sessionId || approval.sessionId !== sessionId || !Number.isFinite(approval.approvedAt) || !contextHash || approval.contextHash !== contextHash) {
+export function assertFreshFinalApproval(approval, { migrationId = "canonical", sessionId, contextHash, now = Date.now(), maxAgeMs = 10 * 60_000 } = {}) {
+  const expectedPhrase = getMigrationDefinition(migrationId).approvalPhrase;
+  if (!approval || approval.phrase !== expectedPhrase || !sessionId || approval.sessionId !== sessionId || !Number.isFinite(approval.approvedAt) || !contextHash || approval.contextHash !== contextHash) {
     throw new Error("Migration gate failed: explicit final approval for this session is required.");
   }
   if (approval.approvedAt > now || now - approval.approvedAt > maxAgeMs) {
@@ -76,8 +84,8 @@ export function assertFreshFinalApproval(approval, { sessionId, contextHash, now
   }
 }
 
-export function assertReadyForExecution({ migrationHash, target, backup, preflight, approval, sessionId, now }) {
-  const contextHash = readinessContextHash({ migrationHash, target, backup, preflight });
-  assertFreshFinalApproval(approval, { sessionId, contextHash, now });
+export function assertReadyForExecution({ migrationId = "canonical", migrationHash, target, backup, preflight, approval, sessionId, now }) {
+  const contextHash = readinessContextHash({ migrationId, migrationHash, target, backup, preflight });
+  assertFreshFinalApproval(approval, { migrationId, sessionId, contextHash, now });
   return true;
 }

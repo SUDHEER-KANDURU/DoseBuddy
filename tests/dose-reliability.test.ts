@@ -279,7 +279,7 @@ test("POST /api/logs/mark-missed-batch returns 403 when user is unauthorized for
   assert.equal(response.status, 403);
 });
 
-test("Caregiver marking dose records intake and activity for the patient, not caregiver", async () => {
+test("Caregiver cannot mark a patient's dose without a patient-owned action flow", async () => {
   const db = new ReliabilityMockDb();
   const caregiverToken = await getAuthToken(db, caregiver);
 
@@ -293,19 +293,9 @@ test("Caregiver marking dose records intake and activity for the patient, not ca
     createEnv(db)
   );
 
-  assert.equal(response.status, 200);
-
-  // Verify intake_logs was called with patient.id (27), NOT caregiver.id (28)
-  const intakeCall = db.calls.find(([sql]) => sql.startsWith("INSERT INTO intake_logs") || sql.startsWith("UPDATE intake_logs"));
-  assert.ok(intakeCall, "intake_logs query should be executed");
-  const values = intakeCall[1];
-  assert.ok(values.includes(patient.id), "intake log should bind patient id 27");
-  assert.ok(!values.includes(caregiver.id), "intake log should not bind caregiver id 28");
-
-  // Verify activities was called with patient.id (27)
-  const activityCall = db.calls.find(([sql]) => sql.startsWith("INSERT INTO activities"));
-  assert.ok(activityCall, "activity query should be executed");
-  assert.equal(activityCall[1][0], patient.id, "activity record must belong to patient");
+  assert.equal(response.status, 403);
+  assert.equal(db.calls.some(([sql]) => sql.startsWith("INSERT INTO intake_logs") || sql.startsWith("UPDATE intake_logs")), false,
+    "unauthorized caregiver actions must not mutate the patient's intake history");
 });
 
 test("GET /api/logs/summary/:userId includes both takenCount and missedCount for frontend consistency", async () => {

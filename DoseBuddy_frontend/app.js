@@ -757,6 +757,139 @@ document.addEventListener("DOMContentLoaded", () => {
     }, 60000);
 });
 
+// Patient-controlled caregiver access and opt-in hospital search. Chat history
+// is never read by this feature; updates are only sent from the explicit form.
+async function loadCaregiverSupport() {
+    const status = document.getElementById("caregiver-status");
+    const patientPanel = document.getElementById("patient-caregiver-panel");
+    const caregiverPanel = document.getElementById("caregiver-account-panel");
+    if (!status || !currentUser) return;
+    patientPanel.hidden = currentUser.role !== "PATIENT";
+    caregiverPanel.hidden = currentUser.role !== "CAREGIVER";
+    status.textContent = "Loading caregiver support…";
+    try {
+        if (currentUser.role === "PATIENT") {
+            const response = await authFetch(`${API_BASE}/caregiver/relationships`);
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || "Could not load caregiver access.");
+            renderPatientCaregiverAccess(data);
+        } else if (currentUser.role === "CAREGIVER") {
+            const [invitesResponse, patientsResponse] = await Promise.all([
+                authFetch(`${API_BASE}/caregiver/invitations`), authFetch(`${API_BASE}/caregiver/patients`)
+            ]);
+            const invites = await invitesResponse.json();
+            const patients = await patientsResponse.json();
+            if (!invitesResponse.ok || !patientsResponse.ok) throw new Error(invites.message || patients.message || "Could not load invitations.");
+            renderCaregiverInvitations(invites, patients);
+        } else {
+            throw new Error("This area is available to patient and caregiver accounts.");
+        }
+        status.textContent = "Caregiver information is up to date.";
+    } catch (error) { status.textContent = error.message || "Caregiver support is temporarily unavailable."; }
+}
+
+function renderPatientCaregiverAccess(data) {
+    const list = document.getElementById("caregiver-access-list");
+    const recipients = document.getElementById("caregiver-update-recipient");
+    const updatePanel = document.getElementById("caregiver-update-panel");
+    list.replaceChildren(); recipients.replaceChildren();
+    const active = (data.relationships || []).filter(row => row.status === "ACTIVE");
+    for (const row of data.relationships || []) {
+        const item = document.createElement("section"); item.className = "caregiver-access-item";
+        const heading = document.createElement("h3"); heading.textContent = `${row.caregiverName} · ${row.caregiverEmail}`; item.append(heading);
+        if (row.status === "ACTIVE") {
+            const form = document.createElement("div"); form.className = "caregiver-permission-editor";
+            const permissionNames = ["viewMedicationSchedule", "viewAdherenceHistory", "missedDoseAlerts", "patientApprovedChatAlerts"];
+            const labels = ["View medication schedule", "View adherence history", "Missed-dose alerts", "Patient-approved updates"];
+            for (let i = 0; i < permissionNames.length; i++) {
+                const label = document.createElement("label"), input = document.createElement("input");
+                input.type = "checkbox"; input.dataset.permission = permissionNames[i]; input.checked = Boolean(row[permissionNames[i]]);
+                label.append(input, document.createTextNode(labels[i])); form.append(label);
+            }
+            const save = document.createElement("button"); save.type = "button"; save.className = "secondary-btn"; save.textContent = "Save permissions";
+            save.addEventListener("click", async () => {
+                const permissions = Object.fromEntries([...form.querySelectorAll("[data-permission]")].map(input => [input.dataset.permission, input.checked]));
+                if (!window.confirm("I confirm these choices are my current consent for this caregiver to access the selected information and alerts.")) return;
+                if (permissions.patientApprovedChatAlerts && !window.confirm("I consent to manually sending short patient-reported updates to this caregiver. No conversation transcript is sent.")) return;
+                try {
+                    const response = await authFetch(`${API_BASE}/caregiver/relationships/${row.relationshipId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions, consentGiven: true, chatbotConsentGiven: permissions.patientApprovedChatAlerts }) });
+                    const result = await response.json(); if (!response.ok) throw new Error(result.message || "Could not update permissions.");
+                    document.getElementById("caregiver-status").textContent = "Permissions saved."; await loadCaregiverSupport();
+                } catch (error) { document.getElementById("caregiver-status").textContent = error.message; }
+            });
+            const revoke = document.createElement("button"); revoke.type = "button"; revoke.className = "secondary-btn"; revoke.textContent = "Revoke access";
+            revoke.addEventListener("click", async () => {
+                if (!window.confirm(`Revoke access for ${row.caregiverName}?`)) return;
+                try { const response = await authFetch(`${API_BASE}/caregiver/relationships/${row.relationshipId}`, { method: "DELETE" }); if (!response.ok) throw new Error("Could not revoke access."); await loadCaregiverSupport(); }
+                catch (error) { document.getElementById("caregiver-status").textContent = error.message; }
+            });
+            item.append(form, save, revoke);
+        } else { const state = document.createElement("p"); state.textContent = `Access ${String(row.status).toLowerCase()}.`; item.append(state); }
+        list.append(item);
+    }
+    for (const invite of data.invitations || []) {
+        const item = document.createElement("p"); item.textContent = `${invite.caregiverEmail}: ${invite.status}`;
+        if (invite.status === "PENDING") { const cancel = document.createElement("button"); cancel.textContent = "Cancel invitation"; cancel.className = "secondary-btn"; cancel.type = "button"; cancel.addEventListener("click", async () => { const response = await authFetch(`${API_BASE}/caregiver/invitations/${invite.invitationId}`, { method: "DELETE" }); if (response.ok) loadCaregiverSupport(); else document.getElementById("caregiver-status").textContent = "Could not cancel invitation."; }); item.append(" ", cancel); }
+        list.append(item);
+    }
+    for (const row of active.filter(x => x.patientApprovedChatAlerts)) { const option = document.createElement("option"); option.value = row.relationshipId; option.textContent = `${row.caregiverName} (${row.caregiverEmail})`; recipients.append(option); }
+    updatePanel.hidden = recipients.options.length === 0;
+}
+
+function renderCaregiverInvitations(invites, patients) {
+    const invitations = document.getElementById("caregiver-invitations-list"), patientsList = document.getElementById("caregiver-patients-list");
+    invitations.replaceChildren(); patientsList.replaceChildren();
+    for (const row of invites) { const item = document.createElement("div"); item.className = "caregiver-access-item"; const title = document.createElement("p"); title.textContent = `Invitation from ${row.patientName}`; item.append(title);
+        const grants = document.createElement("p"); grants.textContent = `Schedule: ${row.viewMedicationSchedule ? "yes" : "no"}; adherence: ${row.viewAdherenceHistory ? "yes" : "no"}; missed alerts: ${row.missedDoseAlerts ? "yes" : "no"}; patient-approved updates: ${row.patientApprovedChatAlerts ? "yes" : "no"}`; item.append(grants);
+        const accept = document.createElement("button"); accept.type = "button"; accept.className = "primary-btn"; accept.textContent = "Accept invitation"; accept.addEventListener("click", async () => { const response = await authFetch(`${API_BASE}/caregiver/invitations/${row.invitationId}/accept`, { method: "POST" }); const result = await response.json(); if (!response.ok) document.getElementById("caregiver-status").textContent = result.message || "Could not accept invitation."; else await loadCaregiverSupport(); }); item.append(accept); invitations.append(item);
+    }
+    if (!invites.length) invitations.textContent = "No pending invitations.";
+    for (const row of patients) { const item = document.createElement("p"); item.textContent = `${row.patientName} · schedule ${row.viewMedicationSchedule ? "available" : "not shared"} · adherence ${row.viewAdherenceHistory ? "available" : "not shared"}`; patientsList.append(item); }
+    if (!patients.length) patientsList.textContent = "No linked patients yet.";
+}
+
+async function sendCaregiverHospitalSearch(payload) {
+    const results = document.getElementById("hospital-results"); results.textContent = "Searching hospital listings…";
+    try {
+        const response = await authFetch(`${API_BASE}/locations/hospitals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const data = await response.json(); if (!response.ok) throw new Error(data.message || "Hospital search is unavailable.");
+        results.replaceChildren();
+        if (!data.hospitals?.length) { results.textContent = "No hospital listings found for that search."; return; }
+        for (const hospital of data.hospitals) {
+            const card = document.createElement("article"), name = document.createElement("h3"), address = document.createElement("p");
+            name.textContent = hospital.name; address.textContent = hospital.address; card.append(name, address);
+            if (Number.isFinite(hospital.distanceKm)) { const distance = document.createElement("p"); distance.textContent = `${hospital.distanceKm.toFixed(1)} km away (approximate)`; card.append(distance); }
+            if (hospital.phone) { const call = document.createElement("a"); call.href = `tel:${hospital.phone.replace(/[^+\d]/g, "")}`; call.textContent = `Call ${hospital.phone}`; card.append(call); }
+            const directions = document.createElement("a");
+            const mapsUrl = hospital.mapsUrl;
+            let safeMapsUrl = ""; try { const parsed = new URL(mapsUrl); if (parsed.protocol === "https:" && /(^|\.)google\.com$/.test(parsed.hostname)) safeMapsUrl = parsed.href; } catch {}
+            directions.href = safeMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${hospital.name} ${hospital.address}`)}`; directions.target = "_blank"; directions.rel = "noopener noreferrer"; directions.textContent = "Directions"; card.append(directions); results.append(card);
+        }
+    } catch (error) { results.textContent = error.message || "Hospital search failed. Try again or use a local emergency directory."; }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("caregiver-invite-form")?.addEventListener("submit", async event => {
+        event.preventDefault(); const status = document.getElementById("caregiver-status"); status.textContent = "Sending invitation…";
+        const permissions = Object.fromEntries(["viewMedicationSchedule", "viewAdherenceHistory", "missedDoseAlerts", "patientApprovedChatAlerts"].map(key => [key, Boolean(document.querySelector(`[name='cg-permission'][value='${key}']`)?.checked)]));
+        try { const response = await authFetch(`${API_BASE}/caregiver/invitations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById("caregiver-invite-email").value.trim(), permissions, consentGiven: document.getElementById("caregiver-link-consent").checked, chatbotConsentGiven: document.getElementById("caregiver-chat-consent").checked }) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "Invitation could not be sent."); status.textContent = "Invitation sent and pending acceptance."; event.target.reset(); await loadCaregiverSupport(); }
+        catch (error) { status.textContent = error.message || "Invitation could not be sent. Your entries are still available."; }
+    });
+    document.getElementById("caregiver-send-update")?.addEventListener("click", async () => {
+        const message = document.getElementById("caregiver-update-message").value.trim(), relationshipId = Number(document.getElementById("caregiver-update-recipient").value), status = document.getElementById("caregiver-status");
+        if (!message || !relationshipId) { status.textContent = "Choose a caregiver and enter an update first."; return; }
+        try { const response = await authFetch(`${API_BASE}/caregiver/chat-alerts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ relationshipId, message, requestId: crypto.randomUUID() }) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "Update was not accepted by the notification provider."); document.getElementById("caregiver-update-message").value = ""; status.textContent = "The provider accepted the patient-approved update."; }
+        catch (error) { status.textContent = error.message; }
+    });
+    document.getElementById("hospital-search-btn")?.addEventListener("click", () => sendCaregiverHospitalSearch({ query: document.getElementById("hospital-query").value.trim() }));
+    document.getElementById("hospital-nearby-btn")?.addEventListener("click", () => {
+        const result = document.getElementById("hospital-results");
+        if (!navigator.geolocation) { result.textContent = "Location is unavailable in this browser. Search by city or neighborhood instead."; return; }
+        result.textContent = "DoseBuddy will send your precise location to its configured places provider to find nearby hospital listings. Allow location access to continue.";
+        navigator.geolocation.getCurrentPosition(position => sendCaregiverHospitalSearch({ latitude: position.coords.latitude, longitude: position.coords.longitude }), () => { result.textContent = "Location permission was denied or unavailable. Search by city or neighborhood instead."; }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+    });
+});
+
 window.addEventListener("beforeunload", () => {
     stopReminderAudio();
 });
@@ -790,7 +923,7 @@ function switchView(viewId) {
     const protectedViews = [
         "dashboard-view", "add-medicine-view", "reports-view",
         "history-view", "bmi-view", "vitals-view",
-        "ai-view", "profile-view", "notifications-view"
+        "ai-view", "caregiver-view", "profile-view", "notifications-view"
     ];
     if (protectedViews.includes(viewId) && (!currentUser || !getRefreshToken())) {
         showAuthView();
@@ -819,6 +952,8 @@ function switchView(viewId) {
         renderReports();
     } else if (viewId === "vitals-view") {
         renderVitalsView();
+    } else if (viewId === "caregiver-view") {
+        loadCaregiverSupport();
     }
 }
 
@@ -1000,9 +1135,9 @@ function setupSignupSteps() {
             const role = card.dataset.role;
             document.getElementById("su-role").value = role;
             const patientGroup = document.getElementById("su-patient-email-group");
-            if (patientGroup) {
-                patientGroup.style.display = role === "CAREGIVER" ? "block" : "none";
-            }
+            if (patientGroup) patientGroup.style.display = "none";
+            const caregiverNote = document.getElementById("caregiver-signup-note");
+            if (caregiverNote) caregiverNote.hidden = role !== "CAREGIVER";
         });
     });
 
@@ -1039,7 +1174,6 @@ function setupSignupSteps() {
                 email: document.getElementById("su-email").value.trim().toLowerCase(),
                 password: document.getElementById("su-password").value,
                 role: document.getElementById("su-role").value || "PATIENT",
-                patientEmail: document.getElementById("su-patient-email")?.value.trim().toLowerCase() || null,
                 phone,
                 dob: normalizeDateInput(document.getElementById("su-dob")?.value),
                 gender: document.getElementById("su-gender")?.value || "",
@@ -1391,16 +1525,7 @@ function validateSignupStep2() {
 function validateSignupStep3() {
     clearSignupErrors();
     let valid = true;
-    const role = document.getElementById("su-role")?.value || "PATIENT";
-    const patientEmail = document.getElementById("su-patient-email")?.value.trim() || "";
     const termsChecked = document.getElementById("su-terms")?.checked;
-
-    if (role === "CAREGIVER") {
-        if (!patientEmail || !patientEmail.includes("@")) {
-            showFieldError("su-patient-email-error", "Please enter the patient's email address.");
-            valid = false;
-        }
-    }
     if (!termsChecked) {
         showFieldError("su-terms-error", "You must accept the Terms & Conditions to continue.");
         valid = false;
@@ -2399,20 +2524,26 @@ async function renderDashboard() {
 
     console.log(`[FEAT-001 DEBUG] Today date string: ${todayStr}`);
 
-    let medsUrl;
-
-    if (currentUser.role === "CAREGIVER" && currentUser.patientEmail) {
-        medsUrl = `${API_BASE}/medications/today-by-email/${encodeURIComponent(
-            currentUser.patientEmail
-        )}`;
-        // Show patient context in the stats pill, not in the date line
-        const patientNote = document.getElementById("caregiver-patient-note");
-        if (patientNote) patientNote.textContent = `Patient: ${currentUser.patientEmail}`;
+    let dashboardOwnerId = currentUser.id;
+    if (currentUser.role === "CAREGIVER") {
+        try {
+            const response = await authFetch(`${API_BASE}/caregiver/patients`);
+            const linked = response.ok ? await response.json() : [];
+            const patient = linked.find(item => Boolean(item.viewMedicationSchedule));
+            if (!patient) throw new Error("No patient has shared a medication schedule with this account yet.");
+            dashboardOwnerId = Number(patient.patientId);
+            const patientNote = document.getElementById("caregiver-patient-note");
+            if (patientNote) patientNote.textContent = `Patient: ${patient.patientName}`;
+        } catch (error) {
+            tbody.replaceChildren(); scheduleTable.style.display = "none"; noMedsMsg.style.display = "block";
+            noMedsMsg.textContent = error.message || "No linked patient schedule is available.";
+            return false;
+        }
     } else {
-        medsUrl = `${API_BASE}/medications/today/${currentUser.id}`;
         const patientNote = document.getElementById("caregiver-patient-note");
         if (patientNote) patientNote.textContent = "";
     }
+    const medsUrl = `${API_BASE}/medications/today/${dashboardOwnerId}`;
 
     console.log(`[FEAT-001 DEBUG] Medication fetch URL: ${medsUrl}`);
 
@@ -2421,7 +2552,7 @@ async function renderDashboard() {
     try {
         console.log(`[FEAT-001 DEBUG] Starting Promise.allSettled for logs and medications...`);
         const [logsRes, medsRes] = await Promise.allSettled([
-            fetchJsonCached(`${API_BASE}/logs/today/${currentUser.id}?date=${encodeURIComponent(todayStr)}`, 10000),
+            fetchJsonCached(`${API_BASE}/logs/today/${dashboardOwnerId}?date=${encodeURIComponent(todayStr)}`, 10000),
             fetchJsonCached(`${medsUrl}?date=${encodeURIComponent(todayStr)}`, 30000)
         ]);
         if (renderId !== _dashboardRenderId) return;

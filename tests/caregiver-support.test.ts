@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, validateCaregiverPermissions, validateHospitalSearch } from "../cloudflare-worker/caregiver-support.ts";
+
+test("caregiver permissions reject unknown values and default every omitted grant to off", () => {
+  assert.equal(validateCaregiverPermissions(null), null);
+  assert.equal(validateCaregiverPermissions({ receiveChatbotAlerts: "yes" }), null);
+  assert.deepEqual(validateCaregiverPermissions({ viewMedicationSchedule: true }), {
+    viewMedicationSchedule: true,
+    viewAdherenceHistory: false,
+    missedDoseAlerts: false,
+    patientApprovedChatAlerts: false
+  });
+});
+
+test("caregiver read permission requires an active explicit relationship and fails closed on missing schema", async () => {
+  const run = async (rows: any[], error?: Error) => caregiverHasPermission({
+    async query(sql, values) {
+      assert.match(sql, /caregiver_relationships/);
+      assert.match(sql, /status='ACTIVE'/);
+      assert.deepEqual(values, [8, 4]);
+      if (error) throw error;
+      return [rows, undefined];
+    }
+  }, 8, 4, "viewMedicationSchedule");
+  assert.equal(await run([{ id: 1 }]), true);
+  assert.equal(await run([]), false);
+  assert.equal(await run([], new Error("table missing")), false);
+});
+
+test("hospital search accepts a city query or valid coordinates and rejects malformed location", () => {
+  assert.deepEqual(validateHospitalSearch({ query: "Chennai" }), { query: "Chennai" });
+  assert.deepEqual(validateHospitalSearch({ latitude: 13.08, longitude: 80.27 }), { latitude: 13.08, longitude: 80.27 });
+  assert.equal(validateHospitalSearch({ latitude: 91, longitude: 181 }), null);
+  assert.equal(validateHospitalSearch({ query: "x" }), null);
+  assert.equal(validateHospitalSearch({ query: "a".repeat(121) }), null);
+});
+
+test("hospital provider uses a POST body for location and returns only safe listing fields", async () => {
+  let sentUrl = "";
+  let sent: RequestInit | undefined;
+  const results = await searchGoogleHospitals("configured-test-key", { latitude: 13.08, longitude: 80.27 }, async (input, init) => {
+    sentUrl = String(input);
+    sent = init;
+    return new Response(JSON.stringify({ places: [{
+      displayName: { text: "Test Hospital" }, formattedAddress: "Test Road", location: { latitude: 13.1, longitude: 80.3 },
+      nationalPhoneNumber: "+91 5550000000", googleMapsUri: "https://maps.google.com/test", internal: "ignored"
+    }] }), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  assert.equal(sentUrl, "https://places.googleapis.com/v1/places:searchText");
+  assert.equal(sent?.method, "POST");
+  assert.equal(JSON.parse(String(sent?.body)).locationBias.circle.center.latitude, 13.08);
+  assert.deepEqual(results[0], {
+    name: "Test Hospital", address: "Test Road", latitude: 13.1, longitude: 80.3,
+    distanceKm: 3.9, phone: "+91 5550000000", mapsUrl: "https://maps.google.com/test"
+  });
+});
+
+test("caregiver notification payloads disclose only generic missed-dose text or an explicit patient update", () => {
+  const missed = buildCaregiverMissedDosePayload(45);
+  assert.equal(missed.body, "A linked person has a dose that may need attention.");
+  assert.equal(JSON.stringify(missed).includes("medication"), false);
+  const update = buildPatientApprovedUpdatePayload("I felt dizzy this morning", 8, "aabbccdd-1234-5678");
+  assert.equal(update.body, "Patient-reported information: I felt dizzy this morning");
+  assert.equal(update.data.eventType, "patient-approved-update");
+});
+
+test("hospital search fails closed when provider is unconfigured or unavailable", async () => {
+  await assert.rejects(searchGoogleHospitals("", { query: "Pune" }), /HOSPITALS_NOT_CONFIGURED/);
+  await assert.rejects(searchGoogleHospitals("key", { query: "Pune" }, async () => new Response("", { status: 503 })), /HOSPITALS_PROVIDER_FAILED/);
+});

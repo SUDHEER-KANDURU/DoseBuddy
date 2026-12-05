@@ -37,3 +37,11 @@ test("readiness rejects approval evidence replayed for a different target, backu
   assert.throws(() => assertReadyForExecution({ ...approved(), backup: { ...approved().backup, fingerprint: "older-backup" } }), /final approval/);
   assert.throws(() => assertReadyForExecution({ ...approved(), preflight: { ...approved().preflight, fingerprint: "older-preflight" } }), /final approval/);
 });
+
+test("migration hash is portable across LF and CRLF without accepting changed SQL", async () => {
+  const { hashMigrationBytes } = await import("../scripts/migration/registry.mjs");
+  const lf = Buffer.from("SELECT 1;\nSELECT 2;\n", "utf8");
+  const crlf = Buffer.from("SELECT 1;\r\nSELECT 2;\r\n", "utf8");
+  assert.equal(hashMigrationBytes(lf), hashMigrationBytes(crlf));
+  assert.notEqual(hashMigrationBytes(Buffer.from("SELECT 1;\nSELECT 3;\n", "utf8")), hashMigrationBytes(lf));
+});
