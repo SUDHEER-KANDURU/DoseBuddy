@@ -41,3 +41,13 @@ test("colon is stripped from HH:MM regardless of a passed-in longer time string"
   assert.equal(workerTag(3, 2, "2026-10-11", "08:00:00"), "dose-3-2-2026-10-11-0800");
   assert.equal(frontendTag(3, 2, "2026-10-11", "08:00:00"), "dose-3-2-2026-10-11-0800");
 });
+
+
+test("lock-screen push payload omits medication details and has bounded expiry", () => {
+  for (const eventType of ["REMINDER", "MISSED"] as const) {
+    const payload = buildDoseNotificationPayload({...base, scheduleVersion:1, eventType}, {medicationName:"Private medicine", dosage:"Private dosage"});
+    assert.equal(JSON.stringify(payload).includes("Private"), false);
+    assert.ok(payload.expiresAt > Date.now());
+    assert.ok(payload.expiresAt <= Date.now() + (eventType === "REMINDER" ? 300000 : 86400000));
+  }
+});

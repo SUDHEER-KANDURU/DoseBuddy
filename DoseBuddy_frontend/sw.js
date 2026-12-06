@@ -14,6 +14,53 @@ self.addEventListener("activate", (event) => {
     event.waitUntil(self.clients.claim());
 });
 
+// Serialize push handling and persist successful display requests across SW restarts.
+// A receipt proves showNotification resolved, not that a person saw an OS banner.
+let pushQueue = Promise.resolve();
+async function displayPush(data, options) {
+    if (data.expiresAt != null && (!Number.isFinite(Number(data.expiresAt)) || Number(data.expiresAt) <= Date.now())) return;
+    const id = data.data?.doseId;
+    let db;
+    try {
+        try {
+        if (id && typeof indexedDB !== "undefined") {
+            db = await new Promise((resolve, reject) => {
+                const request = indexedDB.open("dosebuddy-notification-receipts", 1);
+                request.onupgradeneeded = () => request.result.createObjectStore("receipts");
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+                request.onblocked = () => reject(new Error("Receipt storage blocked"));
+            });
+            const previous = await new Promise((resolve, reject) => {
+                const request = db.transaction("receipts").objectStore("receipts").get(id);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            if (previous) return;
+        }
+        } catch {
+            db?.close(); db = null;
+            console.warn("[DoseBuddy SW] Receipt storage unavailable; using notification tag coalescing.");
+        }
+        await self.registration.showNotification(data.title || "DoseBuddy", options);
+        if (db) await new Promise((resolve, reject) => {
+            const tx = db.transaction("receipts", "readwrite");
+            const store = tx.objectStore("receipts");
+            store.put(Date.now(), id);
+            const cursor = store.openCursor();
+            cursor.onsuccess = () => {
+                const entry = cursor.result;
+                if (!entry) return;
+                if (entry.value < Date.now() - 7 * 86400000) entry.delete();
+                entry.continue();
+            };
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error);
+        });
+    } finally { db?.close(); }
+}
+
 self.addEventListener("push", (event) => {
     if (!event.data) return;
     let data;
@@ -39,15 +86,16 @@ self.addEventListener("push", (event) => {
     const badge = data.badge && data.badge !== "/favicon.ico" ? data.badge : NOTIFICATION_ICON;
     // Valid object: coerce every field to a safe default so a missing/odd field
     // never produces a blank title or an undefined tag.
-    event.waitUntil(
-        self.registration.showNotification(data.title || "DoseBuddy", {
+    const completion = pushQueue.then(() => displayPush(data, {
             body:  data.body  || "",
             icon,
             badge,
             tag:   data.tag   || "dosebuddy-push",
             data:  data.data  || {},
-        })
-    );
+            renotify: false,
+        }));
+    pushQueue = completion.catch(() => {});
+    event.waitUntil(completion);
 });
 
 // ── Notification click ───────────────────────────────────────────────────────

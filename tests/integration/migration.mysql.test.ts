@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createConnection } from "mysql2/promise";
 import bcrypt from "bcryptjs";
+import { occurrenceIsCurrent } from "../../cloudflare-worker/notification-delivery.ts";
 import worker from "../../cloudflare-worker/index.ts";
 import { markOccurrenceMissed, markOccurrenceTaken } from "../../cloudflare-worker/dose-occurrences.ts";
 import { canonicalTimeZone } from "../../cloudflare-worker/scheduling.ts";
@@ -314,6 +315,15 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
       assert.deepEqual(finalAttempts, [{ outcome: "SENT", provider_status: 201, retry_count: 1 }]);
       assert.equal(providerCalls, 2, "retry must reuse the logical ledger entry and duplicate scheduler runs must not dispatch again");
     } finally { globalThis.fetch = originalFetch; }
+
+    // Exercise the actual SQL boundary using the disposable database, not a mock.
+    const event = {occurrenceId:Number(scheduledOccurrence.insertId), medicationId:1, userId:1, scheduleVersion:1,
+      localDate:localSlot.date, localTime:localSlot.time, eventType:"MISSED" as const};
+    assert.equal(await occurrenceIsCurrent(db as any, event), true);
+    const [activation]: any = await db.query("INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (1,'MEDICINE_RESCHEDULED','test boundary','MEDICATION',1,?)", [new Date(scheduledAt.getTime()+1000)]);
+    assert.equal(await occurrenceIsCurrent(db as any, event), false, "a slot before schedule activation cannot dispatch");
+    await db.query("DELETE FROM activities WHERE id=?", [activation.insertId]);
+    assert.equal(await occurrenceIsCurrent(db as any, event), true);
 
     const [events]: any = await db.query("SELECT event_id FROM push_delivery_attempts WHERE event_id LIKE 'duplicate%' ORDER BY id");
     assert.equal(new Set(events.map((row: any) => row.event_id)).size, 2);

@@ -2077,7 +2077,7 @@ async function syncBrowserTimeZone() {
                 ? Intl.DateTimeFormat("en-US", { timeZone: profile.timeZone }).resolvedOptions().timeZone
                 : null;
         } catch { /* invalid server data will be replaced by the browser's valid zone */ }
-        if (persistedZone === timeZone) {
+        if (persistedZone) { // A saved patient timezone is authoritative, even while travelling.
             currentUser.timeZone = profile.timeZone;
             delete currentUser.schedulingAvailable;
             delete currentUser.schedulingStatusMessage;
@@ -2170,7 +2170,8 @@ function setupNav() {
 
     const menuLogoutBtn = document.getElementById("menu-logout-btn");
 
-    function doLogout() {
+    async function doLogout() {
+        await disconnectBrowserPush();
         stopReminderAudio(); // Stop any active reminder audio
         currentUser = null;
         saveToLS(LS_CURRENT_USER_KEY, null);
@@ -2274,11 +2275,7 @@ function setupMedicineForm() {
     const endInput = document.getElementById("med-end-date");
 
     const _now = new Date();
-    const todayStr = [
-        _now.getFullYear(),
-        String(_now.getMonth() + 1).padStart(2, "0"),
-        String(_now.getDate()).padStart(2, "0")
-    ].join("-");
+    const todayStr = reminderLocalParts(_now, reminderZone()).date;
     if (startInput) { startInput.value = todayStr; startInput.min = todayStr; }
     if (endInput) { endInput.value = todayStr; endInput.min = todayStr; }
 
@@ -2451,6 +2448,16 @@ function updateGreeting() {
 // Medication start/end values represent calendar dates. API serializers may
 // return a date-only MySQL value as midnight UTC; converting that instant to a
 // browser Date would shift the calendar day west of UTC. Keep the date portion.
+function medicationEndDate(startDate, durationDays) {
+    const days = Number(durationDays);
+    if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error("Invalid medication duration");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error("Invalid medication start date");
+    const date = new Date(`${startDate}T00:00:00.000Z`);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== startDate) throw new Error("Invalid medication start date");
+    date.setUTCDate(date.getUTCDate() + days - 1);
+    return date.toISOString().slice(0, 10);
+}
+
 function medicationCalendarDate(value) {
     if (!value) return "";
     if (typeof value !== "string") {
@@ -2513,14 +2520,7 @@ async function renderDashboard() {
     if (!dateElem || !tbody || !scheduleTable || !noMedsMsg) return false;
 
     const today = new Date();
-    // Use LOCAL date (not UTC via toISOString) so the date string matches the
-    // user's timezone rather than the UTC offset.  e.g. at 11 PM UTC+5:30 the
-    // local date is still "today" even though UTC rolled to the next day.
-    const todayStr = [
-        today.getFullYear(),
-        String(today.getMonth() + 1).padStart(2, "0"),
-        String(today.getDate()).padStart(2, "0")
-    ].join("-");
+    const todayStr = reminderLocalParts(today, reminderZone()).date;
 
     console.log(`[FEAT-001 DEBUG] Today date string: ${todayStr}`);
 
@@ -4903,7 +4903,53 @@ function doseEventId(type, userId, medId, scheduleVersion, localDate, localTime)
     return [type, userId, medId, scheduleVersion, localDate, localTime].join(":");
 }
 
+// Patient wall-clock dates, independent of the device's current timezone.
+function reminderLocalParts(instant, zone) {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(instant));
+    const get = key => parts.find(p => p.type === key).value;
+    return { date: `${get("year")}-${get("month")}-${get("day")}`, time: `${get("hour")}:${get("minute")}` };
+}
+function reminderZone() {
+    return currentUser?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+function reminderInstant(date, time, zone = reminderZone()) {
+    const nominal = Date.parse(`${date}T${time}:00Z`);
+    const offset = instant => {
+        const local = reminderLocalParts(instant, zone);
+        return Date.parse(`${local.date}T${local.time}:00Z`) - Math.floor(instant / 60000) * 60000;
+    };
+    const samples = [nominal - 129600000, nominal, nominal + 129600000];
+    const matches = [...new Set(samples.map(offset))].map(o => nominal - o).filter(t => {
+        const p = reminderLocalParts(t, zone);
+        return p.date === date && p.time === time;
+    });
+    if (matches.length) return Math.min(...matches); // Earlier DST overlap instant.
+    for (let i = 0; i < samples.length - 1; i++) {
+        let low = samples[i] / 60000, high = samples[i + 1] / 60000;
+        const initial = offset(samples[i]);
+        if (initial === offset(samples[i + 1])) continue;
+        while (low + 1 < high) {
+            const mid = Math.floor((low + high) / 2);
+            if (offset(mid * 60000) === initial) low = mid; else high = mid;
+        }
+        const before = reminderLocalParts((high - 1) * 60000, zone);
+        const after = reminderLocalParts(high * 60000, zone);
+        if (`${before.date}T${before.time}` < `${date}T${time}` && `${after.date}T${after.time}` > `${date}T${time}`) return high * 60000;
+    }
+    return NaN;
+}
+function reminderEligible(med, date, time) {
+    const active = medsCache.find(item => Number(item.id) === Number(med.id));
+    if (currentUser?.role === "CAREGIVER") return false;
+    if (!active || Number(active.scheduleVersion ?? 0) !== Number(med.scheduleVersion ?? 0)) return false;
+    const value = active.scheduleEffectiveAt ?? active.schedule_effective_at;
+    if (!value) return true; // Legacy schedules retain their existing missed-dose policy.
+    const effective = Date.parse(/Z$|[+-]\d\d:\d\d$/.test(value) ? value : value.replace(" ", "T") + "Z");
+    return Number.isFinite(effective) && reminderInstant(date, time) >= effective;
+}
+
 function triggerDoseNotification(med, dateStr, displayTime) {
+    if (!currentUser || !reminderEligible(med, dateStr, displayTime)) return;
     console.log(`[DoseBuddy] triggerDoseNotification — med:"${med?.name}" time:${displayTime} date:${dateStr} user:${currentUser?.id}`);
     console.log(`[DoseBuddy DEBUG] triggerDoseNotification called at ${new Date().toLocaleTimeString()}`);
 
@@ -4925,7 +4971,7 @@ function triggerDoseNotification(med, dateStr, displayTime) {
     const key = doseEventId("REMINDER", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), dateStr, displayTime.slice(0, 5));
 
     // Skip already-taken doses
-    if (getDoseStatus(currentUser.id, med.id, dateStr, displayTime) === "TAKEN") {
+    if (["TAKEN", "SKIPPED"].includes(getDoseStatus(currentUser.id, med.id, dateStr, displayTime))) {
         console.log(`[DoseBuddy] REMINDER SKIPPED (already taken): ${key}`);
         return;
     }
@@ -4953,7 +4999,7 @@ function triggerDoseNotification(med, dateStr, displayTime) {
 
     // ── System notification via Service Worker with fallback ─────────────────────
     showDoseBuddySystemNotification("DoseBuddy Reminder", {
-        body:  `Time to take ${med.name} (${med.dosage})`,
+        body:  "A scheduled dose is due. Open DoseBuddy to review it.",
         icon:  NOTIFICATION_ICON,
         tag:   canonicalDoseTag(currentUser.id, med.id, dateStr, displayTime),
         data:  { url: self?.location?.origin || "/" },
@@ -5131,11 +5177,7 @@ function scheduleMedicineReminders() {
         console.log(`[FEAT-001 Scheduler] ✓ All validation checks passed, proceeding with scheduling`);
 
         const now   = new Date();
-        const today = [
-            now.getFullYear(),
-            String(now.getMonth() + 1).padStart(2, "0"),
-            String(now.getDate()).padStart(2, "0")
-        ].join("-");
+        const today = reminderLocalParts(now, reminderZone()).date;
 
         console.log(`[FEAT-001 Scheduler] Date/time context:`);
         console.log(`[FEAT-001 Scheduler] - today: ${today}`);
@@ -5209,8 +5251,8 @@ function scheduleMedicineReminders() {
             console.log(`[FEAT-001 Scheduler] med="${med.name}" time=${timeStr} status="${status}"`);
 
             // Build the exact local wall-clock Date for this dose
-            const doseAt = new Date(now);
-            doseAt.setHours(hh, mm, 0, 0);
+            if (!reminderEligible(med, today, timeStr)) continue;
+            const doseAt = new Date(reminderInstant(today, timeStr));
             const doseMs     = doseAt.getTime();
             const missedMs   = doseMs + MISSED_GRACE_MIN * 60 * 1000;
             const timerKey   = `${med.id}-${today}-${timeStr}`;
@@ -5301,13 +5343,14 @@ function scheduleMedicineReminders() {
 // 2. Only marks MISSED if status is still PENDING.
 // 3. Fires exactly once per dose per session via firedMissedAlertKeys.
 function _handleMissedDoseCheck(med, dateStr, timeStr) {
+    if (!currentUser || !reminderEligible(med, dateStr, timeStr)) return;
     console.log(`[DoseBuddy Scheduler] _handleMissedDoseCheck called for med="${med.name}" time=${timeStr} at ${new Date().toLocaleTimeString()}`);
     if (!currentUser) return;
 
     const status = getDoseStatus(currentUser.id, med.id, dateStr, timeStr);
     console.log(`[DoseBuddy Scheduler] MISSED CHECK — med="${med.name}" time=${timeStr} status=${status}`);
 
-    if (status === "TAKEN" || status === "MISSED") {
+    if (status === "TAKEN" || status === "MISSED" || status === "SKIPPED") {
         console.log(`[DoseBuddy Scheduler] MISSED CHECK SKIPPED — med="${med.name}" already ${status}`);
         return; // already handled
     }
@@ -5350,7 +5393,7 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
 
         // 2. System notification via Service Worker with fallback
         console.log(`[DoseBuddy Scheduler] Sending system notification for missed dose: ${med.name}`);
-        showDoseBuddySystemNotification(`Missed dose: ${med.name}`, {
+        showDoseBuddySystemNotification("DoseBuddy - Missed Dose", {
             body:  `Your scheduled dose at ${timeStr} was not marked as taken.`,
             tag:   canonicalDoseTag(currentUser.id, med.id, dateStr, timeStr),
             data:  { url: window.location.origin },
@@ -5400,11 +5443,7 @@ function checkReminders() {
     if (!medsCache || medsCache.length === 0) return;
 
     const now      = new Date();
-    const todayStr = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, "0"),
-        String(now.getDate()).padStart(2, "0")
-    ].join("-");
+    const todayStr = reminderLocalParts(now, reminderZone()).date;
 
     if (medsCacheDate && medsCacheDate !== todayStr) return;
 
@@ -5430,7 +5469,8 @@ function checkReminders() {
             const [hh, mm] = displayTime.split(":").map(Number);
             if (isNaN(hh) || isNaN(mm)) continue;
 
-            const scheduledDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+            if (!reminderEligible(med, todayStr, displayTime)) continue;
+            const scheduledDate = new Date(reminderInstant(todayStr, displayTime));
             const diff = (nowMs - scheduledDate.getTime()) / 60000; // >0 = past, <0 = future
 
             console.log(`[DoseBuddy CheckReminders] ${med.name} at ${displayTime}: ${diff.toFixed(1)} minutes late`);
@@ -5505,7 +5545,7 @@ function checkReminders() {
 
                             // **ADD BROWSER NOTIFICATION (WAS MISSING!)**
                             console.log(`[DoseBuddy CheckReminders] Sending browser notification for missed dose: ${med.name}`);
-                            showDoseBuddySystemNotification(`Missed dose: ${med.name}`, {
+                            showDoseBuddySystemNotification("DoseBuddy - Missed Dose", {
                                 body: `Your scheduled dose at ${displayTime} was not marked as taken.`,
                                 tag: canonicalDoseTag(currentUser.id, med.id, todayStr, displayTime),
                                 data: { url: window.location.origin },
@@ -8608,11 +8648,7 @@ function setupPrescriptionUpload() {
             if (_prxModalAddLbl) _prxModalAddLbl.textContent = "Saving...";
 
             const _nowPrx = new Date();
-            const todayStr = [
-                _nowPrx.getFullYear(),
-                String(_nowPrx.getMonth() + 1).padStart(2, "0"),
-                String(_nowPrx.getDate()).padStart(2, "0")
-            ].join("-");
+            const todayStr = reminderLocalParts(_nowPrx, reminderZone()).date;
 
             let savedCount = 0, failCount = 0;
 
@@ -8623,13 +8659,7 @@ function setupPrescriptionUpload() {
                 if (!fullName.trim()) { failCount++; continue; }
 
                 const days = item.durationDays || 30;
-                const endDate = new Date();
-                endDate.setDate(endDate.getDate() + days);
-                const endDateStr = [
-                    endDate.getFullYear(),
-                    String(endDate.getMonth() + 1).padStart(2, "0"),
-                    String(endDate.getDate()).padStart(2, "0")
-                ].join("-");
+                const endDateStr = medicationEndDate(todayStr, days);
 
                 const payload = {
                     userId:       currentUser.id,
@@ -8688,11 +8718,7 @@ function setupPrescriptionUpload() {
         const successText = document.getElementById("med-success");
         const errorText   = document.getElementById("med-error");
         const _now = new Date();
-        const todayStr = [
-            _now.getFullYear(),
-            String(_now.getMonth() + 1).padStart(2, "0"),
-            String(_now.getDate()).padStart(2, "0")
-        ].join("-");
+        const todayStr = reminderLocalParts(_now, reminderZone()).date;
         if (startInput) { startInput.value = todayStr; startInput.min = todayStr; }
         if (endInput)   { endInput.value   = todayStr; endInput.min   = todayStr; }
         if (successText) successText.textContent = "";
@@ -8716,23 +8742,13 @@ function setupPrescriptionUpload() {
         if (instrEl) instrEl.value = result.foodInstruction || result.food_instruction || result.instructions || "";
 
         const _now = new Date();
-        const todayStr = [
-            _now.getFullYear(),
-            String(_now.getMonth() + 1).padStart(2, "0"),
-            String(_now.getDate()).padStart(2, "0")
-        ].join("-");
+        const todayStr = reminderLocalParts(_now, reminderZone()).date;
 
         if (startEl) startEl.value = result.startDate || todayStr;
 
         if (endEl) {
             const days = result.durationDays || result.duration_days || 30;
-            const endD = new Date();
-            endD.setDate(endD.getDate() + days);
-            endEl.value = [
-                endD.getFullYear(),
-                String(endD.getMonth() + 1).padStart(2, "0"),
-                String(endD.getDate()).padStart(2, "0")
-            ].join("-");
+            endEl.value = result.endDate || medicationEndDate(startEl?.value || todayStr, days);
         }
 
         // Map schedule slots to the three fixed time fields:
@@ -8948,29 +8964,65 @@ function resolveNotificationStatus({ permission, hasBrowserSub, serverAggregate,
 }
 
 // Shared subscribe + POST routine. Returns the active PushSubscription.
-// Reuses an existing subscription if one is already present (no redundant re-POST).
+// Reuses the browser subscription and repairs its authenticated server registration.
 // Must be reachable from a user gesture because some browsers require transient
 // activation for PushManager.subscribe() even when permission is already granted.
 // Sets hasActivePushSubscription on success. Throws on failure so callers can decide
 // whether to swallow (ensurePushSubscription) or surface (gesture handlers) the error.
+// Revoke only this browser endpoint before clearing the authenticated session.
+async function disconnectBrowserPush() {
+    if (currentUser) currentUser.notificationLogoutPending = true;
+    hasActivePushSubscription = false;
+    if (!("serviceWorker" in navigator)) return;
+    try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
+        if (!subscription) return;
+        const endpoint = subscription.endpoint;
+        // Local revocation works even if the API is offline; the provider then expires it.
+        if (!await subscription.unsubscribe()) throw new Error("Browser subscription could not be removed");
+        try {
+            const response = await authFetch(`${API_BASE}/push/unsubscribe`, {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ endpoint }), signal: AbortSignal.timeout(5000)
+            });
+            if (!response.ok) throw new Error("Server revocation failed");
+        } catch {
+            console.warn("[DoseBuddy Push] Browser unsubscribed; server cleanup awaits provider expiry.");
+        }
+    } catch {
+        showToast("Could not disable this browser's notifications. Block notifications in site settings before using a shared device.", "warning", 8000);
+    }
+}
+
 async function subscribeToPush() {
+    const sessionUser = currentUser;
+    if (!sessionUser || sessionUser.notificationLogoutPending) throw new Error("Please sign in before enabling notifications.");
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
         throw new Error("Background push is not supported by this browser.");
     }
     const registration = await navigator.serviceWorker.ready;
     let subscription = await registration.pushManager.getSubscription();
-    if (!subscription) {
-        const keyResponse = await authFetch(`${API_BASE}/push/vapid-key`);
-        const keyData = await keyResponse.json().catch(() => ({}));
-        if (!keyResponse.ok || !keyData.publicKey) {
-            throw new Error(keyData.message || "Push notifications are not configured on the server yet.");
-        }
-        subscription = await registration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: decodeVapidPublicKey(keyData.publicKey)
-        });
+    const keyResponse = await authFetch(`${API_BASE}/push/vapid-key`);
+    const keyData = await keyResponse.json().catch(() => ({}));
+    if (!keyResponse.ok || !keyData.publicKey) {
+        throw new Error(keyData.message || "Push notifications are not configured on the server yet.");
     }
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (currentUser !== sessionUser || sessionUser.notificationLogoutPending) throw new Error("Notification registration cancelled because the session changed.");
+    const applicationServerKey = decodeVapidPublicKey(keyData.publicKey);
+    if (subscription) {
+        const oldKey = subscription.options?.applicationServerKey;
+        if (oldKey && (new Uint8Array(oldKey).length !== applicationServerKey.length || new Uint8Array(oldKey).some((value, i) => value !== applicationServerKey[i]))) {
+            throw new Error("Your notification subscription uses an old key. Sign out, sign back in, and enable notifications to renew it.");
+        }
+    } else {
+        subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+    }
+    if (currentUser !== sessionUser || sessionUser.notificationLogoutPending) {
+        await subscription.unsubscribe();
+        throw new Error("Notification registration cancelled because the session changed.");
+    }
+    const zone = sessionUser.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     const response = await authFetch(`${API_BASE}/push/subscribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -8983,6 +9035,10 @@ async function subscribeToPush() {
             currentUser.schedulingStatusMessage = data.message;
         }
         throw new Error(data.message || `Could not register push subscription (${response.status}).`);
+    }
+    if (currentUser !== sessionUser || sessionUser.notificationLogoutPending) {
+        await subscription.unsubscribe();
+        throw new Error("Notification registration cancelled because the session changed.");
     }
     hasActivePushSubscription = true;
     return subscription;
@@ -9015,9 +9071,7 @@ async function ensurePushSubscription() {
         if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
         if (!currentUser) return;
         const registration = await navigator.serviceWorker.ready;
-        const existing = await registration.pushManager.getSubscription();
-        if (existing) { hasActivePushSubscription = true; return; }
-        await subscribeToPush();
+        await subscribeToPush(); // Repair missing or inactive server registration as well.
     } catch (err) {
         // Swallow — notably gesture-less NotAllowedError. The gesture fallback recovers.
         hasActivePushSubscription = false;
@@ -9367,7 +9421,8 @@ function setupProfileDropdown() {
     });
 }
 
-function doLogoutAction() {
+async function doLogoutAction() {
+    await disconnectBrowserPush();
     stopReminderAudio(); // Stop any active reminder audio (mirrors doLogout in setupNav)
     currentUser = null;
     saveToLS(LS_CURRENT_USER_KEY, null);

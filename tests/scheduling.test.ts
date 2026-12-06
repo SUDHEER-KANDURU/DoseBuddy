@@ -217,3 +217,24 @@ test("IANA zones are validated and canonicalized", () => {
   assert.equal(canonicalTimeZone("not/a-zone"), null);
   assert.equal(canonicalTimeZone(""), null);
 });
+
+
+test("new or rescheduled 9 AM dose at 5 PM never backfills a reminder or missed alert", () => {
+  const row = {time_zone: "Asia/Kolkata", time_str: "09:00", start_date: "2026-12-05", end_date: "2026-12-09", schedule_effective_at: "2026-12-05 11:30:00"};
+  assert.deepEqual(occurrencesThroughInstant([row], new Date("2026-12-05T11:30:00Z")), []);
+  assert.deepEqual(occurrencesThroughInstant([row], new Date("2026-12-05T18:00:00Z")), []);
+  const future = {...row, time_str: "18:00"};
+  assert.equal(occurrencesThroughInstant([future], new Date("2026-12-05T12:30:00Z")).length, 1);
+  assert.equal(occurrencesThroughInstant([future], new Date("2026-12-05T12:31:00Z"))[0].eventType, "MISSED");
+  assert.deepEqual(occurrencesThroughInstant([{...row, schedule_effective_at: "invalid"}], new Date("2026-12-05T18:00:00Z")), []);
+});
+
+test("five inclusive days generate five daily occurrences", () => {
+  const row = {time_zone: "Asia/Kolkata", time_str: "09:00", start_date: "2028-02-27", end_date: "2028-03-02"};
+  let count = 0;
+  for (let day = 0; day < 7; day++) {
+    const date = addLocalDays(row.start_date, day);
+    count += dueOccurrencesAtInstant([row], resolveLocalOccurrence(date, row.time_str, row.time_zone)).length;
+  }
+  assert.equal(count, 5);
+});

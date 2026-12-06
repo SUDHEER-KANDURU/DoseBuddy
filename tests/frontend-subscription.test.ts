@@ -31,6 +31,8 @@ async function loadSubscription(opts: {
   existingSubscription?: boolean;
   subscribeRejects?: boolean;
   postOk?: boolean;
+  savedZone?: string;
+  mismatchedKey?: boolean;
 } = {}): Promise<Harness> {
   const source = await appSource();
   const subscribeToPush = sliceFn(source, "async function subscribeToPush(");
@@ -39,7 +41,7 @@ async function loadSubscription(opts: {
   const posts: Array<{ url: string; body: any }> = [];
   const subscribeCalls = { count: 0 };
   let currentSub: any = opts.existingSubscription
-    ? { toJSON: () => ({ endpoint: "https://push.example/1" }) }
+    ? { options: {applicationServerKey: new Uint8Array(opts.mismatchedKey ? [9] : [1,2,3]).buffer}, toJSON: () => ({ endpoint: "https://push.example/1" }) }
     : null;
 
   const subObj = { toJSON: () => ({ endpoint: "https://push.example/new" }) };
@@ -58,7 +60,7 @@ async function loadSubscription(opts: {
     window: {},
     Notification: { permission: opts.permission ?? "granted" },
     API_BASE: "https://api.example",
-    currentUser: { id: 3 },
+    currentUser: { id: 3, timeZone: opts.savedZone },
     Intl: { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: "UTC" }) }) },
     decodeVapidPublicKey: (_k: string) => new Uint8Array([1, 2, 3]),
     authFetch: async (url: string, init?: any) => {
@@ -104,10 +106,10 @@ test("ensurePushSubscription subscribes once and POSTs {subscription, timeZone}"
   assert.equal(h.getFlag(), true, "flag set true after successful subscribe");
 });
 
-test("ensurePushSubscription is idempotent when a subscription already exists (no POST)", async () => {
+test("ensurePushSubscription repairs server registration without replacing the browser subscription", async () => {
   const h = await loadSubscription({ permission: "granted", existingSubscription: true });
   await h.ensurePushSubscription();
-  assert.equal(h.posts.length, 0, "existing subscription short-circuits — no re-POST");
+  assert.equal(h.posts.length, 1, "existing subscription is re-registered with the authenticated server");
   assert.equal(h.subscribeCalls.count, 0, "no new subscribe() call");
   assert.equal(h.getFlag(), true);
 });
@@ -127,4 +129,51 @@ test("a gesture-less subscribe() rejection is swallowed (no throw) and flag stay
   assert.equal(threw, false, "ensurePushSubscription must never throw");
   assert.equal(h.getFlag(), false, "flag stays false so the gesture fallback is surfaced");
   assert.equal(h.posts.length, 0, "no POST when subscribe failed");
+});
+
+
+test("existing subscription registration failure does not claim background push is active", async () => {
+  const h = await loadSubscription({existingSubscription: true, postOk: false});
+  await h.ensurePushSubscription();
+  assert.equal(h.getFlag(), false);
+});
+test("subscription retains the saved patient timezone rather than device timezone", async () => {
+  const h = await loadSubscription({savedZone: "Asia/Kolkata"});
+  await h.ensurePushSubscription();
+  assert.equal(h.posts[0].body.timeZone, "Asia/Kolkata");
+});
+test("VAPID mismatch is surfaced without registering or silently replacing subscription", async () => {
+  const h = await loadSubscription({existingSubscription: true, mismatchedKey: true});
+  await assert.rejects(h.subscribeToPush(), /old key/);
+  assert.equal(h.posts.length, 0);
+  assert.equal(h.subscribeCalls.count, 0);
+});
+test("denied permission never registers a subscription", async () => {
+  const h = await loadSubscription({permission: "denied"});
+  await h.ensurePushSubscription();
+  assert.equal(h.posts.length, 0);
+  assert.equal(h.subscribeCalls.count, 0);
+});
+test("logout revokes this browser before requesting endpoint-scoped server cleanup", async () => {
+  const source = sliceFn(await appSource(), "async function disconnectBrowserPush(");
+  const calls: string[] = [];
+  const disconnect = new Function("navigator", "authFetch", "showToast", "API_BASE", `let hasActivePushSubscription=true; let currentUser={id:3}; ${source}; return disconnectBrowserPush;`)(
+    {serviceWorker: {getRegistration: async () => ({pushManager: {getSubscription: async () => ({endpoint:"https://push.example/test", unsubscribe: async () => {calls.push("local"); return true;}})}})}},
+    async (_url: string, init: any) => { assert.deepEqual(JSON.parse(init.body), {endpoint:"https://push.example/test"}); calls.push("server"); return {ok:true}; },
+    () => {throw new Error("unexpected warning");}, "https://api.example"
+  );
+  await disconnect();
+  assert.deepEqual(calls, ["local", "server"]);
+});
+
+
+test("timezone startup honors a saved patient zone when the browser is elsewhere", async () => {
+  const fn = sliceFn(await appSource(), "async function syncBrowserTimeZone(");
+  const user: any = {id: 3}; const methods: string[] = [];
+  const sync = new Function("currentUser", "authFetch", "Intl", `${fn}; let _timeZoneSyncPromise=null; const LS_CURRENT_USER_KEY="user"; const API_BASE="https://api.example"; const getAccessToken=()=>"test"; const saveToLS=()=>{}; const showToast=()=>{}; return syncBrowserTimeZone;`)(user,
+    async (_url: string, init: any) => {methods.push(init?.method || "GET"); return {ok:true, json:async()=>({timeZone:"Asia/Kolkata"})};},
+    {DateTimeFormat: (_locale: string, options: any) => ({resolvedOptions:()=>({timeZone:options?.timeZone || "America/New_York"})})});
+  await sync();
+  assert.deepEqual(methods, ["GET"]);
+  assert.equal(user.timeZone, "Asia/Kolkata");
 });

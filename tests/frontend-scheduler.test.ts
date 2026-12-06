@@ -2,6 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
+test("prescription duration includes the start date and crosses calendar boundaries", async () => {
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const start = source.indexOf("function medicationEndDate(");
+  const end = source.indexOf("function medicationCalendarDate(", start);
+  const calculate = new Function(`${source.slice(start, end)}; return medicationEndDate;`)();
+  for (const [date, days, expected] of [
+    ["2026-12-05", 5, "2026-12-09"],
+    ["2026-12-30", 5, "2027-01-03"],
+    ["2028-02-27", 5, "2028-03-02"],
+    ["2027-02-27", 5, "2027-03-03"],
+    ["2026-03-08", 1, "2026-03-08"]
+  ]) assert.equal(calculate(date, days), expected);
+  assert.throws(() => calculate("2026-02-30", 5));
+  assert.throws(() => calculate("2026-12-05", 0));
+});
+
 async function schedulerHelpers() {
   const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
   const start = source.indexOf("function medicationCalendarDate(");
@@ -19,4 +35,47 @@ test("scheduler treats a UTC-midnight API date as the same local medication date
 test("scheduler still excludes a medication that starts on a later calendar date", async () => {
   const { isMedicationActiveToday } = await schedulerHelpers();
   assert.equal(isMedicationActiveToday({ name: "not started", startDate: "2026-10-17T00:00:00.000Z", endDate: "2026-10-18T00:00:00.000Z" }, "2026-10-16"), false);
+});
+
+
+test("foreground eligibility uses saved timezone, schedule activation and version", async () => {
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const helpers = source.slice(source.indexOf("function reminderLocalParts("), source.indexOf("function triggerDoseNotification("));
+  const med = {id: 1, scheduleVersion: 2, scheduleEffectiveAt: "2026-12-05T11:30:00Z"};
+  const h = new Function("currentUser", "medsCache", `${helpers}; return {reminderInstant, reminderEligible, reminderLocalParts};`)({timeZone: "Asia/Kolkata"}, [med]);
+  assert.equal(h.reminderEligible(med, "2026-12-05", "09:00"), false);
+  assert.equal(h.reminderEligible(med, "2026-12-05", "18:00"), true);
+  assert.equal(h.reminderEligible({...med, scheduleVersion: 1}, "2026-12-05", "18:00"), false);
+  assert.equal(new Date(h.reminderInstant("2026-12-05", "18:00")).toISOString(), "2026-12-05T12:30:00.000Z");
+  assert.equal(new Date(h.reminderInstant("2026-03-08", "02:30", "America/New_York")).toISOString(), "2026-03-08T07:00:00.000Z");
+  assert.equal(new Date(h.reminderInstant("2026-11-01", "01:30", "America/New_York")).toISOString(), "2026-11-01T05:30:00.000Z");
+});
+
+
+test("actual foreground scheduler skips a newly added past slot and arms only the future slot", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const helpers = source.slice(source.indexOf("function reminderLocalParts("), source.indexOf("function triggerDoseNotification("));
+  const scheduler = source.slice(source.indexOf("function scheduleMedicineReminders("), source.indexOf("function _handleMissedDoseCheck("));
+  const timers: Array<{callback: Function; delay: number}> = [];
+  let alerts = 0;
+  const fixed = Date.parse("2026-12-05T11:30:00Z");
+  class Clock extends Date { constructor(value?: any) { super(value === undefined ? fixed : value); } static now() { return fixed; } }
+  const context: any = {
+    Date: Clock, Intl, currentUser: {id: 1, timeZone: "Asia/Kolkata"},
+    medsCache: [{id: 2, name: "test", scheduleVersion: 1, scheduleEffectiveAt: "2026-12-05T11:30:00Z", times: ["09:00", "18:00"]}],
+    _lastScheduledDate: "", _doseTimers: {}, MISSED_GRACE_MIN: 1,
+    firedReminderKeys: new Set(), firedMissedAlertKeys: new Set(),
+    _clearDoseTimers() {}, isMedicationActiveToday: () => true, getDoseStatus: () => "PENDING",
+    triggerDoseNotification: () => { alerts++; }, _handleMissedDoseCheck: () => { alerts++; },
+    setTimeout: (callback: Function, delay: number) => { timers.push({callback, delay}); return timers.length; },
+    console: {log() {}, warn() {}, error(message: string) { throw new Error(message); }}
+  };
+  runInNewContext(`${helpers}
+${scheduler}
+scheduleMedicineReminders();`, context);
+  assert.equal(alerts, 0, "no immediate reminder or missed alert for 9 AM");
+  assert.deepEqual(timers.map(t => t.delay), [3600000, 3660000], "only 6 PM reminder and its unchanged one-minute grace timer");
+  timers[0].callback();
+  assert.equal(alerts, 1);
 });

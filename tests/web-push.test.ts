@@ -109,3 +109,15 @@ test("provider responses distinguish expiry and retry", async () => {
   assert.equal(transient.retryable, true);
   assert.equal(transient.expired, false);
 });
+
+
+test("dose-specific provider TTL reaches the encrypted request", async () => {
+  const {vapid, subscription} = await keyMaterial();
+  let ttl: string | null = null;
+  const result = await sendWebPush(subscription, {title:"DoseBuddy"}, vapid, async (_url, init) => {
+    ttl = new Headers(init?.headers).get("TTL");
+    return new Response(null, {status:201});
+  }, {ttl:300});
+  assert.equal(ttl, "300");
+  assert.equal(result.ok, true);
+});

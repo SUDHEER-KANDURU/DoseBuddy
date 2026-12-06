@@ -3705,7 +3705,7 @@ const worker = {
 
           await query(
             db,
-            "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,?,?,?,?,NOW())",
+            "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())",
             [actor.id, "MEDICINE_ADDED", `Added new medication: ${b.name} (${b.dosage})`, "MEDICATION", r.insertId]
           );
           await db.commit();
@@ -3748,7 +3748,7 @@ const worker = {
         try {
           [rows] = await query<Json[]>(
             env,
-            "SELECT m.*,JSON_ARRAYAGG(JSON_OBJECT('id',mt.id,'timeOfDay',TIME_FORMAT(mt.time_of_day,'%H:%i:%s'))) times FROM medications m LEFT JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND m.end_date>=? GROUP BY m.id",
+            "SELECT m.*,(SELECT MAX(a.created_at) FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION' AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')) AS schedule_effective_at,JSON_ARRAYAGG(JSON_OBJECT('id',mt.id,'timeOfDay',TIME_FORMAT(mt.time_of_day,'%H:%i:%s'))) times FROM medications m LEFT JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND m.end_date>=? GROUP BY m.id",
             [target.id, medsDateStr, medsDateStr]
           );
         } catch (error) {
@@ -3759,7 +3759,7 @@ const worker = {
           if (!medicationSchemaNotReady(error)) throw error;
           [rows] = await query<Json[]>(
             env,
-            "SELECT m.*,JSON_ARRAYAGG(JSON_OBJECT('id',mt.id,'timeOfDay',TIME_FORMAT(mt.time_of_day,'%H:%i:%s'))) times FROM medications m LEFT JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.start_date<=? AND m.end_date>=? GROUP BY m.id",
+            "SELECT m.*,(SELECT MAX(a.created_at) FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION' AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')) AS schedule_effective_at,JSON_ARRAYAGG(JSON_OBJECT('id',mt.id,'timeOfDay',TIME_FORMAT(mt.time_of_day,'%H:%i:%s'))) times FROM medications m LEFT JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.start_date<=? AND m.end_date>=? GROUP BY m.id",
             [target.id, medsDateStr, medsDateStr]
           );
         }
@@ -3790,6 +3790,7 @@ const worker = {
               startDate: sDate,
               endDate: eDate,
               scheduleVersion: Number(x.schedule_version ?? 0),
+              scheduleEffectiveAt: x.schedule_effective_at instanceof Date ? x.schedule_effective_at.toISOString() : x.schedule_effective_at,
               times
             };
           })
@@ -3817,6 +3818,7 @@ const worker = {
             await query(db, "DELETE FROM medication_times WHERE medication_id=?", [del[1]]);
             for (const time of times) await query(db, "INSERT INTO medication_times (medication_id,time_of_day) VALUES (?,?)", [del[1], time]);
           }
+          await query(db, "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,'MEDICINE_RESCHEDULED','Medication schedule updated','MEDICATION',?,UTC_TIMESTAMP())", [actor.id, del[1]]);
           await query(db, "UPDATE push_delivery_attempts SET outcome='OBSOLETE',next_attempt_at=NULL WHERE medication_id=? AND outcome IN ('CLAIMED','RETRY')", [del[1]]);
           await db.commit();
           return plain("Medication updated");
@@ -4381,7 +4383,7 @@ const worker = {
         const subscriptionData = JSON.stringify(sub);
         let db: any = null;
         try {
-          if (subscriptionZone) await query(env, "UPDATE users SET time_zone=?,updated_at=NOW() WHERE id=?", [subscriptionZone, actor.id]);
+          if (subscriptionZone) await query(env, "UPDATE users SET time_zone=?,updated_at=NOW() WHERE id=? AND (time_zone IS NULL OR time_zone='')", [subscriptionZone, actor.id]);
           db = await getDbConnection(env);
           await db.beginTransaction();
           // Idempotent per-endpoint upsert with ownership takeover for actor.id.
@@ -5036,7 +5038,7 @@ const worker = {
   async processDueReminders(env: Env, now: Date): Promise<void> {
     const [dueRows] = await query<any[]>(env,
       `SELECT m.id AS medication_id,m.user_id,m.name AS medication_name,m.dosage,m.start_date,m.end_date,
-              m.schedule_version,u.time_zone,TIME_FORMAT(mt.time_of_day,'%H:%i') AS time_str
+              m.schedule_version,(SELECT MAX(a.created_at) FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION' AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')) AS schedule_effective_at,u.time_zone,TIME_FORMAT(mt.time_of_day,'%H:%i') AS time_str
        FROM medications m JOIN medication_times mt ON mt.medication_id=m.id JOIN users u ON u.id=m.user_id
        WHERE m.active=1 AND u.time_zone IS NOT NULL`);
     for (const scheduled of occurrencesThroughInstant(dueRows.map(dose => ({
@@ -5161,6 +5163,7 @@ const worker = {
          JOIN push_subscriptions ps ON ps.user_id=r.caregiver_user_id AND ps.active=1
          WHERE o.state='MISSED' AND o.scheduled_at_utc<=? AND m.active=1 AND o.schedule_version=m.schedule_version
            AND o.local_date BETWEEN m.start_date AND m.end_date AND (o.snooze_until IS NULL OR o.snooze_until<=NOW(3))
+           AND NOT EXISTS (SELECT 1 FROM activities activation WHERE activation.user_id=m.user_id AND activation.related_entity_type='MEDICATION' AND activation.related_entity_id=m.id AND activation.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED') AND activation.created_at>o.scheduled_at_utc)
            AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))
            AND (NOT EXISTS (SELECT 1 FROM caregiver_alert_attempts a WHERE a.event_key=CONCAT('missed-',o.id)
              AND a.relationship_id=r.id AND a.subscription_id=ps.id)
@@ -5204,7 +5207,8 @@ const worker = {
            JOIN push_subscriptions ps ON ps.id=? AND ps.user_id=r.caregiver_user_id AND ps.active=1
            WHERE o.id=? AND o.user_id=? AND o.state='MISSED' AND o.scheduled_at_utc<=?
              AND m.active=1 AND o.schedule_version=m.schedule_version AND o.local_date BETWEEN m.start_date AND m.end_date AND (o.snooze_until IS NULL OR o.snooze_until<=NOW(3))
-             AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))
+             AND NOT EXISTS (SELECT 1 FROM activities activation WHERE activation.user_id=m.user_id AND activation.related_entity_type='MEDICATION' AND activation.related_entity_id=m.id AND activation.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED') AND activation.created_at>o.scheduled_at_utc)
+           AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))
            FOR UPDATE`, [candidate.relationship_id, candidate.caregiver_user_id, candidate.subscription_id, candidate.occurrence_id, candidate.user_id, cutoff]);
         if (!valid.length) {
           await query(db, "UPDATE caregiver_alert_attempts SET outcome='FAILED',error_category='eligibility-changed' WHERE event_key=? AND relationship_id=? AND subscription_id=?", [eventKey, candidate.relationship_id, candidate.subscription_id]);
@@ -5332,7 +5336,7 @@ const worker = {
           medicationName: String(dose.medication_name),
           dosage: String(dose.dosage)
         });
-        const result = await sendWebPush(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig);
+        const result = await sendWebPush(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig, undefined, { ttl: event.eventType === "REMINDER" ? 300 : 86400 });
         if (result.expired) {
           await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [sub.id]);
           await finalizeDelivery(db, claim, "EXPIRED", result.status);

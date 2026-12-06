@@ -198,3 +198,52 @@ test("notificationclick on a same-origin data.url uses that url", async () => {
 
   assert.equal(opened, "https://dosebuddy.example/dashboard", "a same-origin url is honored");
 });
+
+
+test("expired queued push does not display an obsolete reminder", async () => {
+  const h = await loadPushHarness();
+  await h.firePush(() => ({title: "Expired", expiresAt: Date.now() - 1}));
+  assert.equal(h.getCount(), 0);
+});
+
+
+test("push receipt persists across worker restarts and failed display remains retryable", async () => {
+  const source = await readFile(new URL("../DoseBuddy_frontend/sw.js", import.meta.url), "utf8");
+  const receipts = new Map();
+  let shown = 0, fail = false;
+  // Model IDB callbacks only; this proves control flow, not real browser persistence.
+  const indexedDB = {open() {
+    const request: any = {};
+    queueMicrotask(() => {
+      request.result = {close() {}, transaction(_name: string, mode?: string) {
+        const tx: any = {objectStore: () => ({
+          get(key: string) { const r: any = {}; queueMicrotask(() => {r.result=receipts.get(key); r.onsuccess();}); return r; },
+          put(value: number, key: string) {receipts.set(key, value);},
+          openCursor() {const r: any = {}; queueMicrotask(() => {r.result=null; r.onsuccess(); tx.oncomplete();}); return r;}
+        })}; return tx;
+      }};
+      request.onsuccess();
+    }); return request;
+  }};
+  function load() {
+    const handlers = new Map();
+    runInNewContext(source, {console, indexedDB, self: {
+      location: {origin:"https://dosebuddy.example"}, addEventListener: (name: string, fn: Function) => handlers.set(name, fn),
+      registration: {showNotification: async () => {if (fail) throw new Error("display failed"); shown++;}}
+    }});
+    return async (id: string) => {
+      let completion: any;
+      handlers.get("push")({data:{json:()=>({title:"DoseBuddy",data:{doseId:id}})},waitUntil:(p: any)=>{completion=p;}});
+      await completion;
+    };
+  }
+  await load()("event-1");
+  await load()("event-1");
+  assert.equal(shown, 1);
+  fail = true;
+  await assert.rejects(load()("event-2"), /display failed/);
+  assert.equal(receipts.has("event-2"), false);
+  fail = false;
+  await load()("event-2");
+  assert.equal(shown, 2);
+});

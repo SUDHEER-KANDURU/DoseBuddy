@@ -126,6 +126,7 @@ export function occurrenceForInstant(
 }
 
 export interface ScheduledDoseRow {
+  schedule_effective_at?: Date | string | null;
   time_zone: string;
   time_str: string;
   start_date: string;
@@ -203,6 +204,11 @@ export function occurrencesThroughInstant<T extends ScheduledDoseRow>(
       const scheduledAtUtc = resolveLocalOccurrence(date, time, zone);
       const ageMs = instant.getTime() - scheduledAtUtc.getTime();
       if (ageMs < 0) continue;
+      if (row.schedule_effective_at) {
+        const value = row.schedule_effective_at;
+        const effective = value instanceof Date ? value.getTime() : Date.parse(/Z$|[+-]\d\d:\d\d$/.test(value) ? value : value.replace(" ", "T") + "Z");
+        if (!Number.isFinite(effective) || scheduledAtUtc.getTime() < effective) continue;
+      }
       result.push({
         row,
         localDate: date,

@@ -62,16 +62,18 @@ export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: Do
   if (event.eventType === "REMINDER") {
     return {
       title: "DoseBuddy - Medication Reminder",
-      body: `Time to take ${dose.medicationName} (${dose.dosage})`,
+      body: "A scheduled dose is due. Open DoseBuddy to review it.",
       tag,
       data: { type: "dose-reminder", doseId: eventId, userId: event.userId, medicationId: event.medicationId, url: "/" },
+      expiresAt: Date.now() + 300000,
       timestamp: Date.now(),
       requireInteraction: true
     };
   }
   return {
+    expiresAt: Date.now() + 86400000,
     title: "DoseBuddy - Missed Dose",
-    body: `You missed ${dose.medicationName} (${dose.dosage}) scheduled for ${event.localTime}`,
+    body: "A scheduled dose needs your attention. Open DoseBuddy to review it.",
     tag,
     data: { type: "missed-dose", doseId: eventId, userId: event.userId, medicationId: event.medicationId, url: "/" }
   };
@@ -86,6 +88,7 @@ export function revalidationSql(eventType: NotificationEventType, lock = false):
     WHERE o.id=? AND m.id=? AND m.user_id=? AND m.active=1
       AND m.schedule_version=? AND o.schedule_version=m.schedule_version
       AND o.local_date BETWEEN m.start_date AND m.end_date
+      AND NOT EXISTS (SELECT 1 FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION' AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED') AND a.created_at>o.scheduled_at_utc)
       AND o.state='${requiredState}' LIMIT 1${lock ? " FOR UPDATE" : ""}`;
 }
 

@@ -46,7 +46,7 @@ test("frontend checkReminders checks snooze_until and millisecond timing before 
   const app = await source("DoseBuddy_frontend/app.js");
 
   // Scheduled date millisecond diff
-  assert.match(app, /const scheduledDate = new Date\(now\.getFullYear\(\), now\.getMonth\(\), now\.getDate\(\), hh, mm, 0, 0\);/);
+  assert.match(app, /const scheduledDate = new Date\(reminderInstant\(todayStr, displayTime\)\);/);
   assert.match(app, /const diff = \(nowMs - scheduledDate\.getTime\(\)\) \/ 60000;/);
 
   // Snooze check

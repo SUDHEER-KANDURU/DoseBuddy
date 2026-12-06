@@ -195,9 +195,10 @@ export async function sendWebPush(
   subscription: PushSubscriptionData,
   payload: unknown,
   vapid: VapidConfig,
-  fetcher: typeof fetch = fetch
+  fetcher: typeof fetch = fetch,
+  options: { ttl?: number } = {}
 ): Promise<PushResult> {
-  const request = await prepareWebPush(subscription, JSON.stringify(payload), vapid);
+  const request = await prepareWebPush(subscription, JSON.stringify(payload), vapid, options);
   const response = await fetcher(subscription.endpoint, { method: "POST", headers: request.headers, body: request.body });
   return {
     ok: response.ok,
