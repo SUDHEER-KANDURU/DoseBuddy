@@ -79,6 +79,55 @@ test("(2) fresh symptom report routes to SYMPTOM_CHECK, not the medicine fallbac
   assert.notEqual(payload.message, MEDICINE_FALLBACK);
 });
 
+test("multiple symptoms with duration and severity are retained without redundant follow-up", async () => {
+  const db = new ChatDbAdapter(); const token = await login(db);
+  const {payload} = await chat(db, token, {message:"Hey, I got headache and body pains since 3 days and they are mild.", conversationId:"symptom-all-facts"});
+  assert.equal(payload.intent, "SYMPTOM_CHECK");
+  assert.match(payload.conversationState.reportedSymptom, /headache.*body aches/);
+  assert.deepEqual(payload.conversationState.extractedFacts.symptoms, ["headache", "body aches"]);
+  assert.equal(payload.conversationState.extractedFacts.durationDays, 3);
+  assert.equal(payload.conversationState.extractedFacts.severity, "mild");
+  assert.doesNotMatch(payload.message, /how long|severity/i);
+});
+
+test("multiple symptoms with duration asks severity only", async () => {
+  const db = new ChatDbAdapter(); const token = await login(db);
+  const {payload} = await chat(db, token, {message:"headache and body pains for three days", conversationId:"symptom-duration"});
+  assert.deepEqual(payload.conversationState.extractedFacts.symptoms, ["headache", "body aches"]);
+  assert.equal(payload.conversationState.extractedFacts.durationDays, 3);
+  assert.match(payload.message, /severity/i); assert.doesNotMatch(payload.message, /how long/i);
+});
+
+test("multiple symptoms with severity asks duration only", async () => {
+  const db = new ChatDbAdapter(); const token = await login(db);
+  const {payload} = await chat(db, token, {message:"headache and body pains are mild", conversationId:"symptom-severity"});
+  assert.deepEqual(payload.conversationState.extractedFacts.symptoms, ["headache", "body aches"]);
+  assert.equal(payload.conversationState.extractedFacts.severity, "mild");
+  assert.match(payload.message, /how long/i); assert.doesNotMatch(payload.message, /how would you describe the severity/i);
+});
+
+test("duration and severity follow-up answers update state once and preserve other facts", async () => {
+  const db = new ChatDbAdapter(); const token = await login(db);
+  const first = await chat(db, token, {message:"headache and muscle aches", conversationId:"symptom-followups"});
+  const duration = await chat(db, token, {message:"for three days", conversationId:"symptom-followups", conversationState:first.payload.conversationState});
+  assert.equal(duration.payload.conversationState.extractedFacts.durationDays, 3);
+  assert.match(duration.payload.message, /severity/i);
+  const severity = await chat(db, token, {message:"mild", conversationId:"symptom-followups", conversationState:duration.payload.conversationState});
+  assert.equal(severity.payload.conversationState.extractedFacts.severity, "mild");
+  assert.deepEqual(severity.payload.conversationState.extractedFacts.symptoms, ["headache", "muscle aches"]);
+  assert.equal(severity.payload.conversationState.extractedFacts.durationDays, 3);
+  assert.doesNotMatch(severity.payload.message, /how long|severity/i);
+});
+
+test("a later turn adds a symptom while preserving duration and severity", async () => {
+  const db = new ChatDbAdapter(); const token = await login(db);
+  const first = await chat(db, token, {message:"headache for 3 days, mild", conversationId:"symptom-add"});
+  const next = await chat(db, token, {message:"I also have body aches", conversationId:"symptom-add", conversationState:first.payload.conversationState});
+  assert.deepEqual(next.payload.conversationState.extractedFacts.symptoms, ["headache", "body aches"]);
+  assert.equal(next.payload.conversationState.extractedFacts.durationDays, 3);
+  assert.equal(next.payload.conversationState.extractedFacts.severity, "mild");
+});
+
 test("(2b) stale currentIntent=MEDICINE_INFO still re-classifies a symptom report as SYMPTOM_CHECK", async () => {
   const db = new ChatDbAdapter();
   const token = await login(db);

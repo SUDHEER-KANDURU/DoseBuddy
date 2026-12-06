@@ -1468,6 +1468,7 @@ function detectIntent(message: string, userMedications: any[], conversationState
   const hasSymptom = symptomKeywords.some(keyword => lowerMessage.includes(keyword));
   const hasIndicator = symptomIndicators.some(indicator => lowerMessage.includes(indicator));
   const hasTemporal = temporalIndicators.some(temporal => lowerMessage.includes(temporal));
+  const hasSeverity = /\b(mild|moderate|severe|intense|terrible|unbearable|slight|bad|worse)\b/.test(lowerMessage);
 
   // Check for side effect concerns
   if (lowerMessage.includes('side effect') || lowerMessage.includes('adverse') || lowerMessage.includes('reaction') ||
@@ -1529,7 +1530,7 @@ function detectIntent(message: string, userMedications: any[], conversationState
   }
 
   // "headache body pains" or "I have headache" or "feeling pain for 4 days"
-  if (hasSymptom && (hasIndicator || hasTemporal || words.length <= 4)) {
+  if (hasSymptom && (hasIndicator || hasTemporal || hasSeverity || words.length <= 4)) {
     return "SYMPTOM_CHECK";
   }
 
@@ -1656,39 +1657,35 @@ function isPersonalMedicationPhrase(name: string, message: string): boolean {
   return personalPhrases.includes(normalized);
 }
 
-function extractSymptom(message: string): string | null {
+function extractSymptoms(message: string): string[] {
   if (!message || typeof message !== 'string') {
-    return null;
+    return [];
   }
   
   const lowerMessage = message.toLowerCase();
-  const symptomKeywords = [
-    "headache", "head ache", "migraine", 
-    "fever", "temperature", 
-    "nausea", "nauseated", "queasy",
-    "pain", "ache", "hurt", "hurting", "sore", 
-    "dizzy", "dizziness", "lightheaded",
-    "sick", "illness", "unwell",
-    "stomach ache", "stomach pain", "abdominal pain",
-    "chest pain", "back pain", "joint pain", "muscle pain",
-    "body pain", "body aches", "fatigue", "tired", "weakness"
+  const patterns: Array<[RegExp, string]> = [
+    [/\bhead\s*aches?\b|\bheadaches?\b|\bmigraines?\b/i, "headache"],
+    [/\bbody\s+(?:pains?|aches?)\b|\bbody\s+pain(?:s)?\b/i, "body aches"],
+    [/\bmuscle\s+(?:pains?|aches?)\b/i, "muscle aches"],
+    [/\bjoint\s+(?:pains?|aches?)\b/i, "joint pain"],
+    [/\bstomach\s+(?:pains?|aches?)\b|\babdominal\s+pain\b/i, "stomach pain"],
+    [/\bchest\s+pain\b/i, "chest pain"], [/\bback\s+pain\b/i, "back pain"],
+    [/\bfevers?\b|\btemperature\b/i, "fever"],
+    [/\bnausea\b|\bnauseated\b|\bqueasy\b/i, "nausea"],
+    [/\bdizz(?:y|iness)\b|\blightheaded\b/i, "dizziness"],
+    [/\bfatigue\b|\btired\b/i, "fatigue"], [/\bweakness\b|\bweak\b/i, "weakness"],
+    [/\bsore\b|\bhurting\b|\bhurt\b/i, "pain"], [/\bpains?\b|\baches?\b/i, "pain"],
+    [/\bunwell\b|\bsick\b/i, "feeling unwell"]
   ];
-  
-  // Check for compound symptoms like "headache body pains"
-  const foundSymptoms = [];
-  for (const symptom of symptomKeywords) {
-    if (lowerMessage.includes(symptom)) {
-      foundSymptoms.push(symptom);
-    }
-  }
-  
-  if (foundSymptoms.length > 0) {
-    // Return the most specific or first found symptom
-    // Prioritize longer/more specific matches
-    return foundSymptoms.sort((a, b) => b.length - a.length)[0];
-  }
-  
-  return null;
+  const found = new Set<string>();
+  const specific = patterns.slice(0, 13);
+  for (const [pattern, label] of specific) if (pattern.test(lowerMessage)) found.add(label);
+  if (found.size === 0) for (const [pattern, label] of patterns.slice(13)) if (pattern.test(lowerMessage)) found.add(label);
+  return [...found];
+}
+
+function extractSymptom(message: string): string | null {
+  return extractSymptoms(message)[0] || null;
 }
 
 function extractDuration(message: string): { value: number; unit: string; text: string } | null {
@@ -1700,6 +1697,9 @@ function extractDuration(message: string): { value: number; unit: string; text: 
   
   // Patterns for duration extraction
   const patterns = [
+    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(day|days)/i,
+    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(hour|hours|hrs?)/i,
+    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(week|weeks)/i,
     /(\d+)\s*(day|days)/i,
     /(\d+)\s*(hour|hours|hrs?)/i,
     /(\d+)\s*(week|weeks)/i,
@@ -1715,14 +1715,18 @@ function extractDuration(message: string): { value: number; unit: string; text: 
   for (const pattern of patterns) {
     const match = lowerMessage.match(pattern);
     if (match) {
-      const value = parseInt(match[1] || match[2], 10);
-      const unit = (match[2] || match[3]).toLowerCase();
+      const wordNumbers: Record<string, number> = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+      const number = match.find((part, index) => index > 0 && (/^\d+$/.test(part || "") || part?.toLowerCase() in wordNumbers));
+      const unit = match.find((part, index) => index > 0 && /^(day|days|hour|hours|hrs?|week|weeks|month|months)$/.test((part || "").toLowerCase()));
+      const value = /^\d+$/.test(number || "") ? parseInt(number || "0", 10) : wordNumbers[(number || "").toLowerCase()] || 0;
+      if (!value || !unit) continue;
+      const normalizedMatchUnit = unit.toLowerCase();
       
       // Normalize units
       let normalizedUnit = 'days';
-      if (unit.startsWith('hour')) normalizedUnit = 'hours';
-      else if (unit.startsWith('week')) normalizedUnit = 'weeks';
-      else if (unit.startsWith('month')) normalizedUnit = 'months';
+      if (normalizedMatchUnit.startsWith('hour')) normalizedUnit = 'hours';
+      else if (normalizedMatchUnit.startsWith('week')) normalizedUnit = 'weeks';
+      else if (normalizedMatchUnit.startsWith('month')) normalizedUnit = 'months';
       
       return {
         value,
@@ -1739,10 +1743,8 @@ function extractFactsFromMessage(message: string, userMedications: any[]): any {
   const facts: any = {};
   
   // Extract symptom
-  const symptom = extractSymptom(message);
-  if (symptom) {
-    facts.symptom = symptom;
-  }
+  const symptoms = extractSymptoms(message);
+  if (symptoms.length) { facts.symptoms = symptoms; facts.symptom = symptoms.join(" and "); }
   
   // Extract duration
   const duration = extractDuration(message);
@@ -1762,12 +1764,9 @@ function extractFactsFromMessage(message: string, userMedications: any[]): any {
   const severityKeywords = ['mild', 'moderate', 'severe', 'intense', 'terrible', 'unbearable', 'slight', 'bad', 'worse'];
   const lowerMessage = message.toLowerCase();
   
-  for (const severity of severityKeywords) {
-    if (lowerMessage.includes(severity)) {
-      facts.severity = severity;
-      break;
-    }
-  }
+  const severityMatch = lowerMessage.match(/\b(mild|moderate|severe|intense|terrible|unbearable|slight|bad|worse)\b/);
+  if (severityMatch) facts.severity = severityMatch[1];
+  if (/\bnot sure\b|\bunsure\b|\bdon['’]?t know\b/i.test(lowerMessage)) facts.uncertain = true;
   
   return facts;
 }
@@ -2002,22 +2001,24 @@ async function processSymptomCheckIntent(env: Env, message: string, conversation
   if (!conversationState.extractedFacts) {
     conversationState.extractedFacts = {};
   }
+  const priorSymptoms = conversationState.extractedFacts.symptoms || (conversationState.extractedFacts.symptom ? [conversationState.extractedFacts.symptom] : []);
+  if (facts.symptoms?.length) conversationState.extractedFacts.symptoms = [...new Set([...priorSymptoms, ...facts.symptoms])];
   
-  // Update facts without overwriting existing ones unless explicitly contradicted
-  Object.keys(facts).forEach(key => {
-    conversationState.extractedFacts[key] = facts[key];
-  });
+  // Merge non-symptom facts while retaining the symptom collection.
+  Object.keys(facts).forEach(key => { if (key !== "symptom" && key !== "symptoms") conversationState.extractedFacts[key] = facts[key]; });
 
   const currentQuestion = conversationState.currentQuestion;
   const extractedFacts = conversationState.extractedFacts;
   
   if (!currentQuestion) {
     // First interaction - extract what we can, then ask for missing info
-    const symptom = extractedFacts.symptom || extractSymptom(message);
+    const symptom = (extractedFacts.symptoms || [extractedFacts.symptom]).filter(Boolean).join(" and ") || extractSymptom(message);
     const duration = extractedFacts.duration || extractedFacts.durationParsed;
     const severity = extractedFacts.severity;
     
     conversationState.reportedSymptom = symptom || message;
+    conversationState.reportedSymptoms = extractedFacts.symptoms || (symptom ? [symptom] : []);
+    conversationState.askedQuestions = conversationState.askedQuestions || [];
 
     // If the user already gave symptom + duration + severity in one message
     // (e.g. "I have mild stomach pain since 2 days"), do NOT re-ask what we
@@ -2029,7 +2030,7 @@ async function processSymptomCheckIntent(env: Env, message: string, conversation
     }
     // If we have both symptom and duration, ask about severity
     else if (symptom && duration) {
-      conversationState.currentQuestion = "severity";
+      conversationState.currentQuestion = "severity"; conversationState.askedQuestions.push("severity");
       
       const durationText = extractedFacts.duration || `for ${extractedFacts.durationDays} days`;
       response.messageType = "QUESTION";
@@ -2046,10 +2047,10 @@ async function processSymptomCheckIntent(env: Env, message: string, conversation
     }
     // If we have symptom but no duration, ask about duration
     else if (symptom && !duration) {
-      conversationState.currentQuestion = "duration";
+      conversationState.currentQuestion = "duration"; conversationState.askedQuestions.push("duration");
       
       response.messageType = "QUESTION";
-      response.message = `I understand you're experiencing ${symptom}. How long have you been feeling this way?`;
+      response.message = `I understand you're experiencing ${symptom}${severity ? `, with ${severity} severity` : ""}. How long have you been feeling this way?`;
       response.questionType = "SINGLE_SELECT";
       
       response.questions = [
@@ -2078,17 +2079,16 @@ async function processSymptomCheckIntent(env: Env, message: string, conversation
   if (currentQuestion === "symptom-clarification") {
     // Re-extract facts from the clarification
     const newFacts = extractFactsFromMessage(message, userMedications);
-    Object.keys(newFacts).forEach(key => {
-      conversationState.extractedFacts[key] = newFacts[key];
-    });
+    if (newFacts.symptoms?.length) conversationState.extractedFacts.symptoms = [...new Set([...(conversationState.extractedFacts.symptoms || []), ...newFacts.symptoms])];
+    Object.keys(newFacts).forEach(key => { if (key !== "symptom" && key !== "symptoms") conversationState.extractedFacts[key] = newFacts[key]; });
     
-    conversationState.reportedSymptom = newFacts.symptom || message;
+    conversationState.reportedSymptom = (conversationState.extractedFacts.symptoms || []).join(" and ") || newFacts.symptom || message;
     
     if (newFacts.duration || newFacts.durationParsed) {
       // We now have duration, move to severity
       conversationState.currentQuestion = "severity";
-      
-      const symptom = newFacts.symptom || "these symptoms";
+      conversationState.askedQuestions = [...new Set([...(conversationState.askedQuestions || []), "severity"])];
+      const symptom = conversationState.reportedSymptom || "these symptoms";
       const durationText = newFacts.duration || `for ${newFacts.durationDays} days`;
       
       response.messageType = "QUESTION";
@@ -2106,7 +2106,7 @@ async function processSymptomCheckIntent(env: Env, message: string, conversation
       // Still need duration info
       conversationState.currentQuestion = "duration";
       
-      const symptom = newFacts.symptom || "these symptoms";
+      const symptom = conversationState.reportedSymptom || "these symptoms";
       response.messageType = "QUESTION";
       response.message = `Thank you for clarifying about ${symptom}. How long have you been experiencing this?`;
       response.questionType = "SINGLE_SELECT";
@@ -2126,25 +2126,34 @@ async function processSymptomCheckIntent(env: Env, message: string, conversation
   }
   
   if (currentQuestion === "severity") {
-    conversationState.severity = message;
-    conversationState.extractedFacts.severity = message;
+    if (facts.severity) { conversationState.severity = facts.severity; conversationState.extractedFacts.severity = facts.severity; }
+    else if (facts.uncertain) conversationState.extractedFacts.severityUncertain = true;
+    else { response.messageType="QUESTION"; response.message="Could you describe the severity as mild, moderate, or severe?"; response.conversationState=conversationState; return response; }
 
     return advanceAfterSeverity(env, response, conversationState, conversationId, userMedications);
   }
   
   if (currentQuestion === "duration") {
-    conversationState.duration = message;
+    conversationState.duration = facts.duration || message;
     
     // Try to extract duration from the response
-    const durationFacts = extractDuration(message);
+    const durationFacts = facts.durationParsed || extractDuration(message);
     if (durationFacts) {
       conversationState.extractedFacts.duration = durationFacts.text;
       conversationState.extractedFacts.durationDays = convertToDays(durationFacts.value, durationFacts.unit);
       conversationState.extractedFacts.durationParsed = durationFacts;
     }
     
+    if (facts.symptoms?.length) conversationState.extractedFacts.symptoms = [...new Set([...(conversationState.extractedFacts.symptoms || []), ...facts.symptoms])];
+    conversationState.reportedSymptom = (conversationState.extractedFacts.symptoms || []).join(" and ") || conversationState.reportedSymptom;
+    conversationState.reportedSymptoms = conversationState.extractedFacts.symptoms || [];
+    if (conversationState.extractedFacts.severity) {
+      conversationState.severity = conversationState.extractedFacts.severity;
+      return advanceAfterSeverity(env, response, conversationState, conversationId, userMedications);
+    }
     // Move to severity question
     conversationState.currentQuestion = "severity";
+    conversationState.askedQuestions = [...new Set([...(conversationState.askedQuestions || []), "severity"])];
     
     response.messageType = "QUESTION";
     response.message = "How would you describe the severity of your symptoms?";
@@ -2509,8 +2518,11 @@ async function processUnifiedChat(
   // recognizable new intent on its own (e.g. "Since yesterday" -> GENERAL).
   // A bare GENERAL message must not hijack an active flow; only a concrete new
   // intent (a symptom report, a medicine query, etc.) breaks out of it.
+  const factualSymptomAnswer = conversationState.currentIntent === "SYMPTOM_CHECK" &&
+    conversationState.currentQuestion && extractFactsFromMessage(message, userMedications);
   const midFlowContinuation = Boolean(conversationState.currentQuestion) &&
-    (isOptionSelection || detected === previousIntent || detected === "GENERAL");
+    (isOptionSelection || detected === previousIntent || detected === "GENERAL" ||
+     Boolean(factualSymptomAnswer && (factualSymptomAnswer.severity || factualSymptomAnswer.durationParsed || factualSymptomAnswer.symptoms?.length)));
 
   let currentIntent: string;
   if (midFlowContinuation) {
