@@ -90,6 +90,44 @@ test("multiple symptoms with duration and severity are retained without redundan
   assert.doesNotMatch(payload.message, /how long|severity/i);
 });
 
+test("Indian English motions and vomits are captured with duration and severity, then receive a relevant follow-up", async () => {
+  const db = new ChatDbAdapter(); const token = await login(db);
+  const first = await chat(db, token, {
+    message: "hey i am facing stomach pain and motions and vomits since 6 hours and the pain is mild",
+    conversationId: "symptom-motions-vomits"
+  });
+  assert.equal(first.payload.intent, "SYMPTOM_CHECK");
+  assert.deepEqual(first.payload.conversationState.extractedFacts.symptoms, ["vomiting", "diarrhea", "stomach pain"]);
+  assert.equal(first.payload.conversationState.extractedFacts.duration, "6 hours");
+  assert.equal(first.payload.conversationState.extractedFacts.severity, "mild");
+  assert.equal(first.payload.conversationState.currentQuestion, "symptom-detail");
+  assert.equal(first.payload.message, "Have you been able to keep liquids down?");
+  assert.doesNotMatch(first.payload.message, /how long|severity/i);
+
+  const answer = await chat(db, token, {
+    message: "Only small sips stay down",
+    conversationId: "symptom-motions-vomits",
+    conversationState: first.payload.conversationState
+  });
+  assert.equal(answer.payload.conversationState.followupAnswers["vomiting-hydration"], "Only small sips stay down");
+  assert.equal(answer.payload.conversationState.extractedFacts.followupAnswers["vomiting-hydration"], "Only small sips stay down");
+  assert.equal(answer.payload.conversationState.completed, true);
+});
+
+test("symptom follow-up wording changes for the specific reported problem", async () => {
+  const cases = [
+    ["I have diarrhea for one day, mild", /how many loose bowel movements/i],
+    ["I have stomach pain for one day, mild", /where in your abdomen/i],
+    ["I have headache for one day, mild", /vision changes/i]
+  ] as const;
+  for (const [message, expectedQuestion] of cases) {
+    const db = new ChatDbAdapter(); const token = await login(db);
+    const { payload } = await chat(db, token, { message, conversationId: `symptom-specific-${message.slice(0, 12)}` });
+    assert.equal(payload.conversationState.currentQuestion, "symptom-detail");
+    assert.match(payload.message, expectedQuestion);
+  }
+});
+
 test("multiple symptoms with duration asks severity only", async () => {
   const db = new ChatDbAdapter(); const token = await login(db);
   const {payload} = await chat(db, token, {message:"headache and body pains for three days", conversationId:"symptom-duration"});
@@ -281,10 +319,10 @@ test("(10) with an empty medication list the personal path never fabricates a me
 
 const SEVERITY_QUESTION = "How would you describe the severity";
 
-test("(14) symptom + duration + severity in one message does NOT re-ask severity (no meds)", async () => {
+test("(14) symptom + duration + severity in one message skips generic questions and asks a focused symptom detail (no meds)", async () => {
   // User says everything up front: symptom (stomach pain), duration (2 days), severity (mild).
-  // With no medications on file the flow should jump straight to the final analysis,
-  // never asking "How would you describe the severity?".
+  // With no medications on file it asks a relevant location detail, never repeats
+  // the supplied duration or severity.
   const db = new ChatDbAdapter();
   const token = await login(db);
   const { payload } = await chat(db, token, {
@@ -294,14 +332,14 @@ test("(14) symptom + duration + severity in one message does NOT re-ask severity
   assert.equal(payload.intent, "SYMPTOM_CHECK");
   assert.ok(!String(payload.message).includes(SEVERITY_QUESTION), "must not re-ask severity when already given");
   assert.notEqual(payload.currentQuestion ?? payload.conversationState?.currentQuestion, "severity");
-  // No medications -> flow completes with a RESPONSE rather than another question.
-  assert.equal(payload.messageType, "RESPONSE");
+  assert.equal(payload.messageType, "QUESTION");
+  assert.equal(payload.conversationState?.currentQuestion, "symptom-detail");
+  assert.match(payload.message, /where in your abdomen/i);
   assert.equal(payload.conversationState?.severity ?? payload.conversationState?.extractedFacts?.severity, "mild");
 });
 
-test("(15) symptom + duration + severity in one message skips to medication-timing (with meds)", async () => {
-  // Same up-front message, but the user has medications. The flow should advance to the
-  // medication-timing question, NOT re-ask severity.
+test("(15) symptom + duration + severity asks relevant detail before medication timing (with meds)", async () => {
+  // A symptom-specific question comes first; medication timing is asked after it.
   const meds = [{ id: 7, name: "Lisinopril", dosage: "10mg", times: [{ id: 1, timeOfDay: "08:00:00" }] }];
   const db = new ChatDbAdapter(meds);
   const token = await login(db);
@@ -311,8 +349,15 @@ test("(15) symptom + duration + severity in one message skips to medication-timi
   });
   assert.equal(payload.intent, "SYMPTOM_CHECK");
   assert.ok(!String(payload.message).includes(SEVERITY_QUESTION), "must not re-ask severity when already given");
-  assert.equal(payload.conversationState?.currentQuestion, "medication-timing");
-  assert.ok(String(payload.message).toLowerCase().includes("before or after"), "asks the medication-timing question");
+  assert.equal(payload.conversationState?.currentQuestion, "symptom-detail");
+  assert.match(payload.message, /where in your abdomen/i);
+  const timing = await chat(db, token, {
+    message: "Around the center of my abdomen",
+    conversationId: "c15",
+    conversationState: payload.conversationState
+  });
+  assert.equal(timing.payload.conversationState?.currentQuestion, "medication-timing");
+  assert.ok(String(timing.payload.message).toLowerCase().includes("before or after"), "asks the medication-timing question");
 });
 
 test("(16) a medicine name routes to MEDICINE_INFO and carries the name, not a symptom flow", async () => {

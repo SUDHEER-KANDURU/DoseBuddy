@@ -1415,7 +1415,7 @@ function detectIntent(message: string, userMedications: any[], conversationState
     }
     
     // Check if it's a symptom
-    const symptoms = ['headache', 'pain', 'nausea', 'fever', 'dizzy', 'tired', 'weak', 'sick'];
+    const symptoms = ['headache', 'pain', 'nausea', 'fever', 'dizzy', 'tired', 'weak', 'sick', 'vomit', 'vomits', 'vomiting', 'diarrhea', 'diarrhoea', 'motions', 'cough'];
     if (symptoms.includes(word)) {
       return "SYMPTOM_CHECK";
     }
@@ -1461,8 +1461,8 @@ function detectIntent(message: string, userMedications: any[], conversationState
   }
 
   // Symptom detection
-  const symptomKeywords = ['symptom', 'symptoms', 'pain', 'pains', 'ache', 'aches', 'hurt', 'sore', 'sick', 'nausea', 'dizzy', 'fever', 'headache', 'stomach', 'chest', 'back', 'joint', 'muscle', 'body'];
-  const symptomIndicators = ['feel', 'feeling', 'have', 'having', 'experiencing', 'suffering', 'getting', 'been'];
+  const symptomKeywords = ['symptom', 'symptoms', 'pain', 'pains', 'ache', 'aches', 'hurt', 'sore', 'sick', 'nausea', 'dizzy', 'fever', 'headache', 'stomach', 'chest', 'back', 'joint', 'muscle', 'body', 'vomit', 'throwing up', 'threw up', 'diarrhea', 'diarrhoea', 'motions', 'loose stool', 'loose stools', 'cramp', 'cough'];
+  const symptomIndicators = ['feel', 'feeling', 'have', 'having', 'experiencing', 'suffering', 'getting', 'been', 'facing', 'throwing up'];
   const temporalIndicators = ['for', 'since', 'from', 'days', 'hours', 'weeks', 'yesterday', 'today', 'ago'];
   
   const hasSymptom = symptomKeywords.some(keyword => lowerMessage.includes(keyword));
@@ -1665,6 +1665,8 @@ function extractSymptoms(message: string): string[] {
   const lowerMessage = message.toLowerCase();
   const patterns: Array<[RegExp, string]> = [
     [/\bhead\s*aches?\b|\bheadaches?\b|\bmigraines?\b/i, "headache"],
+    [/\b(?:vomit(?:ing|s|ed)?|throw(?:ing)?\s+up|threw\s+up|thrown\s+up|retch(?:ing|ed)?)\b/i, "vomiting"],
+    [/\b(?:diarrh(?:ea|hoea)|loose\s+motions?|motions|loose\s+stools?|watery\s+stools?|frequent\s+(?:stools?|bowel\s+movements?))\b/i, "diarrhea"],
     [/\bbody\s+(?:pains?|aches?)\b|\bbody\s+pain(?:s)?\b/i, "body aches"],
     [/\bmuscle\s+(?:pains?|aches?)\b/i, "muscle aches"],
     [/\bjoint\s+(?:pains?|aches?)\b/i, "joint pain"],
@@ -1678,6 +1680,8 @@ function extractSymptoms(message: string): string[] {
     [/\bunwell\b|\bsick\b/i, "feeling unwell"]
   ];
   const found = new Set<string>();
+  // Keep general pain/ache fallbacks out of the specific set so "stomach pain"
+  // is not duplicated as both "stomach pain" and a second generic "pain".
   const specific = patterns.slice(0, 13);
   for (const [pattern, label] of specific) if (pattern.test(lowerMessage)) found.add(label);
   if (found.size === 0) for (const [pattern, label] of patterns.slice(13)) if (pattern.test(lowerMessage)) found.add(label);
@@ -1697,19 +1701,19 @@ function extractDuration(message: string): { value: number; unit: string; text: 
   
   // Patterns for duration extraction
   const patterns = [
-    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(day|days)/i,
-    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(hour|hours|hrs?)/i,
-    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(week|weeks)/i,
-    /(\d+)\s*(day|days)/i,
-    /(\d+)\s*(hour|hours|hrs?)/i,
-    /(\d+)\s*(week|weeks)/i,
-    /(\d+)\s*(month|months)/i,
-    /(for|since|from)\s+(\d+)\s*(day|days)/i,
-    /(for|since|from)\s+(\d+)\s*(hour|hours|hrs?)/i,
-    /(for|since|from)\s+(\d+)\s*(week|weeks)/i,
-    /(for|since|from)\s+(\d+)\s*(month|months)/i,
-    /past\s+(\d+)\s*(day|days)/i,
-    /last\s+(\d+)\s*(day|days)/i
+    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(days?|hours?|hrs?|weeks?)/i,
+    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(hours?|hrs?)/i,
+    /(one|two|three|four|five|six|seven|eight|nine|ten)\s*(weeks?)/i,
+    /(\d+)\s*(days?)/i,
+    /(\d+)\s*(hours?|hrs?)/i,
+    /(\d+)\s*(weeks?)/i,
+    /(\d+)\s*(months?)/i,
+    /(for|since|from)\s+(\d+)\s*(days?)/i,
+    /(for|since|from)\s+(\d+)\s*(hours?|hrs?)/i,
+    /(for|since|from)\s+(\d+)\s*(weeks?)/i,
+    /(for|since|from)\s+(\d+)\s*(months?)/i,
+    /past\s+(\d+)\s*(days?)/i,
+    /last\s+(\d+)\s*(days?)/i
   ];
   
   for (const pattern of patterns) {
@@ -1962,12 +1966,44 @@ async function processMedicineInfoIntent(
 // Shared by the "severity" question handler and the first-interaction fast path
 // (when symptom + duration + severity were all supplied in one message), so we
 // never re-ask a question the user already answered.
+function nextSymptomDetailQuestion(conversationState: any): { key: string; prompt: string; placeholder: string } | null {
+  const symptoms: string[] = conversationState.reportedSymptoms || conversationState.extractedFacts?.symptoms || [];
+  const symptomSet = new Set(symptoms.map(symptom => String(symptom).toLowerCase()));
+  const asked = new Set<string>(conversationState.askedQuestions || []);
+  const candidates: Array<{ key: string; applies: boolean; prompt: string; placeholder: string }> = [
+    { key: "vomiting-hydration", applies: symptomSet.has("vomiting"), prompt: "Have you been able to keep liquids down?", placeholder: "For example: yes, no, or only small sips" },
+    { key: "diarrhea-frequency", applies: symptomSet.has("diarrhea"), prompt: "About how many loose bowel movements have you had today?", placeholder: "Your best estimate is fine" },
+    { key: "stomach-pain-location", applies: symptomSet.has("stomach pain"), prompt: "Where in your abdomen is the discomfort strongest?", placeholder: "Describe the area in your own words" },
+    { key: "headache-vision", applies: symptomSet.has("headache"), prompt: "Have you noticed any vision changes with the headache?", placeholder: "Describe any changes, or say no" },
+    { key: "fever-reading", applies: symptomSet.has("fever"), prompt: "Have you measured your temperature?", placeholder: "Share the reading if you have it" },
+    { key: "dizziness-fainting", applies: symptomSet.has("dizziness"), prompt: "Have you fainted or felt close to fainting?", placeholder: "Describe what happened, or say no" }
+  ];
+  return candidates.find(candidate => candidate.applies && !asked.has(`symptom-detail:${candidate.key}`)) || null;
+}
+
+function askSymptomDetailQuestion(response: any, conversationState: any): boolean {
+  const followup = nextSymptomDetailQuestion(conversationState);
+  if (!followup) return false;
+  conversationState.currentQuestion = "symptom-detail";
+  conversationState.currentSymptomDetailKey = followup.key;
+  conversationState.askedQuestions = [...new Set([...(conversationState.askedQuestions || []), `symptom-detail:${followup.key}`])];
+  response.messageType = "QUESTION";
+  response.questionType = "TEXT_INPUT";
+  response.message = followup.prompt;
+  response.placeholder = followup.placeholder;
+  response.conversationState = conversationState;
+  return true;
+}
+
 async function advanceAfterSeverity(env: Env, response: any, conversationState: any, conversationId: string, userMedications: any[]): Promise<any> {
+  if (askSymptomDetailQuestion(response, conversationState)) return response;
+
   if (userMedications.length > 0) {
     conversationState.currentQuestion = "medication-timing";
+    conversationState.askedQuestions = [...new Set([...(conversationState.askedQuestions || []), "medication-timing"])];
 
     response.messageType = "QUESTION";
-    response.message = "Did this symptom start before or after you began taking any medicine?";
+    response.message = "Did these symptoms begin before or after a recent medicine dose?";
     response.questionType = "SINGLE_SELECT";
 
     response.questions = [
@@ -2006,6 +2042,10 @@ async function processSymptomCheckIntent(env: Env, message: string, conversation
   
   // Merge non-symptom facts while retaining the symptom collection.
   Object.keys(facts).forEach(key => { if (key !== "symptom" && key !== "symptoms") conversationState.extractedFacts[key] = facts[key]; });
+  if (conversationState.extractedFacts.symptoms?.length) {
+    conversationState.reportedSymptoms = conversationState.extractedFacts.symptoms;
+    conversationState.reportedSymptom = conversationState.extractedFacts.symptoms.join(" and ");
+  }
 
   const currentQuestion = conversationState.currentQuestion;
   const extractedFacts = conversationState.extractedFacts;
@@ -2170,6 +2210,45 @@ async function processSymptomCheckIntent(env: Env, message: string, conversation
     response.conversationState = conversationState;
     return response;
   }
+
+  if (currentQuestion === "symptom-detail") {
+    const detailKey = conversationState.currentSymptomDetailKey || "additional-detail";
+    const answer = message.trim();
+    if (!answer) {
+      const followup = nextSymptomDetailQuestion({
+        ...conversationState,
+        askedQuestions: (conversationState.askedQuestions || []).filter((key: string) => key !== `symptom-detail:${detailKey}`)
+      });
+      response.messageType = "QUESTION";
+      response.questionType = "TEXT_INPUT";
+      response.message = followup?.prompt || "Could you share a little more about that symptom?";
+      response.placeholder = followup?.placeholder || "Type your answer";
+      response.conversationState = conversationState;
+      return response;
+    }
+    conversationState.followupAnswers = { ...(conversationState.followupAnswers || {}), [detailKey]: answer };
+    conversationState.extractedFacts.followupAnswers = { ...(conversationState.extractedFacts.followupAnswers || {}), [detailKey]: answer };
+    delete conversationState.currentSymptomDetailKey;
+
+    if (userMedications.length > 0) {
+      conversationState.currentQuestion = "medication-timing";
+      conversationState.askedQuestions = [...new Set([...(conversationState.askedQuestions || []), "medication-timing"])];
+      response.messageType = "QUESTION";
+      response.message = "Did these symptoms begin before or after a recent medicine dose?";
+      response.questionType = "SINGLE_SELECT";
+      response.questions = [
+        createOption("before", "Before I started any medicine", ""),
+        createOption("after-dose", "Soon after taking a dose", ""),
+        createOption("hours-after", "Several hours after taking medicine", ""),
+        createOption("independent", "It happens even when I don't take medicine", ""),
+        createOption("not-sure", "I'm not sure about the timing", ""),
+        createOption("custom", "Let me explain the timing", "")
+      ];
+      response.conversationState = conversationState;
+      return response;
+    }
+    return await generateSymptomAnalysis(env, conversationState, conversationId, userMedications);
+  }
   
   if (currentQuestion === "medication-timing") {
     conversationState.medicationTiming = message;
@@ -2201,6 +2280,9 @@ async function generateSymptomAnalysis(env: Env, conversationState: any, convers
   if (severity) contextBuilder += `Severity: ${severity}\n`;
   if (duration) contextBuilder += `Duration: ${duration}\n`;
   if (medicationTiming) contextBuilder += `Timing relative to medications: ${medicationTiming}\n`;
+  for (const [key, value] of Object.entries(conversationState.followupAnswers || {})) {
+    contextBuilder += `Patient-reported detail (${key}): ${String(value)}\n`;
+  }
   
   if (userMedications.length > 0) {
     contextBuilder += "Current medications: ";
@@ -2208,7 +2290,9 @@ async function generateSymptomAnalysis(env: Env, conversationState: any, convers
     contextBuilder += medNames.join(", ") + "\n";
   }
   
-  const aiResponse = await callAi(env, `Give safe, non-diagnostic guidance for these symptoms: ${contextBuilder}`);
+  const aiResponse = await callAi(env,
+    `Give safe, non-diagnostic guidance for these symptoms. Address every listed symptom, do not omit symptoms, ` +
+    `do not infer a diagnosis or cause, and recommend urgent professional care when appropriate.\n${contextBuilder}`);
   const analysis = await aiResponse.text();
   
   response.message = analysis;
