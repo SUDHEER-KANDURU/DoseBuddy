@@ -764,8 +764,11 @@ async function loadCaregiverSupport() {
     const patientPanel = document.getElementById("patient-caregiver-panel");
     const caregiverPanel = document.getElementById("caregiver-account-panel");
     if (!status || !currentUser) return;
-    patientPanel.hidden = currentUser.role !== "PATIENT";
-    caregiverPanel.hidden = currentUser.role !== "CAREGIVER";
+    // Keep controls hidden until the backend confirms that the feature schema
+    // is available. Otherwise the page looks interactive while every write
+    // will be rejected by the migration gate.
+    patientPanel.hidden = true;
+    caregiverPanel.hidden = true;
     status.textContent = "Loading caregiver support…";
     try {
         if (currentUser.role === "PATIENT") {
@@ -784,8 +787,15 @@ async function loadCaregiverSupport() {
         } else {
             throw new Error("This area is available to patient and caregiver accounts.");
         }
+        patientPanel.hidden = currentUser.role !== "PATIENT";
+        caregiverPanel.hidden = currentUser.role !== "CAREGIVER";
         status.textContent = "Caregiver information is up to date.";
-    } catch (error) { status.textContent = error.message || "Caregiver support is temporarily unavailable."; }
+    } catch (error) {
+        const message = error.message || "Caregiver support is temporarily unavailable.";
+        status.textContent = /caregiver.*migration|required.*migration/i.test(message)
+            ? "Caregiver support is not activated on this server yet. The caregiver database migration must be applied before invitations, permissions, or alerts can work."
+            : message;
+    }
 }
 
 function renderPatientCaregiverAccess(data) {
@@ -849,12 +859,28 @@ function renderCaregiverInvitations(invites, patients) {
 }
 
 async function sendCaregiverHospitalSearch(payload) {
-    const results = document.getElementById("hospital-results"); results.textContent = "Searching hospital listings…";
+    const results = document.getElementById("hospital-results"), status = document.getElementById("hospital-status");
+    results.replaceChildren(); status.textContent = "Searching hospital listings…";
     try {
         const response = await authFetch(`${API_BASE}/locations/hospitals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
         const data = await response.json(); if (!response.ok) throw new Error(data.message || "Hospital search is unavailable.");
-        results.replaceChildren();
-        if (!data.hospitals?.length) { results.textContent = "No hospital listings found for that search."; return; }
+        if (!data.hospitals?.length) { status.textContent = "No hospital listings found for that search."; return; }
+        status.textContent = `${data.hospitals.length} hospital listing${data.hospitals.length === 1 ? "" : "s"} found. The map is centered on the first result.`;
+        const mapHeading = document.createElement("h3"); mapHeading.textContent = "Hospital map";
+        const mapFrame = document.createElement("iframe"); mapFrame.className = "hospital-map"; mapFrame.title = "Map showing selected hospital";
+        mapFrame.loading = "eager"; mapFrame.referrerPolicy = "no-referrer";
+        mapFrame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
+        const showOnMap = hospital => {
+            const lat = Number(hospital.latitude), lon = Number(hospital.longitude);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+            const delta = 0.015;
+            const bbox = `${lon - delta}%2C${lat - delta}%2C${lon + delta}%2C${lat + delta}`;
+            mapFrame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat}%2C${lon}`;
+            mapFrame.title = `Map showing ${hospital.name}`;
+        };
+        const mapAttribution = document.createElement("p"); mapAttribution.className = "hospital-map-attribution";
+        mapAttribution.textContent = "Map data © OpenStreetMap contributors";
+        results.append(mapHeading, mapFrame, mapAttribution);
         for (const hospital of data.hospitals) {
             const card = document.createElement("article"), name = document.createElement("h3"), address = document.createElement("p");
             name.textContent = hospital.name; address.textContent = hospital.address; card.append(name, address);
@@ -862,13 +888,19 @@ async function sendCaregiverHospitalSearch(payload) {
             if (hospital.phone) { const call = document.createElement("a"); call.href = `tel:${hospital.phone.replace(/[^+\d]/g, "")}`; call.textContent = `Call ${hospital.phone}`; card.append(call); }
             const directions = document.createElement("a");
             const mapsUrl = hospital.mapsUrl;
-            let safeMapsUrl = ""; try { const parsed = new URL(mapsUrl); if (parsed.protocol === "https:" && /(^|\.)google\.com$/.test(parsed.hostname)) safeMapsUrl = parsed.href; } catch {}
-            directions.href = safeMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${hospital.name} ${hospital.address}`)}`; directions.target = "_blank"; directions.rel = "noopener noreferrer"; directions.textContent = "Directions"; card.append(directions); results.append(card);
+            let safeMapsUrl = ""; try { const parsed = new URL(mapsUrl); if (parsed.protocol === "https:" && /(^|\.)(google\.com|openstreetmap\.org)$/.test(parsed.hostname)) safeMapsUrl = parsed.href; } catch {}
+            directions.href = safeMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${hospital.name} ${hospital.address}`)}`; directions.target = "_blank"; directions.rel = "noopener noreferrer"; directions.textContent = "Directions";
+            const mapButton = document.createElement("button"); mapButton.type = "button"; mapButton.className = "secondary-btn"; mapButton.textContent = "Show on map"; mapButton.setAttribute("aria-label", `Show ${hospital.name} on the map`); mapButton.addEventListener("click", () => showOnMap(hospital));
+            card.append(directions, mapButton); results.append(card);
+            if (hospital === data.hospitals[0]) showOnMap(hospital);
         }
-    } catch (error) { results.textContent = error.message || "Hospital search failed. Try again or use a local emergency directory."; }
+    } catch (error) { status.textContent = error.message || "Hospital search failed. Try again or use a local emergency directory."; }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("profile-family-access")?.addEventListener("toggle", event => {
+        if (event.currentTarget.open) loadCaregiverSupport();
+    });
     document.getElementById("caregiver-invite-form")?.addEventListener("submit", async event => {
         event.preventDefault(); const status = document.getElementById("caregiver-status"); status.textContent = "Sending invitation…";
         const permissions = Object.fromEntries(["viewMedicationSchedule", "viewAdherenceHistory", "missedDoseAlerts", "patientApprovedChatAlerts"].map(key => [key, Boolean(document.querySelector(`[name='cg-permission'][value='${key}']`)?.checked)]));
@@ -883,10 +915,10 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     document.getElementById("hospital-search-btn")?.addEventListener("click", () => sendCaregiverHospitalSearch({ query: document.getElementById("hospital-query").value.trim() }));
     document.getElementById("hospital-nearby-btn")?.addEventListener("click", () => {
-        const result = document.getElementById("hospital-results");
-        if (!navigator.geolocation) { result.textContent = "Location is unavailable in this browser. Search by city or neighborhood instead."; return; }
-        result.textContent = "DoseBuddy will send your precise location to its configured places provider to find nearby hospital listings. Allow location access to continue.";
-        navigator.geolocation.getCurrentPosition(position => sendCaregiverHospitalSearch({ latitude: position.coords.latitude, longitude: position.coords.longitude }), () => { result.textContent = "Location permission was denied or unavailable. Search by city or neighborhood instead."; }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+        const status = document.getElementById("hospital-status");
+        if (!navigator.geolocation) { status.textContent = "Location is unavailable in this browser. Search by city or neighborhood instead."; return; }
+        status.textContent = "Allow location access to search nearby hospitals. Your coordinates are used only for this search.";
+        navigator.geolocation.getCurrentPosition(position => sendCaregiverHospitalSearch({ latitude: position.coords.latitude, longitude: position.coords.longitude }), () => { status.textContent = "Location permission was denied or unavailable. Search by city or neighborhood instead."; }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
     });
 });
 
@@ -923,7 +955,7 @@ function switchView(viewId) {
     const protectedViews = [
         "dashboard-view", "add-medicine-view", "reports-view",
         "history-view", "bmi-view", "vitals-view",
-        "ai-view", "caregiver-view", "profile-view", "notifications-view"
+        "ai-view", "resources-view", "profile-view", "notifications-view"
     ];
     if (protectedViews.includes(viewId) && (!currentUser || !getRefreshToken())) {
         showAuthView();
@@ -952,8 +984,6 @@ function switchView(viewId) {
         renderReports();
     } else if (viewId === "vitals-view") {
         renderVitalsView();
-    } else if (viewId === "caregiver-view") {
-        loadCaregiverSupport();
     }
 }
 

@@ -4,7 +4,7 @@ import { addLocalDays, canonicalTimeZone, occurrencesThroughInstant, resolveLoca
 import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, transact, upsertOccurrence } from "./dose-occurrences.ts";
 import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
-import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, validateCaregiverPermissions, validateHospitalSearch } from "./caregiver-support.ts";
+import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, validateCaregiverPermissions, validateHospitalSearch } from "./caregiver-support.ts";
 
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -3123,15 +3123,32 @@ const worker = {
       }
 
       if (path === "/api/locations/hospitals" && request.method === "POST") {
-        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        if (!["PATIENT", "CAREGIVER"].includes(actor.role?.toUpperCase() || "")) return json({ message: "Patient or caregiver account required" }, 403);
         const { body: b, error } = await requestBody(request);
         if (error) return json({ message: "Invalid JSON" }, 400);
         const search = validateHospitalSearch(b);
         if (!search) return json({ message: "Enter a city or neighborhood, or allow location access for a nearby search" }, 400);
-        if (!env.GOOGLE_PLACES_API_KEY) return json({ message: "Hospital search is not configured yet. Try a local emergency directory or call emergency services." }, 503);
-        try { return json({ hospitals: await searchGoogleHospitals(env.GOOGLE_PLACES_API_KEY, search) }); }
-        catch (err) {
-          if (err instanceof Error && err.message === "HOSPITALS_NOT_CONFIGURED") return json({ message: "Hospital search is not configured" }, 503);
+        try {
+          let hospitals;
+          let provider: string;
+          if (env.GOOGLE_PLACES_API_KEY) {
+            try {
+              hospitals = await searchGoogleHospitals(env.GOOGLE_PLACES_API_KEY, search);
+              provider = "google-places";
+              if (!hospitals.length) {
+                hospitals = await searchOpenStreetMapHospitals(search);
+                provider = "openstreetmap-fallback";
+              }
+            } catch {
+              hospitals = await searchOpenStreetMapHospitals(search);
+              provider = "openstreetmap-fallback";
+            }
+          } else {
+            hospitals = await searchOpenStreetMapHospitals(search);
+            provider = "openstreetmap";
+          }
+          return json({ hospitals, provider });
+        } catch {
           return json({ message: "Hospital listings are unavailable right now. Please try again or use local emergency services." }, 502);
         }
       }

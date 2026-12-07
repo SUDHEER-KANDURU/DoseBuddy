@@ -2239,22 +2239,46 @@ body.dark-mode #auth-view select:focus {
   }
 }
 /* Caregiver and family support */
+#modal-profile .modal-box { max-width: min(820px, 95vw); }
+.profile-family-access { margin-top: 24px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); overflow: clip; }
+.profile-family-access > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; padding: 12px 16px; cursor: pointer; list-style: none; color: var(--text-primary); }
+.profile-family-access > summary::-webkit-details-marker { display: none; }
+.profile-family-access > summary span:first-child { display: grid; gap: 3px; }
+.profile-family-access > summary small { color: var(--text-muted); font-size: .82rem; font-weight: 400; }
+.profile-family-chevron { color: var(--text-muted); transition: transform .18s ease; }
+.profile-family-access[open] .profile-family-chevron { transform: rotate(180deg); }
+.profile-family-content { display: grid; gap: 12px; border-top: 1px solid var(--border); padding: 16px; }
+.profile-family-intro { margin: 0; color: var(--text-secondary); }
+.caregiver-panel-card { display: grid; gap: 14px; margin: 0; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.caregiver-panel-card[hidden], [hidden].caregiver-panel-card { display: none !important; }
 .caregiver-form, .caregiver-access-item, .caregiver-update-panel, .hospital-finder-card { display: grid; gap: 12px; }
-.caregiver-form > input, .caregiver-update-panel textarea, .caregiver-update-panel select, .hospital-search-row input { width: 100%; min-height: 44px; }
-.caregiver-form fieldset { display: grid; gap: 8px; border: 1px solid var(--border-color, #d8d8d8); border-radius: 12px; padding: 14px; }
-.caregiver-form fieldset label, .caregiver-consent, .caregiver-permission-editor label { display: flex; align-items: flex-start; gap: 10px; line-height: 1.45; }
-.caregiver-form input[type="checkbox"], .caregiver-permission-editor input[type="checkbox"] { width: 20px; height: 20px; flex: 0 0 20px; margin-top: 1px; }
-.caregiver-status { min-height: 1.5em; }
+.caregiver-form > input, .caregiver-update-panel textarea, .caregiver-update-panel select, .hospital-search-row input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); color: var(--text-primary); font: inherit; }
+.caregiver-form input:focus-visible, .caregiver-update-panel textarea:focus-visible, .caregiver-update-panel select:focus-visible, .hospital-search-row input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.caregiver-form fieldset { border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
+.caregiver-form fieldset legend { padding: 0 5px; color: var(--text-primary); font-weight: 650; }
+.caregiver-permission-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.caregiver-form fieldset label, .caregiver-consent, .caregiver-permission-editor label { display: flex; align-items: center; gap: 11px; min-height: 48px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); color: var(--text-primary); line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; }
+.caregiver-form input[type="checkbox"], .caregiver-permission-editor input[type="checkbox"] { width: 22px; height: 22px; flex: 0 0 22px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.caregiver-consent { align-items: flex-start; }
+.caregiver-consent input { margin-top: 2px !important; }
+.caregiver-status { min-height: 1.5em; margin: 0; color: var(--text-secondary); }
 .caregiver-list { display: grid; gap: 12px; margin-top: 16px; }
-.caregiver-access-item { border: 1px solid var(--border-color, #d8d8d8); border-radius: 12px; padding: 14px; }
-.caregiver-permission-editor { display: grid; gap: 10px; }
-.caregiver-update-panel { border-top: 1px solid var(--border-color, #d8d8d8); margin-top: 20px; padding-top: 18px; }
+.caregiver-access-item { border: 1px solid var(--border); border-radius: 12px; padding: 14px; color: var(--text-primary); overflow-wrap: anywhere; }
+.caregiver-permission-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.caregiver-access-item > button, .caregiver-update-panel > button { min-height: 44px; }
+.caregiver-update-panel { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 18px; color: var(--text-primary); }
 .hospital-search-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .hospital-search-row input { flex: 1 1 220px; }
-#hospital-results article { display: grid; gap: 6px; border-bottom: 1px solid var(--border-color, #d8d8d8); padding: 14px 0; }
+#hospital-results article { display: grid; gap: 6px; border-bottom: 1px solid var(--border); padding: 14px 0; color: var(--text-primary); }
 #hospital-results article a { display: inline-flex; align-items: center; min-height: 44px; width: fit-content; }
+.hospital-map { display: block; width: 100%; height: clamp(260px, 40vh, 440px); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.hospital-map-attribution { margin: 4px 0 12px; font-size: .85rem; color: var(--text-muted); }
+#hospital-results article .secondary-btn { min-height: 44px; width: fit-content; }
 .urgent-help-note { border-left: 4px solid #c2410c; padding: 12px 16px; }
 @media (max-width: 640px) {
-  .hospital-search-row > button, .caregiver-form > button, .caregiver-access-item > button, .caregiver-update-panel > button { min-height: 44px; width: 100%; }
+  #modal-profile .modal-box { max-width: 100%; }
+  .profile-family-content { padding: 12px; }
+  .caregiver-permission-grid, .caregiver-permission-editor { grid-template-columns: minmax(0, 1fr); }
+  .hospital-search-row > button, .caregiver-form > button, .caregiver-access-item > button, .caregiver-update-panel > button, #hospital-results article .secondary-btn { min-height: 44px; width: 100%; }
   .caregiver-access-item { overflow-wrap: anywhere; }
 }

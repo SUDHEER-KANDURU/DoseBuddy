@@ -128,3 +128,71 @@ export async function searchGoogleHospitals(
     };
   });
 }
+
+/**
+ * OpenStreetMap fallback for environments without Google Places configured.
+ * Searches are user initiated, capped, and contain no patient identifiers.
+ * The public Overpass service is best-effort and may rate-limit or be unavailable.
+ */
+export async function searchOpenStreetMapHospitals(
+  input: HospitalSearchInput,
+  fetcher: typeof fetch = fetch
+) {
+  const qlEscape = (value: string) => value.replace(/[\\"\r\n]/g, character => `\\${character}`);
+  const query = input.query
+    ? `[out:json][timeout:15];area["name"="${qlEscape(input.query)}"]["boundary"="administrative"]->.searchArea;(node["amenity"="hospital"](area.searchArea);way["amenity"="hospital"](area.searchArea);relation["amenity"="hospital"](area.searchArea););out center tags 15;`
+    : `[out:json][timeout:15];(node["amenity"="hospital"](around:10000,${input.latitude},${input.longitude});way["amenity"="hospital"](around:10000,${input.latitude},${input.longitude});relation["amenity"="hospital"](around:10000,${input.latitude},${input.longitude}););out center tags 15;`;
+  let body: { elements?: any[] } | undefined;
+  // The first endpoint is a global public instance; the second is a regional
+  // Asia fallback useful for DoseBuddy's primary deployment region. Neither is
+  // an SLA-backed medical directory, so the UI still handles all failures.
+  for (const endpoint of [
+    "https://overpass.private.coffee/api/interpreter",
+    "https://ovp.dresel.systems/api-as/interpreter"
+  ]) {
+    try {
+      const response = await fetcher(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "accept": "application/json",
+          "user-agent": "DoseBuddy/1.0 (hospital locator)"
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: AbortSignal.timeout(8_000)
+      });
+      if (!response.ok) continue;
+      const result = await response.json() as { elements?: any[] };
+      if (Array.isArray(result.elements)) { body = result; break; }
+    } catch {
+      // Try the next documented public instance; don't expose provider errors.
+    }
+  }
+  if (!body) throw new Error("HOSPITALS_PROVIDER_FAILED");
+  const radians = (value: number) => value * Math.PI / 180;
+  return (Array.isArray(body.elements) ? body.elements : []).slice(0, 15).map(element => {
+    const latitude = Number.isFinite(element?.lat) ? element.lat : element?.center?.lat;
+    const longitude = Number.isFinite(element?.lon) ? element.lon : element?.center?.lon;
+    const hasCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude);
+    let distanceKm: number | null = null;
+    if (!input.query && hasCoordinates) {
+      const dLat = radians(latitude - input.latitude!), dLon = radians(longitude - input.longitude!);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(input.latitude!)) * Math.cos(radians(latitude)) * Math.sin(dLon / 2) ** 2;
+      distanceKm = Math.round(6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+    }
+    const tags = element?.tags || {};
+    const address = [tags["addr:housenumber"], tags["addr:street"], tags["addr:suburb"], tags["addr:city"]].filter(Boolean).join(", ");
+    const osmType = ["node", "way", "relation"].includes(element?.type) ? element.type : null;
+    const osmUrl = osmType && Number.isSafeInteger(element?.id) ? `https://www.openstreetmap.org/${osmType}/${element.id}` : null;
+    return {
+      name: String(tags.name || tags["name:en"] || "Hospital"),
+      address: address || "Address not listed",
+      latitude: hasCoordinates ? latitude : null,
+      longitude: hasCoordinates ? longitude : null,
+      distanceKm,
+      phone: typeof (tags.phone || tags["contact:phone"]) === "string" ? String(tags.phone || tags["contact:phone"]).slice(0, 40) : null,
+      mapsUrl: osmUrl,
+      mapProvider: "OpenStreetMap"
+    };
+  }).filter(hospital => hospital.latitude !== null && hospital.longitude !== null);
+}

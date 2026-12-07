@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, validateCaregiverPermissions, validateHospitalSearch } from "../cloudflare-worker/caregiver-support.ts";
+import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, validateCaregiverPermissions, validateHospitalSearch } from "../cloudflare-worker/caregiver-support.ts";
 
 test("caregiver permissions reject unknown values and default every omitted grant to off", () => {
   assert.equal(validateCaregiverPermissions(null), null);
@@ -68,4 +68,45 @@ test("caregiver notification payloads disclose only generic missed-dose text or 
 test("hospital search fails closed when provider is unconfigured or unavailable", async () => {
   await assert.rejects(searchGoogleHospitals("", { query: "Pune" }), /HOSPITALS_NOT_CONFIGURED/);
   await assert.rejects(searchGoogleHospitals("key", { query: "Pune" }, async () => new Response("", { status: 503 })), /HOSPITALS_PROVIDER_FAILED/);
+});
+
+test("OpenStreetMap hospital search handles city and coordinate queries and returns map-ready points", async () => {
+  const bodies: string[] = [];
+  const fetcher: typeof fetch = async (_input, init) => {
+    bodies.push(String(init?.body));
+    return new Response(JSON.stringify({ elements: [
+      { type: "node", id: 71, lat: 13.1, lon: 80.3, tags: { name: "Local Hospital", "addr:street": "Test Road", phone: "+91 5550000000" } },
+      { type: "way", id: 72, center: { lat: 13.12, lon: 80.31 }, tags: { name: "Second Hospital" } }
+    ] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const city = await searchOpenStreetMapHospitals({ query: 'Chennai "Central"' }, fetcher);
+  assert.match(decodeURIComponent(bodies[0]), /area\["name"="Chennai \\\"Central\\\""\]/);
+  assert.equal(city[0].name, "Local Hospital");
+  assert.equal(city[0].mapsUrl, "https://www.openstreetmap.org/node/71");
+  assert.equal(city[0].mapProvider, "OpenStreetMap");
+  const nearby = await searchOpenStreetMapHospitals({ latitude: 13.08, longitude: 80.27 }, fetcher);
+  assert.match(decodeURIComponent(bodies[1]), /around:10000,13\.08,80\.27/);
+  assert.equal(nearby.length, 2);
+  assert.equal(typeof nearby[0].distanceKm, "number");
+  assert.equal(nearby[1].latitude, 13.12);
+});
+
+test("OpenStreetMap hospital search fails clearly on provider and transport failures", async () => {
+  await assert.rejects(searchOpenStreetMapHospitals({ query: "Pune" }, async () => new Response("", { status: 429 })), /HOSPITALS_PROVIDER_FAILED/);
+  await assert.rejects(searchOpenStreetMapHospitals({ query: "Pune" }, async () => { throw new Error("network"); }), /HOSPITALS_PROVIDER_FAILED/);
+});
+
+test("OpenStreetMap search falls back when the global endpoint is overloaded or returns an error document", async () => {
+  const endpoints: string[] = [];
+  const hospitals = await searchOpenStreetMapHospitals({ query: "Chennai" }, async input => {
+    endpoints.push(String(input));
+    return endpoints.length === 1
+      ? new Response("provider error html", { status: 200 })
+      : new Response(JSON.stringify({ elements: [{ type: "node", id: 3, lat: 13, lon: 80, tags: { name: "Fallback Hospital" } }] }), { status: 200 });
+  });
+  assert.deepEqual(endpoints, [
+    "https://overpass.private.coffee/api/interpreter",
+    "https://ovp.dresel.systems/api-as/interpreter"
+  ]);
+  assert.equal(hospitals[0].name, "Fallback Hospital");
 });

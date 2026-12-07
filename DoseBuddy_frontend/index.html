@@ -784,9 +784,9 @@
                 Vitals Log
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="caregiver-view">
-                <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m16-10a4 4 0 100-8 4 4 0 000 8zM9 11a4 4 0 100-8 4 4 0 000 8z"/></svg>
-                Caregiver &amp; Family
+            <button class="nav-btn menu-link sidebar-link" data-view="resources-view">
+                <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s7-5.5 7-12a7 7 0 10-14 0c0 6.5 7 12 7 12zm0-9a3 3 0 100-6 3 3 0 000 6z"/></svg>
+                Nearby Hospitals
             </button>
 
             <button class="nav-btn menu-link sidebar-link" data-view="ai-view">
@@ -2212,39 +2212,12 @@
 
         </section>
 
-        <section id="caregiver-view" class="view app-view" aria-labelledby="caregiver-page-title">
-            <div class="page-header"><div><h1 class="page-title" id="caregiver-page-title">Caregiver &amp; Family Support</h1><p class="page-subtitle">Share access only with clear permission from the patient.</p></div></div>
-            <p id="caregiver-status" class="caregiver-status" role="status" aria-live="polite"></p>
-            <div id="patient-caregiver-panel" class="card" hidden>
-                <h2 class="card-title">Invite a caregiver</h2><p class="card-subtitle">The person must have a DoseBuddy caregiver account. You can change or revoke access at any time.</p>
-                <form id="caregiver-invite-form" class="caregiver-form">
-                    <label for="caregiver-invite-email">Caregiver account email</label><input id="caregiver-invite-email" type="email" maxlength="254" autocomplete="email" required>
-                    <fieldset><legend>Choose permissions</legend>
-                        <label><input type="checkbox" name="cg-permission" value="viewMedicationSchedule"> View medication schedule</label>
-                        <label><input type="checkbox" name="cg-permission" value="viewAdherenceHistory"> View adherence history</label>
-                        <label><input type="checkbox" name="cg-permission" value="missedDoseAlerts"> Receive generic missed-dose alerts after 30 minutes</label>
-                        <label><input type="checkbox" name="cg-permission" value="patientApprovedChatAlerts"> Receive updates I send manually</label>
-                    </fieldset>
-                    <label class="caregiver-consent"><input id="caregiver-chat-consent" type="checkbox"> I consent to manually send brief, user-reported updates. No chat transcript will be shared automatically.</label>
-                    <label class="caregiver-consent"><input id="caregiver-link-consent" type="checkbox" required> I consent to link this caregiver with only the permissions selected above.</label>
-                    <button type="submit" class="primary-btn">Send invitation</button>
-                </form>
-                <div id="caregiver-access-list" class="caregiver-list"></div>
-                <div id="caregiver-update-panel" class="caregiver-update-panel" hidden>
-                    <h3>Send a patient-approved update</h3><p>Only the text you enter is sent. It is labeled as patient-reported information, not an AI diagnosis.</p>
-                    <label for="caregiver-update-recipient">Caregiver</label><select id="caregiver-update-recipient"></select>
-                    <label for="caregiver-update-message">Your brief update (maximum 240 characters)</label><textarea id="caregiver-update-message" maxlength="240"></textarea>
-                    <button type="button" id="caregiver-send-update" class="secondary-btn">Send update</button>
-                </div>
-            </div>
-            <div id="caregiver-account-panel" class="card" hidden>
-                <h2 class="card-title">Invitations</h2><div id="caregiver-invitations-list" class="caregiver-list"></div>
-                <h2 class="card-title">Linked patients</h2><div id="caregiver-patients-list" class="caregiver-list"></div>
-            </div>
+        <section id="resources-view" class="view app-view" aria-labelledby="resources-page-title">
+            <div class="page-header"><div><h1 class="page-title" id="resources-page-title">Nearby Hospitals</h1><p class="page-subtitle">Find local care locations and open them on a map.</p></div></div>
             <div class="card hospital-finder-card">
-                <h2 class="card-title">Nearby hospitals</h2><p class="card-subtitle">Listings are for location information only and are not medical advice. Your precise location is sent to the configured places provider only when you choose nearby search.</p>
+                <h2 class="card-title">Nearby hospitals</h2><p class="card-subtitle">Listings are for location information only and are not medical advice. Your precise location is sent to a map search provider only when you choose nearby search. OpenStreetMap data is used when Google Places is not configured.</p>
                 <label for="hospital-query">Search by city or neighborhood</label><div class="hospital-search-row"><input id="hospital-query" type="search" maxlength="120" placeholder="e.g. Chennai"><button type="button" id="hospital-search-btn" class="secondary-btn">Search</button><button type="button" id="hospital-nearby-btn" class="secondary-btn">Use my location</button></div>
-                <div id="hospital-results" role="status" aria-live="polite"></div>
+                <p id="hospital-status" class="caregiver-status" role="status" aria-live="polite"></p><div id="hospital-results" role="region" aria-label="Hospital listings and map"></div>
             </div>
             <p class="urgent-help-note"><strong>Immediate danger?</strong> Call your local emergency services now. DoseBuddy and its AI are not emergency services.</p>
         </section>
@@ -2445,6 +2418,39 @@
                 <div class="form-group"><label for="ps-gender">Gender</label><select id="ps-gender"><option value="">Select gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option><option value="Prefer not to say">Prefer not to say</option></select></div>
                 <div class="form-group"><label for="ps-emergency">Emergency Contact</label><input type="tel" id="ps-emergency" placeholder="Emergency contact number"></div>
             </div>
+            <details class="profile-family-access" id="profile-family-access">
+                <summary><span><strong>Caregiver &amp; Family</strong><small>Invitations, permissions, and patient-approved updates</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
+                <div class="profile-family-content">
+                    <p class="profile-family-intro">Share only the access you choose. You can update permissions or revoke access at any time.</p>
+                    <p id="caregiver-status" class="caregiver-status" role="status" aria-live="polite"></p>
+                    <div id="patient-caregiver-panel" class="card caregiver-panel-card" hidden>
+                        <h4 class="card-title">Invite a caregiver</h4><p class="card-subtitle">The person must have a DoseBuddy caregiver account.</p>
+                        <form id="caregiver-invite-form" class="caregiver-form">
+                            <label for="caregiver-invite-email">Caregiver account email</label><input id="caregiver-invite-email" type="email" maxlength="254" autocomplete="email" required placeholder="name@example.com">
+                            <fieldset><legend>Choose permissions</legend><div class="caregiver-permission-grid">
+                                <label><input type="checkbox" name="cg-permission" value="viewMedicationSchedule"><span>View medication schedule</span></label>
+                                <label><input type="checkbox" name="cg-permission" value="viewAdherenceHistory"><span>View adherence history</span></label>
+                                <label><input type="checkbox" name="cg-permission" value="missedDoseAlerts"><span>Generic missed-dose alerts after 30 minutes</span></label>
+                                <label><input type="checkbox" name="cg-permission" value="patientApprovedChatAlerts"><span>Updates I send manually</span></label>
+                            </div></fieldset>
+                            <label class="caregiver-consent"><input id="caregiver-chat-consent" type="checkbox"><span>I consent to manually send brief, user-reported updates. No chat transcript will be shared automatically.</span></label>
+                            <label class="caregiver-consent"><input id="caregiver-link-consent" type="checkbox" required><span>I consent to link this caregiver with only the permissions selected above.</span></label>
+                            <button type="submit" class="primary-btn">Send invitation</button>
+                        </form>
+                        <div id="caregiver-access-list" class="caregiver-list"></div>
+                        <div id="caregiver-update-panel" class="caregiver-update-panel" hidden>
+                            <h4>Send a patient-approved update</h4><p>Only the text you enter is sent. It is labeled as patient-reported information, not an AI diagnosis.</p>
+                            <label for="caregiver-update-recipient">Caregiver</label><select id="caregiver-update-recipient"></select>
+                            <label for="caregiver-update-message">Your brief update (maximum 240 characters)</label><textarea id="caregiver-update-message" maxlength="240"></textarea>
+                            <button type="button" id="caregiver-send-update" class="secondary-btn">Send update</button>
+                        </div>
+                    </div>
+                    <div id="caregiver-account-panel" class="card caregiver-panel-card" hidden>
+                        <h4 class="card-title">Invitations</h4><div id="caregiver-invitations-list" class="caregiver-list"></div>
+                        <h4 class="card-title">Linked patients</h4><div id="caregiver-patients-list" class="caregiver-list"></div>
+                    </div>
+                </div>
+            </details>
         </div>
         <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-profile">Cancel</button><button class="modal-btn-primary" id="ps-save-btn">Save Changes</button></div>
     </div>

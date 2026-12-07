@@ -1083,6 +1083,115 @@ test("patient caregiver invitation requires explicit consent and binds ownership
   assert.equal(db.insertedValues?.[4], true);
 });
 
+test("caregiver backend reports a missing migration as an unavailable prerequisite, not a UI success", async () => {
+  class MissingCaregiverSchemaAdapter extends RouteDbAdapter {
+    async query(statement: string, values: unknown[] = []): Promise<any> {
+      if (statement.includes("FROM caregiver_relationships r JOIN users")) {
+        throw Object.assign(new Error("Table 'dosebuddy_test.caregiver_relationships' doesn't exist"), { code: "ER_NO_SUCH_TABLE", errno: 1146 });
+      }
+      return super.query(statement, values);
+    }
+  }
+  const db = new MissingCaregiverSchemaAdapter();
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/caregiver/relationships", accessToken), env(db));
+  assert.equal(response.status, 503);
+  assert.match((await response.json() as any).message, /caregiver support database migration is required/i);
+});
+
+test("caregiver invitation, acceptance, permission update, patient listing, and revoke use authenticated identities", async () => {
+  class CaregiverLifecycleAdapter extends RouteDbAdapter {
+    invitation: any = null;
+    relationship: any = null;
+    async query(statement: string, values: unknown[] = []): Promise<any> {
+      if (statement.includes("SELECT COUNT(*) AS n FROM caregiver_invitations")) return [[{ n: 0 }], undefined];
+      if (statement.includes("SELECT id FROM caregiver_invitations WHERE patient_id")) return [[], undefined];
+      if (statement.startsWith("INSERT INTO caregiver_invitations")) {
+        this.invitation = { id: 55, patient_id: patient.id, caregiver_email: caregiver.email, status: "PENDING", can_view_medication_schedule: 1, can_view_adherence_history: 0, receive_missed_dose_alerts: 0, receive_chatbot_alerts: 0, patient_consent_at: "2026-12-06 10:00:00", chatbot_consent_at: null };
+        assert.equal(values[0], patient.id);
+        return [{ insertId: 55, affectedRows: 1 }, undefined];
+      }
+      if (statement.includes("SELECT * FROM caregiver_invitations")) return [this.invitation?.status === "PENDING" && values[1] === caregiver.email ? [this.invitation] : [], undefined];
+      if (statement.startsWith("UPDATE caregiver_invitations SET status='ACCEPTED'")) { this.invitation.status = "ACCEPTED"; return [{ affectedRows: 1 }, undefined]; }
+      if (statement.startsWith("INSERT INTO caregiver_relationships")) {
+        this.relationship = { id: 73, patient_id: Number(values[0]), caregiver_user_id: caregiver.id, status: "ACTIVE", can_view_medication_schedule: Number(values[2]), can_view_adherence_history: Number(values[3]), receive_missed_dose_alerts: Number(values[4]), receive_chatbot_alerts: Number(values[5]) };
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (statement.includes("FROM caregiver_relationships r JOIN users u ON u.id=r.caregiver_user_id") && statement.includes("WHERE r.patient_id=?")) {
+        return [this.relationship ? [{ relationshipId: this.relationship.id, caregiverName: caregiver.name, caregiverEmail: caregiver.email, status: this.relationship.status, viewMedicationSchedule: this.relationship.can_view_medication_schedule, viewAdherenceHistory: this.relationship.can_view_adherence_history, missedDoseAlerts: this.relationship.receive_missed_dose_alerts, patientApprovedChatAlerts: this.relationship.receive_chatbot_alerts }] : [], undefined];
+      }
+      if (statement.includes("SELECT id AS invitationId,caregiver_email")) return [this.invitation ? [{ invitationId: this.invitation.id, caregiverEmail: this.invitation.caregiver_email, status: this.invitation.status }] : [], undefined];
+      if (statement.includes("FROM caregiver_invitations i JOIN users u")) return [this.invitation?.status === "PENDING" ? [{ invitationId: this.invitation.id, patientName: patient.name, viewMedicationSchedule: true, viewAdherenceHistory: false, missedDoseAlerts: false, patientApprovedChatAlerts: false }] : [], undefined];
+      if (statement.includes("FROM caregiver_relationships r JOIN users u ON u.id=r.patient_id") && statement.includes("WHERE r.caregiver_user_id=?")) return [this.relationship?.status === "ACTIVE" ? [{ relationshipId: this.relationship.id, patientId: patient.id, patientName: patient.name, viewMedicationSchedule: true, viewAdherenceHistory: false, missedDoseAlerts: false, patientApprovedChatAlerts: false }] : [], undefined];
+      if (statement.startsWith("UPDATE caregiver_relationships SET can_view_medication_schedule=")) { this.relationship.can_view_medication_schedule = Number(values[0]); this.relationship.can_view_adherence_history = Number(values[1]); return [{ affectedRows: 1 }, undefined]; }
+      if (statement.startsWith("UPDATE caregiver_relationships SET status='REVOKED'")) { this.relationship.status = "REVOKED"; return [{ affectedRows: 1 }, undefined]; }
+      return super.query(statement, values);
+    }
+  }
+  const db = new CaregiverLifecycleAdapter();
+  const patientSession = await login(db);
+  const invite = await worker.fetch(authorized("/api/caregiver/invitations", patientSession.accessToken, "POST", {
+    email: caregiver.email, permissions: { viewMedicationSchedule: true }, consentGiven: true
+  }), env(db));
+  assert.equal(invite.status, 201);
+  const caregiverSession = await login(db, caregiver.email);
+  const pending = await worker.fetch(authorized("/api/caregiver/invitations", caregiverSession.accessToken), env(db));
+  assert.equal((await pending.json() as any[]).length, 1);
+  const accepted = await worker.fetch(authorized("/api/caregiver/invitations/55/accept", caregiverSession.accessToken, "POST"), env(db));
+  assert.equal(accepted.status, 200);
+  assert.equal((await accepted.json() as any).patientId, patient.id);
+  const patients = await worker.fetch(authorized("/api/caregiver/patients", caregiverSession.accessToken), env(db));
+  assert.equal((await patients.json() as any[])[0].patientId, patient.id);
+  const listed = await worker.fetch(authorized("/api/caregiver/relationships", patientSession.accessToken), env(db));
+  assert.equal((await listed.json() as any).relationships[0].caregiverEmail, caregiver.email);
+  const patched = await worker.fetch(authorized("/api/caregiver/relationships/73", patientSession.accessToken, "PATCH", {
+    permissions: { viewAdherenceHistory: true }, consentGiven: true
+  }), env(db));
+  assert.equal(patched.status, 200);
+  assert.equal(db.relationship.can_view_adherence_history, 1);
+  const revoked = await worker.fetch(authorized("/api/caregiver/relationships/73", patientSession.accessToken, "DELETE"), env(db));
+  assert.equal(revoked.status, 200);
+  const empty = await worker.fetch(authorized("/api/caregiver/patients", caregiverSession.accessToken), env(db));
+  assert.deepEqual(await empty.json(), []);
+});
+
+test("hospital route returns map-ready OpenStreetMap results when Google Places is not configured", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  let requestUrl = "";
+  globalThis.fetch = async (input: any) => {
+    requestUrl = String(input);
+    return new Response(JSON.stringify({ elements: [{ type: "node", id: 71, lat: 13.1, lon: 80.3, tags: { name: "Test Hospital" } }] }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(authorized("/api/locations/hospitals", accessToken, "POST", { query: "Chennai" }), env(db));
+    assert.equal(response.status, 200);
+    assert.equal(requestUrl, "https://overpass.private.coffee/api/interpreter");
+    const data = await response.json() as any;
+    assert.equal(data.provider, "openstreetmap");
+    assert.equal(data.hospitals[0].name, "Test Hospital");
+    assert.equal(data.hospitals[0].latitude, 13.1);
+    assert.equal(data.hospitals[0].longitude, 80.3);
+    const caregiverSession = await login(db, caregiver.email);
+    const caregiverResponse = await worker.fetch(authorized("/api/locations/hospitals", caregiverSession.accessToken, "POST", { latitude: 13.08, longitude: 80.27 }), env(db));
+    assert.equal(caregiverResponse.status, 200, "caregivers can use the general hospital finder too");
+    const requested: string[] = [];
+    globalThis.fetch = async input => {
+      const url = String(input); requested.push(url);
+      return url.includes("places.googleapis.com")
+        ? new Response(JSON.stringify({ places: [] }), { status: 200 })
+        : new Response(JSON.stringify({ elements: [{ type: "node", id: 72, lat: 13.11, lon: 80.31, tags: { name: "Fallback Hospital" } }] }), { status: 200 });
+    };
+    const fallback = await worker.fetch(authorized("/api/locations/hospitals", accessToken, "POST", { query: "Chennai" }), env(db, { GOOGLE_PLACES_API_KEY: "mock-only" }));
+    assert.equal(fallback.status, 200);
+    assert.equal((await fallback.json() as any).provider, "openstreetmap-fallback");
+    assert.deepEqual(requested, ["https://places.googleapis.com/v1/places:searchText", "https://overpass.private.coffee/api/interpreter"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("health endpoint tolerates a legacy schema missing the delivery-attempts table", async () => {
   const db = new HealthAdapter();
   db.missingLedgerTable = true;
