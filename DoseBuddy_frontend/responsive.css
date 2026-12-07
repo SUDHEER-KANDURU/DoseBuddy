@@ -2270,6 +2270,8 @@ body.dark-mode #auth-view select:focus {
 .hospital-search-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .hospital-search-row input { flex: 1 1 220px; }
 #hospital-results article { display: grid; gap: 6px; border-bottom: 1px solid var(--border); padding: 14px 0; color: var(--text-primary); }
+#hospital-results .hospital-facility-type { color: var(--accent); font-size: .9rem; font-weight: 600; margin: 0; }
+#hospital-results > a { display: inline-flex; align-items: center; min-height: 44px; }
 #hospital-results article a { display: inline-flex; align-items: center; min-height: 44px; width: fit-content; }
 .hospital-map { display: block; width: 100%; height: clamp(260px, 40vh, 440px); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .hospital-map-attribution { margin: 4px 0 12px; font-size: .85rem; color: var(--text-muted); }

@@ -80,7 +80,11 @@ test("OpenStreetMap hospital search handles city and coordinate queries and retu
     ] }), { status: 200, headers: { "content-type": "application/json" } });
   };
   const city = await searchOpenStreetMapHospitals({ query: 'Chennai "Central"' }, fetcher);
-  assert.match(decodeURIComponent(bodies[0]), /area\["name"="Chennai \\\"Central\\\""\]/);
+  const cityQuery = decodeURIComponent(bodies[0]);
+  assert.match(cityQuery, /area\["name"~"\^Chennai \\\"Central\\\"\$",i\]/);
+  assert.match(cityQuery, /nwr\["place"~"\^\(city\|town\|village\|hamlet\|locality/);
+  assert.match(cityQuery, /around\.searchPlaces:20000/);
+  assert.match(cityQuery, /health_post/);
   assert.equal(city[0].name, "Local Hospital");
   assert.equal(city[0].mapsUrl, "https://www.openstreetmap.org/node/71");
   assert.equal(city[0].mapProvider, "OpenStreetMap");
@@ -89,6 +93,35 @@ test("OpenStreetMap hospital search handles city and coordinate queries and retu
   assert.equal(nearby.length, 2);
   assert.equal(typeof nearby[0].distanceKm, "number");
   assert.equal(nearby[1].latitude, 13.12);
+});
+
+test("OpenStreetMap city search matches lowercase village names and labels/deduplicates rural facilities", async () => {
+  let queryText = "";
+  const facilities = await searchOpenStreetMapHospitals({ query: "tirupati" }, async (_input, init) => {
+    queryText = decodeURIComponent(String(init?.body));
+    return new Response(JSON.stringify({ elements: [
+      { type: "node", id: 101, lat: 13.63, lon: 79.42, tags: { name: "Tirupati District Hospital", amenity: "hospital" } },
+      { type: "node", id: 101, lat: 13.63, lon: 79.42, tags: { name: "Tirupati District Hospital", amenity: "hospital", healthcare: "hospital" } },
+      { type: "way", id: 202, center: { lat: 13.64, lon: 79.43 }, tags: { name: "Village Primary Health Centre", healthcare: "centre" } },
+      { type: "node", id: 303, lat: 13.65, lon: 79.44, tags: { name: "Rural Clinic", amenity: "clinic" } },
+      { type: "node", id: 404, lat: 13.66, lon: 79.45, tags: { name: "Village Health Post", amenity: "health_post" } },
+      { type: "node", id: 505, lat: 13.67, lon: 79.46, tags: { name: "Village Doctor", healthcare: "doctor" } }
+    ] }), { status: 200 });
+  });
+  assert.match(queryText, /area\["name"~"\^tirupati\$",i\]/);
+  assert.match(queryText, /nwr\["place"~"\^\(city\|town\|village\|hamlet/);
+  assert.match(queryText, /\(around\.searchPlaces:20000\)/);
+  assert.deepEqual(facilities.map(row => row.facilityType), ["Hospital", "Health centre", "Clinic", "Health post", "Doctor's office"]);
+  assert.equal(facilities.length, 5, "same OSM object returned by multiple tags is listed once");
+});
+
+test("OpenStreetMap place query escapes regex punctuation in literal names", async () => {
+  let queryText = "";
+  await searchOpenStreetMapHospitals({ query: "A.+Town" }, async (_input, init) => {
+    queryText = decodeURIComponent(String(init?.body));
+    return new Response(JSON.stringify({ elements: [] }), { status: 200 });
+  });
+  assert.ok(queryText.includes("A\\\\.\\\\+Town"), "regex punctuation is escaped before it reaches Overpass");
 });
 
 test("OpenStreetMap hospital search fails clearly on provider and transport failures", async () => {

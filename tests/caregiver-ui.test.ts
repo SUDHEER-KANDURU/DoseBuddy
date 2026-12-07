@@ -77,6 +77,10 @@ test("hospital UI requests location only from the explicit user action and has a
   assert.match(app, /hospital-map/);
   assert.match(app, /Show on map/);
   assert.match(app, /openstreetmap\.org\/export\/embed\.html/);
+  assert.match(html, /city, town, village, or neighborhood/i);
+  assert.match(html, /hospitals, clinics, health posts, and doctors’ offices/i);
+  assert.match(app, /Search this area on Google Maps/);
+  assert.match(app, /facilityType \|\| "Hospital"/);
   assert.match(html, /OpenStreetMap|map data/i);
 });
 

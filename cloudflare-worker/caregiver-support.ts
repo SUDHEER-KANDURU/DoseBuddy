@@ -138,10 +138,22 @@ export async function searchOpenStreetMapHospitals(
   input: HospitalSearchInput,
   fetcher: typeof fetch = fetch
 ) {
-  const qlEscape = (value: string) => value.replace(/[\\"\r\n]/g, character => `\\${character}`);
+  // Match the whole place name without making case or regex punctuation in a
+  // user query meaningful to Overpass. Many Indian place names are mapped as
+  // place nodes (especially villages), not administrative areas.
+  const qlString = (value: string) => value.replace(/[\\"\r\n]/g, character => `\\${character}`);
+  const regexLiteral = (value: string) => qlString(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const query = input.query
-    ? `[out:json][timeout:15];area["name"="${qlEscape(input.query)}"]["boundary"="administrative"]->.searchArea;(node["amenity"="hospital"](area.searchArea);way["amenity"="hospital"](area.searchArea);relation["amenity"="hospital"](area.searchArea););out center tags 15;`
-    : `[out:json][timeout:15];(node["amenity"="hospital"](around:10000,${input.latitude},${input.longitude});way["amenity"="hospital"](around:10000,${input.latitude},${input.longitude});relation["amenity"="hospital"](around:10000,${input.latitude},${input.longitude}););out center tags 15;`;
+    ? (() => {
+        const placeName = regexLiteral(input.query);
+        return `[out:json][timeout:25];area["name"~"^${placeName}$",i]["boundary"="administrative"]->.searchArea;nwr["place"~"^(city|town|village|hamlet|locality|isolated_dwelling|suburb)$"]["name"~"^${placeName}$",i]->.searchPlaces;(` +
+          `nwr["amenity"~"^(hospital|clinic|health_post|doctors)$"](area.searchArea);` +
+          `nwr["healthcare"~"^(hospital|clinic|centre|doctor)$"](area.searchArea);` +
+          `nwr["amenity"~"^(hospital|clinic|health_post|doctors)$"](around.searchPlaces:20000);` +
+          `nwr["healthcare"~"^(hospital|clinic|centre|doctor)$"](around.searchPlaces:20000);` +
+          `);out center tags 100;`;
+      })()
+    : `[out:json][timeout:15];(nwr["amenity"~"^(hospital|clinic|health_post|doctors)$"](around:10000,${input.latitude},${input.longitude});nwr["healthcare"~"^(hospital|clinic|centre|doctor)$"](around:10000,${input.latitude},${input.longitude}););out center tags 50;`;
   let body: { elements?: any[] } | undefined;
   // The first endpoint is a global public instance; the second is a regional
   // Asia fallback useful for DoseBuddy's primary deployment region. Neither is
@@ -170,7 +182,13 @@ export async function searchOpenStreetMapHospitals(
   }
   if (!body) throw new Error("HOSPITALS_PROVIDER_FAILED");
   const radians = (value: number) => value * Math.PI / 180;
-  return (Array.isArray(body.elements) ? body.elements : []).slice(0, 15).map(element => {
+  const seen = new Set<string>();
+  return (Array.isArray(body.elements) ? body.elements : []).map(element => {
+    const osmType = ["node", "way", "relation"].includes(element?.type) ? element.type : null;
+    const id = Number.isSafeInteger(element?.id) ? element.id : null;
+    const identity = osmType && id !== null ? `${osmType}/${id}` : null;
+    if (identity && seen.has(identity)) return null;
+    if (identity) seen.add(identity);
     const latitude = Number.isFinite(element?.lat) ? element.lat : element?.center?.lat;
     const longitude = Number.isFinite(element?.lon) ? element.lon : element?.center?.lon;
     const hasCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude);
@@ -181,18 +199,25 @@ export async function searchOpenStreetMapHospitals(
       distanceKm = Math.round(6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
     }
     const tags = element?.tags || {};
+    const amenity = String(tags.amenity || "");
+    const healthcare = String(tags.healthcare || "");
+    const facilityType = amenity === "hospital" || healthcare === "hospital" ? "Hospital"
+      : amenity === "health_post" ? "Health post"
+      : amenity === "clinic" || healthcare === "clinic" ? "Clinic"
+      : amenity === "doctors" || healthcare === "doctor" ? "Doctor's office"
+      : healthcare === "centre" ? "Health centre"
+      : "Healthcare facility";
     const address = [tags["addr:housenumber"], tags["addr:street"], tags["addr:suburb"], tags["addr:city"]].filter(Boolean).join(", ");
-    const osmType = ["node", "way", "relation"].includes(element?.type) ? element.type : null;
-    const osmUrl = osmType && Number.isSafeInteger(element?.id) ? `https://www.openstreetmap.org/${osmType}/${element.id}` : null;
     return {
-      name: String(tags.name || tags["name:en"] || "Hospital"),
+      name: String(tags.name || tags["name:en"] || facilityType),
+      facilityType,
       address: address || "Address not listed",
       latitude: hasCoordinates ? latitude : null,
       longitude: hasCoordinates ? longitude : null,
       distanceKm,
       phone: typeof (tags.phone || tags["contact:phone"]) === "string" ? String(tags.phone || tags["contact:phone"]).slice(0, 40) : null,
-      mapsUrl: osmUrl,
+      mapsUrl: osmType && id !== null ? `https://www.openstreetmap.org/${osmType}/${id}` : null,
       mapProvider: "OpenStreetMap"
     };
-  }).filter(hospital => hospital.latitude !== null && hospital.longitude !== null);
+  }).filter((hospital): hospital is NonNullable<typeof hospital> => hospital !== null && hospital.latitude !== null && hospital.longitude !== null).slice(0, 30);
 }

@@ -864,9 +864,9 @@ async function sendCaregiverHospitalSearch(payload) {
     try {
         const response = await authFetch(`${API_BASE}/locations/hospitals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
         const data = await response.json(); if (!response.ok) throw new Error(data.message || "Hospital search is unavailable.");
-        if (!data.hospitals?.length) { status.textContent = "No hospital listings found for that search."; return; }
-        status.textContent = `${data.hospitals.length} hospital listing${data.hospitals.length === 1 ? "" : "s"} found. The map is centered on the first result.`;
-        const mapHeading = document.createElement("h3"); mapHeading.textContent = "Hospital map";
+        if (!data.hospitals?.length) { status.textContent = "No mapped hospitals or health centres were found. Try a nearby town or use the map search link below."; const mapSearch = document.createElement("a"); const mapQuery = typeof payload.query === "string" ? `hospitals and clinics near ${payload.query}` : `hospitals and clinics near ${payload.latitude},${payload.longitude}`; mapSearch.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`; mapSearch.target = "_blank"; mapSearch.rel = "noopener noreferrer"; mapSearch.textContent = "Search this area on Google Maps"; results.append(mapSearch); return; }
+        status.textContent = `${data.hospitals.length} hospital${data.hospitals.length === 1 ? "" : "s"} or nearby health facilit${data.hospitals.length === 1 ? "y" : "ies"} found. The map is centered on the first result.`;
+        const mapHeading = document.createElement("h3"); mapHeading.textContent = "Hospital and health facility map";
         const mapFrame = document.createElement("iframe"); mapFrame.className = "hospital-map"; mapFrame.title = "Map showing selected hospital";
         mapFrame.loading = "eager"; mapFrame.referrerPolicy = "no-referrer";
         mapFrame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
@@ -882,8 +882,8 @@ async function sendCaregiverHospitalSearch(payload) {
         mapAttribution.textContent = "Map data © OpenStreetMap contributors";
         results.append(mapHeading, mapFrame, mapAttribution);
         for (const hospital of data.hospitals) {
-            const card = document.createElement("article"), name = document.createElement("h3"), address = document.createElement("p");
-            name.textContent = hospital.name; address.textContent = hospital.address; card.append(name, address);
+            const card = document.createElement("article"), name = document.createElement("h3"), type = document.createElement("p"), address = document.createElement("p");
+            name.textContent = hospital.name; type.textContent = hospital.facilityType || "Hospital"; type.className = "hospital-facility-type"; address.textContent = hospital.address; card.append(name, type, address);
             if (Number.isFinite(hospital.distanceKm)) { const distance = document.createElement("p"); distance.textContent = `${hospital.distanceKm.toFixed(1)} km away (approximate)`; card.append(distance); }
             if (hospital.phone) { const call = document.createElement("a"); call.href = `tel:${hospital.phone.replace(/[^+\d]/g, "")}`; call.textContent = `Call ${hospital.phone}`; card.append(call); }
             const directions = document.createElement("a");
