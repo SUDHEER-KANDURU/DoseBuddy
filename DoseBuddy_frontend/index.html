@@ -533,6 +533,16 @@
                         <span class="field-error" id="su-patient-email-error"></span>
                     </div>
 
+                    <div class="form-group" id="su-caregiver-email-group">
+                        <label for="su-caregiver-email">Caregiver email <span class="label-hint">Optional</span></label>
+                        <div class="input-icon-wrap">
+                            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                            <input type="email" id="su-caregiver-email" maxlength="254" autocomplete="off" placeholder="caregiver@example.com" aria-describedby="su-caregiver-email-help">
+                        </div>
+                        <small class="auth-help-text" id="su-caregiver-email-help">We’ll prefill this in Profile Settings. You’ll still choose permissions and confirm consent before an invitation is sent.</small>
+                        <span class="field-error" id="su-caregiver-email-error"></span>
+                    </div>
+
                     <div class="terms-section">
                         <label class="terms-checkbox-label" id="terms-label">
                             <input type="checkbox" id="su-terms" class="terms-checkbox">
@@ -2418,7 +2428,7 @@
                 <div class="form-group"><label for="ps-gender">Gender</label><select id="ps-gender"><option value="">Select gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option><option value="Prefer not to say">Prefer not to say</option></select></div>
                 <div class="form-group"><label for="ps-emergency">Emergency Contact</label><input type="tel" id="ps-emergency" placeholder="Emergency contact number"></div>
             </div>
-            <details class="profile-family-access" id="profile-family-access">
+            <details class="profile-family-access" id="profile-family-access" open>
                 <summary><span><strong>Caregiver &amp; Family</strong><small>Invitations, permissions, and patient-approved updates</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
                 <div class="profile-family-content">
                     <p class="profile-family-intro">Share only the access you choose. You can update permissions or revoke access at any time.</p>

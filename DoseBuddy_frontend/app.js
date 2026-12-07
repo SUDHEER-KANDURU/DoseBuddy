@@ -903,8 +903,9 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     document.getElementById("caregiver-invite-form")?.addEventListener("submit", async event => {
         event.preventDefault(); const status = document.getElementById("caregiver-status"); status.textContent = "Sending invitation…";
+        const invitedEmail = document.getElementById("caregiver-invite-email").value.trim();
         const permissions = Object.fromEntries(["viewMedicationSchedule", "viewAdherenceHistory", "missedDoseAlerts", "patientApprovedChatAlerts"].map(key => [key, Boolean(document.querySelector(`[name='cg-permission'][value='${key}']`)?.checked)]));
-        try { const response = await authFetch(`${API_BASE}/caregiver/invitations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById("caregiver-invite-email").value.trim(), permissions, consentGiven: document.getElementById("caregiver-link-consent").checked, chatbotConsentGiven: document.getElementById("caregiver-chat-consent").checked }) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "Invitation could not be sent."); status.textContent = "Invitation sent and pending acceptance."; event.target.reset(); await loadCaregiverSupport(); }
+        try { const response = await authFetch(`${API_BASE}/caregiver/invitations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: invitedEmail, permissions, consentGiven: document.getElementById("caregiver-link-consent").checked, chatbotConsentGiven: document.getElementById("caregiver-chat-consent").checked }) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "Invitation could not be sent."); clearPendingCaregiverEmail(currentUser?.email, invitedEmail); status.textContent = "Invitation sent and pending acceptance."; event.target.reset(); await loadCaregiverSupport(); }
         catch (error) { status.textContent = error.message || "Invitation could not be sent. Your entries are still available."; }
     });
     document.getElementById("caregiver-send-update")?.addEventListener("click", async () => {
@@ -1168,6 +1169,8 @@ function setupSignupSteps() {
             if (patientGroup) patientGroup.style.display = "none";
             const caregiverNote = document.getElementById("caregiver-signup-note");
             if (caregiverNote) caregiverNote.hidden = role !== "CAREGIVER";
+            const caregiverEmailGroup = document.getElementById("su-caregiver-email-group");
+            if (caregiverEmailGroup) caregiverEmailGroup.style.display = role === "PATIENT" ? "block" : "none";
         });
     });
 
@@ -1211,7 +1214,10 @@ function setupSignupSteps() {
                 acceptedTerms: document.getElementById("su-terms")?.checked || false
             };
 
-            await handleSignupApi(body, signupError);
+            const caregiverEmail = body.role === "PATIENT"
+                ? document.getElementById("su-caregiver-email")?.value.trim() || ""
+                : "";
+            await handleSignupApi(body, signupError, caregiverEmail);
         } catch (err) {
             console.error(err);
             if (signupError) signupError.textContent = "Something went wrong. Please try again.";
@@ -1560,6 +1566,12 @@ function validateSignupStep3() {
         showFieldError("su-terms-error", "You must accept the Terms & Conditions to continue.");
         valid = false;
     }
+    const role = document.getElementById("su-role")?.value || "PATIENT";
+    const caregiverEmail = document.getElementById("su-caregiver-email");
+    if (role === "PATIENT" && caregiverEmail?.value.trim() && !caregiverEmail.checkValidity()) {
+        showFieldError("su-caregiver-email-error", "Enter a valid caregiver email address or leave this field empty.");
+        valid = false;
+    }
     return valid;
 }
 
@@ -1580,7 +1592,7 @@ function clearLoginErrors() {
 
 function clearSignupErrors() {
     ["su-name-error","su-email-error","su-pw-error","su-confirm-error","su-phone-error","su-dob-error",
-     "su-emergency-error","su-patient-email-error","su-terms-error","signup-error"].forEach(id => {
+     "su-emergency-error","su-patient-email-error","su-caregiver-email-error","su-terms-error","signup-error"].forEach(id => {
         const el = document.getElementById(id);
         if (el) { el.textContent = ""; el.classList.remove("visible"); }
     });
@@ -1690,7 +1702,42 @@ function setupLegalModals() {
     });
 }
 
-async function handleSignupApi(body, errorElem) {
+const PENDING_CAREGIVER_EMAIL_KEY = "dosebuddy.pendingCaregiverInvite";
+
+function rememberPendingCaregiverEmail(patientEmail, caregiverEmail) {
+    try {
+        if (!caregiverEmail) {
+            sessionStorage.removeItem(PENDING_CAREGIVER_EMAIL_KEY);
+            return;
+        }
+        sessionStorage.setItem(PENDING_CAREGIVER_EMAIL_KEY, JSON.stringify({
+            patientEmail: String(patientEmail || "").trim().toLowerCase(),
+            caregiverEmail: String(caregiverEmail).trim()
+        }));
+    } catch { /* Signup remains available when browser storage is disabled. */ }
+}
+
+function prefillPendingCaregiverEmail() {
+    const input = document.getElementById("caregiver-invite-email");
+    if (!input || input.value || currentUser?.role !== "PATIENT") return;
+    try {
+        const pending = JSON.parse(sessionStorage.getItem(PENDING_CAREGIVER_EMAIL_KEY) || "null");
+        if (!pending || pending.patientEmail !== String(currentUser.email || "").trim().toLowerCase()) return;
+        input.value = pending.caregiverEmail || "";
+    } catch { /* Ignore malformed or unavailable session storage. */ }
+}
+
+function clearPendingCaregiverEmail(patientEmail, invitedEmail) {
+    try {
+        const pending = JSON.parse(sessionStorage.getItem(PENDING_CAREGIVER_EMAIL_KEY) || "null");
+        if (pending?.patientEmail === String(patientEmail || "").trim().toLowerCase()
+            && pending?.caregiverEmail?.toLowerCase() === String(invitedEmail || "").trim().toLowerCase()) {
+            sessionStorage.removeItem(PENDING_CAREGIVER_EMAIL_KEY);
+        }
+    } catch { /* Invitation completion must not depend on browser storage. */ }
+}
+
+async function handleSignupApi(body, errorElem, caregiverEmail = "") {
     try {
         const res = await fetch(`${API_BASE}/auth/signup`, {
             method: "POST",
@@ -1704,6 +1751,10 @@ async function handleSignupApi(body, errorElem) {
             if (errorElem) errorElem.textContent = data.message || "Signup failed.";
             return;
         }
+
+        // Keep this optional signup value in this browser session only. It is
+        // not sent to the API and does not create a relationship or invitation.
+        rememberPendingCaregiverEmail(body.email, body.role === "PATIENT" ? caregiverEmail : "");
 
         // If the backend requires email verification (OTP)
         if (data.requiresVerification) {
@@ -9573,7 +9624,13 @@ async function openProfileSettingsModal() {
 
     // Step 1 — show immediately from cached currentUser (zero latency)
     _populateProfileForm(currentUser);
+    const familyAccess = document.getElementById("profile-family-access");
+    if (familyAccess) familyAccess.open = true;
+    prefillPendingCaregiverEmail();
     openModal("modal-profile");
+    // The disclosure is open by default, so load the actual account state as
+    // soon as Profile Settings opens rather than waiting for a toggle event.
+    void loadCaregiverSupport();
 
     if (Date.now() - _profileFetchedAt < 60000) return;
 

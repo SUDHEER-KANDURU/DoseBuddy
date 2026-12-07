@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 
 const html = await readFile(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8");
 const app = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
@@ -9,6 +10,7 @@ const caregiverSupport = await readFile(new URL("../cloudflare-worker/caregiver-
 
 test("caregiver UI exposes labeled permission controls, live status, revocation, and patient-approved updates", () => {
   assert.match(html, /id="profile-family-access"[\s\S]*?Caregiver &amp; Family/);
+  assert.match(html, /id="profile-family-access" open/);
   assert.match(html, /id="modal-profile"[\s\S]*?id="caregiver-invite-form"[\s\S]*?id="caregiver-account-panel"/);
   assert.doesNotMatch(html, /data-view="caregiver-view"/);
   assert.match(html, /id="caregiver-status"[^>]*aria-live="polite"/);
@@ -20,6 +22,49 @@ test("caregiver UI exposes labeled permission controls, live status, revocation,
   assert.match(app, /profile-family-access[\s\S]*?loadCaregiverSupport\(\)/);
   assert.match(caregiverSupport, /Patient-reported information:/);
   assert.match(app, /caregiver\/chat-alerts/);
+  assert.match(app, /familyAccess\.open = true[\s\S]*?prefillPendingCaregiverEmail\(\)[\s\S]*?loadCaregiverSupport\(\)/);
+});
+
+test("patient caregiver email collected at signup is prefilled without sending an invitation", () => {
+  assert.match(html, /id="su-caregiver-email-group"/);
+  assert.match(html, /<input type="email" id="su-caregiver-email"/);
+  assert.match(html, /We’ll prefill this in Profile Settings[\s\S]*?choose permissions and confirm consent/);
+  assert.match(app, /role === "PATIENT"[\s\S]*?su-caregiver-email[\s\S]*?handleSignupApi\(body, signupError, caregiverEmail\)/);
+  assert.match(app, /rememberPendingCaregiverEmail\(body\.email, body\.role === "PATIENT" \? caregiverEmail : ""\)/);
+  assert.match(app, /PENDING_CAREGIVER_EMAIL_KEY\s*=\s*"dosebuddy\.pendingCaregiverInvite"/);
+  assert.match(app, /pending\.patientEmail !== String\(currentUser\.email \|\| ""\)\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(app, /clearPendingCaregiverEmail\(currentUser\?\.email, invitedEmail\)/);
+  assert.match(app, /consentGiven:\s*document\.getElementById\("caregiver-link-consent"\)\.checked/);
+  assert.doesNotMatch(app, /caregiverEmail\s*,\s*role\s*:/);
+});
+
+test("signup caregiver email handoff is limited to the matching patient session and clears after invitation", () => {
+  const helperStart = app.indexOf('const PENDING_CAREGIVER_EMAIL_KEY = "dosebuddy.pendingCaregiverInvite";');
+  const helperEnd = app.indexOf("async function handleSignupApi", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart, "handoff helpers exist");
+  const stored = new Map<string, string>();
+  const input = { value: "" };
+  const context = {
+    sessionStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key)
+    },
+    document: { getElementById: (id: string) => id === "caregiver-invite-email" ? input : null },
+    currentUser: { role: "PATIENT", email: "patient@example.com" }
+  };
+  runInNewContext(app.slice(helperStart, helperEnd), context);
+  runInNewContext('rememberPendingCaregiverEmail("patient@example.com", "family@example.com"); prefillPendingCaregiverEmail();', context);
+  assert.equal(input.value, "family@example.com");
+
+  input.value = "manually-entered@example.com";
+  runInNewContext("prefillPendingCaregiverEmail()", context);
+  assert.equal(input.value, "manually-entered@example.com", "existing user input is not overwritten");
+
+  runInNewContext('clearPendingCaregiverEmail("other@example.com", "family@example.com")', context);
+  assert.equal(stored.size, 1, "another account cannot clear this patient's handoff");
+  runInNewContext('clearPendingCaregiverEmail("patient@example.com", "family@example.com")', context);
+  assert.equal(stored.size, 0, "successful matching invitation clears the temporary handoff");
 });
 
 test("hospital UI requests location only from the explicit user action and has a manual search fallback", () => {
