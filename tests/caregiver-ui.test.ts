@@ -72,8 +72,13 @@ test("hospital UI requests location only from the explicit user action and has a
   assert.match(html, /id="resources-view"[\s\S]*?id="hospital-search-btn"/);
   assert.match(html, /id="hospital-search-btn"/);
   assert.match(html, /id="hospital-nearby-btn"/);
+  assert.match(html, /id="hospital-suggestions"[^>]*role="listbox"/);
+  assert.match(html, /aria-autocomplete="list"/);
   assert.match(app, /hospital-nearby-btn[\s\S]*?getCurrentPosition/);
   assert.match(app, /hospital-search-btn[\s\S]*?sendCaregiverHospitalSearch\(\{ query:/);
+  assert.match(app, /locations\/suggestions/);
+  assert.match(app, /setTimeout\(loadSuggestions, 650\)/);
+  assert.match(app, /ArrowDown/);
   assert.match(app, /hospital-map/);
   assert.match(app, /Show on map/);
   assert.match(app, /openstreetmap\.org\/export\/embed\.html/);

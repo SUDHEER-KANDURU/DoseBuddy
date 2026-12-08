@@ -2268,7 +2268,11 @@ body.dark-mode #auth-view select:focus {
 .caregiver-access-item > button, .caregiver-update-panel > button { min-height: 44px; }
 .caregiver-update-panel { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 18px; color: var(--text-primary); }
 .hospital-search-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.hospital-search-row input { flex: 1 1 220px; }
+.hospital-autocomplete { position: relative; flex: 1 1 320px; min-width: 0; }
+.hospital-search-row input { width: 100%; }
+.hospital-suggestions { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: min(320px, 50vh); overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 30px rgb(0 0 0 / 22%); }
+.hospital-suggestions [role="option"] { display: block; width: 100%; min-height: 48px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }
+.hospital-suggestions [role="option"]:hover, .hospital-suggestions [role="option"]:focus-visible { background: var(--surface-hover, var(--bg)); outline: 2px solid var(--primary); }
 #hospital-results article { display: grid; gap: 6px; border-bottom: 1px solid var(--border); padding: 14px 0; color: var(--text-primary); }
 #hospital-results .hospital-facility-type { color: var(--accent); font-size: .9rem; font-weight: 600; margin: 0; }
 #hospital-results > a { display: inline-flex; align-items: center; min-height: 44px; }

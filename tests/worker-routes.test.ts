@@ -1167,7 +1167,7 @@ test("hospital route returns map-ready OpenStreetMap results when Google Places 
   try {
     const response = await worker.fetch(authorized("/api/locations/hospitals", accessToken, "POST", { query: "Chennai" }), env(db));
     assert.equal(response.status, 200);
-    assert.equal(requestUrl, "https://overpass.private.coffee/api/interpreter");
+    assert.equal(requestUrl, "https://overpass-api.de/api/interpreter");
     const data = await response.json() as any;
     assert.equal(data.provider, "openstreetmap");
     assert.equal(data.hospitals[0].name, "Test Hospital");
@@ -1186,7 +1186,57 @@ test("hospital route returns map-ready OpenStreetMap results when Google Places 
     const fallback = await worker.fetch(authorized("/api/locations/hospitals", accessToken, "POST", { query: "Chennai" }), env(db, { GOOGLE_PLACES_API_KEY: "mock-only" }));
     assert.equal(fallback.status, 200);
     assert.equal((await fallback.json() as any).provider, "openstreetmap-fallback");
-    assert.deepEqual(requested, ["https://places.googleapis.com/v1/places:searchText", "https://overpass.private.coffee/api/interpreter"]);
+    assert.deepEqual(requested, ["https://places.googleapis.com/v1/places:searchText", "https://photon.komoot.io/api/?q=Chennai&limit=8&lang=en", "https://overpass-api.de/api/interpreter"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("hospital route geocodes a manually typed village and searches by the selected coordinates", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  const requests: Array<{ url: string; body?: string }> = [];
+  globalThis.fetch = async (input: any, init?: RequestInit) => {
+    const url = String(input), body = String(init?.body || "");
+    requests.push({ url, body });
+    if (url.startsWith("https://photon.komoot.io/")) {
+      return new Response(JSON.stringify({ features: [{ properties: { name: "Kothapalli", osm_key: "place", osm_value: "village", state: "Andhra Pradesh", country: "India" }, geometry: { coordinates: [79.4, 13.6] } }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ elements: [{ type: "node", id: 812, lat: 13.6, lon: 79.4, tags: { name: "Kothapalli Primary Health Centre", amenity: "health_post" } }] }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(authorized("/api/locations/hospitals", accessToken, "POST", { query: "kothapalli" }), env(db));
+    assert.equal(response.status, 200);
+    const data = await response.json() as any;
+    assert.equal(data.provider, "openstreetmap-geocoded");
+    assert.equal(data.hospitals.length, 1, "same facility returned by coordinate and direct searches appears once");
+    assert.equal(data.hospitals[0].facilityType, "Health post");
+    assert.ok(requests[0].url.startsWith("https://photon.komoot.io/api/?q=kothapalli"));
+    assert.match(decodeURIComponent(requests[1].body || ""), /around:10000,13\.6,79\.4/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("place suggestions endpoint is authenticated, validated, and returns settlement coordinates", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  let requestUrl = "";
+  globalThis.fetch = async input => {
+    requestUrl = String(input);
+    return new Response(JSON.stringify({ features: [{ properties: { name: "Kothapalli", osm_key: "place", osm_value: "village", state: "Andhra Pradesh" }, geometry: { coordinates: [79.4, 13.6] } }] }), { status: 200 });
+  };
+  try {
+    const invalid = await worker.fetch(authorized("/api/locations/suggestions", accessToken, "POST", { query: "ab" }), env(db));
+    assert.equal(invalid.status, 400);
+    const response = await worker.fetch(authorized("/api/locations/suggestions", accessToken, "POST", { query: "kothapalli" }), env(db));
+    assert.equal(response.status, 200);
+    assert.ok(requestUrl.startsWith("https://photon.komoot.io/api/"));
+    assert.deepEqual((await response.json() as any).suggestions[0], { label: "Kothapalli, Andhra Pradesh", latitude: 13.6, longitude: 79.4, placeType: "village" });
+    const unauthenticated = await worker.fetch(new Request("https://dosebuddy.test/api/locations/suggestions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: "village" }) }), env(db));
+    assert.equal(unauthenticated.status, 401);
   } finally {
     globalThis.fetch = originalFetch;
   }

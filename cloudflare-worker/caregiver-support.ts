@@ -83,6 +83,47 @@ export function validateHospitalSearch(value: unknown): HospitalSearchInput | nu
   return { latitude: input.latitude, longitude: input.longitude };
 }
 
+export function validatePlaceSuggestionQuery(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const query = (value as Record<string, unknown>).query;
+  if (typeof query !== "string") return null;
+  const normalized = query.trim().replace(/\s+/g, " ");
+  return normalized.length >= 3 && normalized.length <= 120 ? normalized : null;
+}
+
+/** Search-as-you-type settlement lookup using Photon's OSM-based geocoder. */
+export async function searchOpenStreetMapPlaces(query: string, fetcher: typeof fetch = fetch) {
+  const url = new URL("https://photon.komoot.io/api/");
+  url.searchParams.set("q", query.trim());
+  url.searchParams.set("limit", "8");
+  url.searchParams.set("lang", "en");
+  const response = await fetcher(url, {
+    headers: { accept: "application/geo+json, application/json", "user-agent": "DoseBuddy/1.0 (place suggestions)" },
+    signal: AbortSignal.timeout(5_000)
+  });
+  if (!response.ok) throw new Error("PLACES_PROVIDER_FAILED");
+  const body = await response.json() as { features?: any[] };
+  const allowedPlaces = new Set(["city", "town", "village", "hamlet", "locality", "suburb", "neighbourhood", "isolated_dwelling"]);
+  const seen = new Set<string>();
+  return (Array.isArray(body.features) ? body.features : []).flatMap(feature => {
+    const properties = feature?.properties || {};
+    const placeType = String(properties.osm_value || properties.type || "").toLowerCase();
+    if (properties.osm_key && properties.osm_key !== "place") return [];
+    if (!allowedPlaces.has(placeType)) return [];
+    const coordinates = feature?.geometry?.coordinates;
+    const longitude = Number(coordinates?.[0]), latitude = Number(coordinates?.[1]);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return [];
+    const label = [properties.name, properties.district, properties.city, properties.state, properties.country]
+      .filter((part, index, all) => typeof part === "string" && part.trim() && all.indexOf(part) === index)
+      .join(", ");
+    if (!label) return [];
+    const identity = `${label.toLocaleLowerCase()}@${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+    if (seen.has(identity)) return [];
+    seen.add(identity);
+    return [{ label, latitude, longitude, placeType }];
+  }).slice(0, 6);
+}
+
 export async function searchGoogleHospitals(
   apiKey: string,
   input: HospitalSearchInput,
@@ -155,10 +196,10 @@ export async function searchOpenStreetMapHospitals(
       })()
     : `[out:json][timeout:15];(nwr["amenity"~"^(hospital|clinic|health_post|doctors)$"](around:10000,${input.latitude},${input.longitude});nwr["healthcare"~"^(hospital|clinic|centre|doctor)$"](around:10000,${input.latitude},${input.longitude}););out center tags 50;`;
   let body: { elements?: any[] } | undefined;
-  // The first endpoint is a global public instance; the second is a regional
-  // Asia fallback useful for DoseBuddy's primary deployment region. Neither is
-  // an SLA-backed medical directory, so the UI still handles all failures.
+  // These public instances are best-effort rather than an SLA-backed directory.
+  // The official endpoint is tried first, then independent global/regional fallbacks.
   for (const endpoint of [
+    "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
     "https://ovp.dresel.systems/api-as/interpreter"
   ]) {

@@ -861,10 +861,14 @@ function renderCaregiverInvitations(invites, patients) {
 async function sendCaregiverHospitalSearch(payload) {
     const results = document.getElementById("hospital-results"), status = document.getElementById("hospital-status");
     results.replaceChildren(); status.textContent = "Searching hospital listings…";
+    const appendMapsFallback = () => {
+        const mapQuery = typeof payload.query === "string" ? `hospitals and clinics near ${payload.query}` : `hospitals and clinics near ${payload.latitude},${payload.longitude}`;
+        const link = document.createElement("a"); link.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "Search this area on Google Maps"; results.append(link);
+    };
     try {
         const response = await authFetch(`${API_BASE}/locations/hospitals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
         const data = await response.json(); if (!response.ok) throw new Error(data.message || "Hospital search is unavailable.");
-        if (!data.hospitals?.length) { status.textContent = "No mapped hospitals or health centres were found. Try a nearby town or use the map search link below."; const mapSearch = document.createElement("a"); const mapQuery = typeof payload.query === "string" ? `hospitals and clinics near ${payload.query}` : `hospitals and clinics near ${payload.latitude},${payload.longitude}`; mapSearch.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`; mapSearch.target = "_blank"; mapSearch.rel = "noopener noreferrer"; mapSearch.textContent = "Search this area on Google Maps"; results.append(mapSearch); return; }
+        if (!data.hospitals?.length) { status.textContent = "No mapped hospitals or health centres were found. Try another nearby settlement or search the area on Google Maps."; appendMapsFallback(); return; }
         status.textContent = `${data.hospitals.length} hospital${data.hospitals.length === 1 ? "" : "s"} or nearby health facilit${data.hospitals.length === 1 ? "y" : "ies"} found. The map is centered on the first result.`;
         const mapHeading = document.createElement("h3"); mapHeading.textContent = "Hospital and health facility map";
         const mapFrame = document.createElement("iframe"); mapFrame.className = "hospital-map"; mapFrame.title = "Map showing selected hospital";
@@ -894,7 +898,7 @@ async function sendCaregiverHospitalSearch(payload) {
             card.append(directions, mapButton); results.append(card);
             if (hospital === data.hospitals[0]) showOnMap(hospital);
         }
-    } catch (error) { status.textContent = error.message || "Hospital search failed. Try again or use a local emergency directory."; }
+    } catch (error) { status.textContent = `${error.message || "Hospital search failed."} You can still search the place on Google Maps.`; appendMapsFallback(); }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -915,6 +919,59 @@ document.addEventListener("DOMContentLoaded", () => {
         catch (error) { status.textContent = error.message; }
     });
     document.getElementById("hospital-search-btn")?.addEventListener("click", () => sendCaregiverHospitalSearch({ query: document.getElementById("hospital-query").value.trim() }));
+    const hospitalInput = document.getElementById("hospital-query"), suggestionList = document.getElementById("hospital-suggestions");
+    if (hospitalInput && suggestionList) {
+        let suggestionTimer = 0, suggestionRequest = 0, suggestionAbort = null;
+        const suggestionCache = new Map();
+        const hideSuggestions = () => { suggestionList.replaceChildren(); suggestionList.hidden = true; hospitalInput.setAttribute("aria-expanded", "false"); };
+        const choosePlace = place => {
+            hospitalInput.value = place.label; hideSuggestions();
+            sendCaregiverHospitalSearch({ latitude: place.latitude, longitude: place.longitude });
+        };
+        const autocompleteContainer = hospitalInput.closest(".hospital-autocomplete");
+        const loadSuggestions = async () => {
+            const query = hospitalInput.value.trim(), requestId = ++suggestionRequest;
+            if (query.length < 3) { hideSuggestions(); return; }
+            if (suggestionCache.has(query.toLocaleLowerCase())) { render(suggestionCache.get(query.toLocaleLowerCase())); return; }
+            suggestionAbort?.abort(); suggestionAbort = new AbortController();
+            try {
+                const response = await authFetch(`${API_BASE}/locations/suggestions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }), signal: suggestionAbort.signal });
+                const data = await response.json();
+                if (requestId !== suggestionRequest || query !== hospitalInput.value.trim()) return;
+                if (!response.ok) { hideSuggestions(); return; }
+                const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+                suggestionCache.set(query.toLocaleLowerCase(), suggestions);
+                render(suggestions);
+            } catch (error) { if (error.name !== "AbortError" && requestId === suggestionRequest) hideSuggestions(); }
+        };
+        const render = suggestions => {
+            suggestionList.replaceChildren();
+            for (const place of suggestions) {
+                const option = document.createElement("button"); option.type = "button"; option.role = "option"; option.setAttribute("aria-selected", "false"); option.textContent = place.label;
+                option.addEventListener("keydown", event => {
+                    if (event.key === "ArrowUp") { event.preventDefault(); hospitalInput.focus(); }
+                    if (event.key === "ArrowDown") { event.preventDefault(); option.nextElementSibling?.focus(); }
+                });
+                option.addEventListener("click", () => choosePlace(place)); suggestionList.append(option);
+            }
+            suggestionList.hidden = suggestionList.childElementCount === 0;
+            hospitalInput.setAttribute("aria-expanded", String(!suggestionList.hidden));
+        };
+        hospitalInput.addEventListener("input", () => { window.clearTimeout(suggestionTimer); suggestionRequest++; suggestionAbort?.abort(); suggestionTimer = window.setTimeout(loadSuggestions, 650); });
+        hospitalInput.addEventListener("keydown", event => {
+            if (event.key === "Escape") { hideSuggestions(); return; }
+            if (event.key === "ArrowDown" && !suggestionList.hidden) { event.preventDefault(); suggestionList.querySelector('[role="option"]')?.focus(); return; }
+            if (event.key === "Enter") {
+                event.preventDefault();
+                const focused = suggestionList.querySelector('[role="option"]:focus');
+                if (focused) focused.click(); else { hideSuggestions(); sendCaregiverHospitalSearch({ query: hospitalInput.value.trim() }); }
+            }
+        });
+        autocompleteContainer?.addEventListener("focusout", event => {
+            if (!autocompleteContainer.contains(event.relatedTarget)) window.setTimeout(hideSuggestions, 120);
+        });
+        hospitalInput.addEventListener("focus", () => { if (hospitalInput.value.trim().length >= 3) { window.clearTimeout(suggestionTimer); suggestionTimer = window.setTimeout(loadSuggestions, 300); } });
+    }
     document.getElementById("hospital-nearby-btn")?.addEventListener("click", () => {
         const status = document.getElementById("hospital-status");
         if (!navigator.geolocation) { status.textContent = "Location is unavailable in this browser. Search by city or neighborhood instead."; return; }

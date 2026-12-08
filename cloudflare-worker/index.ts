@@ -4,7 +4,7 @@ import { addLocalDays, canonicalTimeZone, occurrencesThroughInstant, resolveLoca
 import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, transact, upsertOccurrence } from "./dose-occurrences.ts";
 import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
-import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, validateCaregiverPermissions, validateHospitalSearch } from "./caregiver-support.ts";
+import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
 
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -3206,6 +3206,20 @@ const worker = {
         }
       }
 
+      if (path === "/api/locations/suggestions" && request.method === "POST") {
+        if (!["PATIENT", "CAREGIVER"].includes(actor.role?.toUpperCase() || "")) return json({ message: "Patient or caregiver account required" }, 403);
+        const { body: b, error } = await requestBody(request);
+        if (error) return json({ message: "Invalid JSON" }, 400);
+        const placeQuery = validatePlaceSuggestionQuery(b);
+        if (!placeQuery) return json({ message: "Enter at least three characters for place suggestions" }, 400);
+        try {
+          const suggestions = await searchOpenStreetMapPlaces(placeQuery);
+          return json({ suggestions, provider: "openstreetmap-photon" });
+        } catch {
+          return json({ message: "Place suggestions are temporarily unavailable. You can still search the typed place." }, 502);
+        }
+      }
+
       if (path === "/api/locations/hospitals" && request.method === "POST") {
         if (!["PATIENT", "CAREGIVER"].includes(actor.role?.toUpperCase() || "")) return json({ message: "Patient or caregiver account required" }, 403);
         const { body: b, error } = await requestBody(request);
@@ -3214,23 +3228,47 @@ const worker = {
         if (!search) return json({ message: "Enter a city or neighborhood, or allow location access for a nearby search" }, 400);
         try {
           let hospitals;
-          let provider: string;
+          let provider: string | undefined;
           if (env.GOOGLE_PLACES_API_KEY) {
             try {
               hospitals = await searchGoogleHospitals(env.GOOGLE_PLACES_API_KEY, search);
-              provider = "google-places";
-              if (!hospitals.length) {
-                hospitals = await searchOpenStreetMapHospitals(search);
-                provider = "openstreetmap-fallback";
-              }
+              if (hospitals.length) return json({ hospitals, provider: "google-places" });
             } catch {
-              hospitals = await searchOpenStreetMapHospitals(search);
-              provider = "openstreetmap-fallback";
+              // Continue through the independent OpenStreetMap lookup paths.
             }
-          } else {
-            hospitals = await searchOpenStreetMapHospitals(search);
-            provider = "openstreetmap";
           }
+
+          const results: any[] = [];
+          const errors: unknown[] = [];
+          let placeLookupSucceeded = false;
+          let facilityLookupSucceeded = false;
+          if (search.query) {
+            try {
+              const places = await searchOpenStreetMapPlaces(search.query);
+              placeLookupSucceeded = true;
+              if (places[0]) {
+                const nearby = await searchOpenStreetMapHospitals({ latitude: places[0].latitude, longitude: places[0].longitude });
+                facilityLookupSucceeded = true;
+                results.push(...nearby);
+                if (nearby.length) provider = "openstreetmap-geocoded";
+              }
+            } catch (error) { errors.push(error); }
+          }
+          try {
+            const direct = await searchOpenStreetMapHospitals(search);
+            facilityLookupSucceeded = true;
+            results.push(...direct);
+            if (direct.length && !provider) provider = env.GOOGLE_PLACES_API_KEY ? "openstreetmap-fallback" : "openstreetmap";
+          } catch (error) { errors.push(error); }
+
+          const unique = new Map<string, any>();
+          for (const item of results) {
+            const key = item.mapsUrl || `${String(item.name).toLowerCase()}@${item.latitude},${item.longitude}`;
+            if (!unique.has(key)) unique.set(key, item);
+          }
+          hospitals = Array.from(unique.values()).slice(0, 30);
+          if (!provider) provider = env.GOOGLE_PLACES_API_KEY ? "openstreetmap-fallback" : "openstreetmap";
+          if (!facilityLookupSucceeded && !hospitals.length && (!search.query || !placeLookupSucceeded || errors.length > 0)) throw new Error("HOSPITALS_PROVIDER_FAILED");
           return json({ hospitals, provider });
         } catch {
           return json({ message: "Hospital listings are unavailable right now. Please try again or use local emergency services." }, 502);

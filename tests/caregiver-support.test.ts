@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, validateCaregiverPermissions, validateHospitalSearch } from "../cloudflare-worker/caregiver-support.ts";
+import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "../cloudflare-worker/caregiver-support.ts";
 
 test("caregiver permissions reject unknown values and default every omitted grant to off", () => {
   assert.equal(validateCaregiverPermissions(null), null);
@@ -34,6 +34,28 @@ test("hospital search accepts a city query or valid coordinates and rejects malf
   assert.equal(validateHospitalSearch({ latitude: 91, longitude: 181 }), null);
   assert.equal(validateHospitalSearch({ query: "x" }), null);
   assert.equal(validateHospitalSearch({ query: "a".repeat(121) }), null);
+});
+
+test("place suggestion query validation normalizes whitespace and bounds input", () => {
+  assert.equal(validatePlaceSuggestionQuery({ query: "  small   village  " }), "small village");
+  assert.equal(validatePlaceSuggestionQuery({ query: "ab" }), null);
+  assert.equal(validatePlaceSuggestionQuery({ query: "x".repeat(121) }), null);
+  assert.equal(validatePlaceSuggestionQuery({ query: ["village"] }), null);
+});
+
+test("place autocomplete resolves village suggestions to coordinates with safe display labels", async () => {
+  let requestUrl = "";
+  const suggestions = await searchOpenStreetMapPlaces("my small village", async input => {
+    requestUrl = String(input);
+    return new Response(JSON.stringify({ features: [
+      { properties: { name: "Small Village", osm_key: "place", osm_value: "village", district: "Local District", state: "Andhra Pradesh", country: "India" }, geometry: { coordinates: [79.4, 13.6] } },
+      { properties: { name: "Unrelated road", osm_key: "highway", osm_value: "residential" }, geometry: { coordinates: [79.41, 13.61] } },
+      { properties: { name: "Broken", osm_key: "place", osm_value: "hamlet" }, geometry: { coordinates: [200, 91] } }
+    ] }), { status: 200 });
+  });
+  assert.match(requestUrl, /^https:\/\/photon\.komoot\.io\/api\//);
+  assert.match(requestUrl, /q=my\+small\+village/);
+  assert.deepEqual(suggestions, [{ label: "Small Village, Local District, Andhra Pradesh, India", latitude: 13.6, longitude: 79.4, placeType: "village" }]);
 });
 
 test("hospital provider uses a POST body for location and returns only safe listing fields", async () => {
@@ -133,11 +155,12 @@ test("OpenStreetMap search falls back when the global endpoint is overloaded or 
   const endpoints: string[] = [];
   const hospitals = await searchOpenStreetMapHospitals({ query: "Chennai" }, async input => {
     endpoints.push(String(input));
-    return endpoints.length === 1
+    return endpoints.length < 3
       ? new Response("provider error html", { status: 200 })
       : new Response(JSON.stringify({ elements: [{ type: "node", id: 3, lat: 13, lon: 80, tags: { name: "Fallback Hospital" } }] }), { status: 200 });
   });
   assert.deepEqual(endpoints, [
+    "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
     "https://ovp.dresel.systems/api-as/interpreter"
   ]);
