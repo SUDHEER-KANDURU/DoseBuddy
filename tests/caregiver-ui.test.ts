@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 
 const html = await readFile(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8");
 const app = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+const locationSearch = await readFile(new URL("../DoseBuddy_frontend/location-search.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../DoseBuddy_frontend/responsive.css", import.meta.url), "utf8");
 const caregiverSupport = await readFile(new URL("../cloudflare-worker/caregiver-support.ts", import.meta.url), "utf8");
 
@@ -77,6 +78,9 @@ test("hospital UI requests location only from the explicit user action and has a
   assert.match(app, /hospital-nearby-btn[\s\S]*?getCurrentPosition/);
   assert.match(app, /hospital-search-btn[\s\S]*?sendCaregiverHospitalSearch\(\{ query:/);
   assert.match(app, /locations\/suggestions/);
+  assert.match(app, /fetchPlaceSuggestions/);
+  assert.match(locationSearch, /photon\.komoot\.io\/api/);
+  assert.match(locationSearch, /fetchPlaceSuggestions[\s\S]*?normalizePlaceSuggestions/);
   assert.match(app, /setTimeout\(loadSuggestions, 650\)/);
   assert.match(app, /ArrowDown/);
   assert.match(app, /hospital-map/);
@@ -84,7 +88,9 @@ test("hospital UI requests location only from the explicit user action and has a
   assert.match(app, /openstreetmap\.org\/export\/embed\.html/);
   assert.match(html, /city, town, village, or neighborhood/i);
   assert.match(html, /hospitals, clinics, health posts, and doctors’ offices/i);
-  assert.match(app, /Search this area on Google Maps/);
+  assert.match(app, /Open hospital results in Google Maps/);
+  assert.match(app, /Showing map results for the location instead/);
+  assert.match(app, /buildGoogleMapsHospitalEmbedUrl/);
   assert.match(app, /facilityType \|\| "Hospital"/);
   assert.match(html, /OpenStreetMap|map data/i);
 });

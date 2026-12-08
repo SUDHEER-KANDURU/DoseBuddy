@@ -1,3 +1,4 @@
+import { buildGoogleMapsHospitalEmbedUrl, buildGoogleMapsHospitalSearchUrl, fetchPlaceSuggestions } from "./location-search.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
@@ -858,15 +859,18 @@ function renderCaregiverInvitations(invites, patients) {
     if (!patients.length) patientsList.textContent = "No linked patients yet.";
 }
 
-async function sendCaregiverHospitalSearch(payload) {
+async function sendCaregiverHospitalSearch(payload, fallbackSearchText = "") {
     const results = document.getElementById("hospital-results"), status = document.getElementById("hospital-status");
     results.replaceChildren(); status.textContent = "Searching hospital listings…";
     const appendMapsFallback = () => {
-        const mapQuery = typeof payload.query === "string" ? `hospitals and clinics near ${payload.query}` : `hospitals and clinics near ${payload.latitude},${payload.longitude}`;
-        const link = document.createElement("a"); link.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "Search this area on Google Maps"; results.append(link);
+        const mapQuery = fallbackSearchText || (typeof payload.query === "string" ? payload.query : `${payload.latitude}, ${payload.longitude}`);
+        const mapFrame = document.createElement("iframe"); mapFrame.className = "hospital-map"; mapFrame.title = `Map search for hospitals near ${mapQuery}`;
+        mapFrame.loading = "eager"; mapFrame.referrerPolicy = "no-referrer"; mapFrame.src = buildGoogleMapsHospitalEmbedUrl(mapQuery);
+        const link = document.createElement("a"); link.href = buildGoogleMapsHospitalSearchUrl(mapQuery); link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "Open hospital results in Google Maps";
+        results.append(mapFrame, link);
     };
     try {
-        const response = await authFetch(`${API_BASE}/locations/hospitals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const response = await authFetch(`${API_BASE}/locations/hospitals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) });
         const data = await response.json(); if (!response.ok) throw new Error(data.message || "Hospital search is unavailable.");
         if (!data.hospitals?.length) { status.textContent = "No mapped hospitals or health centres were found. Try another nearby settlement or search the area on Google Maps."; appendMapsFallback(); return; }
         status.textContent = `${data.hospitals.length} hospital${data.hospitals.length === 1 ? "" : "s"} or nearby health facilit${data.hospitals.length === 1 ? "y" : "ies"} found. The map is centered on the first result.`;
@@ -898,7 +902,10 @@ async function sendCaregiverHospitalSearch(payload) {
             card.append(directions, mapButton); results.append(card);
             if (hospital === data.hospitals[0]) showOnMap(hospital);
         }
-    } catch (error) { status.textContent = `${error.message || "Hospital search failed."} You can still search the place on Google Maps.`; appendMapsFallback(); }
+    } catch (error) {
+        status.textContent = "The in-app hospital directory could not be reached. Showing map results for the location instead.";
+        appendMapsFallback();
+    }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -926,7 +933,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const hideSuggestions = () => { suggestionList.replaceChildren(); suggestionList.hidden = true; hospitalInput.setAttribute("aria-expanded", "false"); };
         const choosePlace = place => {
             hospitalInput.value = place.label; hideSuggestions();
-            sendCaregiverHospitalSearch({ latitude: place.latitude, longitude: place.longitude });
+            sendCaregiverHospitalSearch({ latitude: place.latitude, longitude: place.longitude }, place.label);
         };
         const autocompleteContainer = hospitalInput.closest(".hospital-autocomplete");
         const loadSuggestions = async () => {
@@ -935,14 +942,16 @@ document.addEventListener("DOMContentLoaded", () => {
             if (suggestionCache.has(query.toLocaleLowerCase())) { render(suggestionCache.get(query.toLocaleLowerCase())); return; }
             suggestionAbort?.abort(); suggestionAbort = new AbortController();
             try {
-                const response = await authFetch(`${API_BASE}/locations/suggestions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }), signal: suggestionAbort.signal });
-                const data = await response.json();
+                const suggestions = await fetchPlaceSuggestions(query, () => authFetch(`${API_BASE}/locations/suggestions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }), signal: suggestionAbort.signal }), suggestionAbort.signal);
                 if (requestId !== suggestionRequest || query !== hospitalInput.value.trim()) return;
-                if (!response.ok) { hideSuggestions(); return; }
-                const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
                 suggestionCache.set(query.toLocaleLowerCase(), suggestions);
                 render(suggestions);
-            } catch (error) { if (error.name !== "AbortError" && requestId === suggestionRequest) hideSuggestions(); }
+            } catch (error) {
+                if (error.name !== "AbortError" && requestId === suggestionRequest) {
+                    hideSuggestions();
+                    document.getElementById("hospital-status").textContent = "Place suggestions are unavailable. Press Search to open map results for the location you typed.";
+                }
+            }
         };
         const render = suggestions => {
             suggestionList.replaceChildren();
