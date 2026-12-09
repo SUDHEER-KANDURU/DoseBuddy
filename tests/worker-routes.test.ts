@@ -25,6 +25,9 @@ class RouteDbAdapter {
   commits = 0;
   rollbacks = 0;
   activePushSubscriptions: any[] = [];
+  quickSymptomRows: any[] = [];
+  quickSymptomInsertValues: unknown[] | null = null;
+  quickMedicationOwners: any[] = [{ id: 7, user_id: 1 }, { id: 8, user_id: 2 }];
   missingPushSubscriptionTable = false;
   reportMedications: any[] = [{ id: 7, name: "Current med", dosage: "5mg", start_date: "2020-01-01", end_date: null, scheduled_times: "08:00,20:00" }];
   reportDoseRows: any[] = [{ id: 4, date: utcDateOffset(-3), time: "09:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "TAKEN" }];
@@ -42,6 +45,14 @@ class RouteDbAdapter {
     }
     if (statement.includes("FROM users WHERE id=?")) {
       return [[Number(values[0]) === caregiver.id ? caregiver : this.actor], undefined];
+    }
+    if (statement.includes("FROM symptom_entries se")) return [this.quickSymptomRows, undefined];
+    if (statement.includes("SELECT id FROM medications WHERE id=? AND user_id=?")) {
+      return [this.quickMedicationOwners.filter(row => Number(row.id) === Number(values[0]) && Number(row.user_id) === Number(values[1])), undefined];
+    }
+    if (statement.startsWith("INSERT INTO symptom_entries")) {
+      this.quickSymptomInsertValues = [...values];
+      return [{ insertId: 33, affectedRows: 1 }, undefined];
     }
     if (statement.includes("SELECT id,endpoint,subscription_data FROM push_subscriptions") && this.missingPushSubscriptionTable) {
       throw Object.assign(new Error("Table 'dosebuddy_test.push_subscriptions' doesn't exist"), { code: "ER_NO_SUCH_TABLE", errno: 1146 });
@@ -128,6 +139,75 @@ test("history route returns the medicineName field used by the UI", async () => 
     dosage: "5mg",
     status: "MISSED"
   }]);
+});
+
+test("quick symptom logging lists only the authenticated patient's three newest entries", async () => {
+  const db = new RouteDbAdapter();
+  db.quickSymptomRows = [{ id: 3, symptom: "Headache", severity: 4, onsetAt: "2026-12-09T15:30:00.000Z", timeZone: "Asia/Kolkata", medicationId: 7, medicationName: "Current med", notes: null }];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/quick-symptoms", accessToken), env(db));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), db.quickSymptomRows);
+  const read = db.calls.find(([sql]) => sql.includes("FROM symptom_entries se"));
+  assert.ok(read);
+  assert.deepEqual(read[1], [patient.id]);
+  assert.match(read[0], /WHERE se\.user_id=\?/);
+  assert.match(read[0], /LIMIT 3/);
+  assert.match(read[0], /m\.user_id=se\.user_id/);
+});
+
+test("quick symptom creation validates input, owns medication links, and stores onset in UTC", async () => {
+  const db = new RouteDbAdapter();
+  db.actor = { ...patient, time_zone: "Asia/Kolkata" };
+  const { accessToken } = await login(db);
+  const valid = { symptom: " Headache ", severity: 5, onsetAt: "2020-12-09T15:30:00.000Z", medicationId: 7, notes: "Mild after lunch", userId: 2 };
+  for (const invalid of [
+    null,
+    { ...valid, symptom: "  " },
+    { ...valid, symptom: "x".repeat(121) },
+    { ...valid, severity: 0 },
+    { ...valid, severity: 11 },
+    { ...valid, severity: 4.5 },
+    { ...valid, onsetAt: "2026-02-30T08:00:00.000Z" },
+    { ...valid, onsetAt: "2099-12-10T15:30:00.000Z" },
+    { ...valid, timeZone: "Invalid/Zone" },
+    { ...valid, notes: "x".repeat(501) }
+  ]) {
+    const response = await worker.fetch(authorized("/api/quick-symptoms", accessToken, "POST", invalid), env(db));
+    assert.equal(response.status, 400, JSON.stringify(invalid));
+  }
+  assert.equal(db.quickSymptomInsertValues, null, "rejected input must not be persisted");
+
+  const created = await worker.fetch(authorized("/api/quick-symptoms", accessToken, "POST", valid), env(db));
+  assert.equal(created.status, 201);
+  assert.deepEqual(await created.json(), {
+    id: 33, symptom: "Headache", severity: 5, onsetAt: "2020-12-09T15:30:00.000Z",
+    timeZone: "Asia/Kolkata", medicationId: 7, notes: "Mild after lunch"
+  });
+  assert.deepEqual(db.quickSymptomInsertValues, [patient.id, 7, "Headache", 5, "2020-12-09 15:30:00.000", "Asia/Kolkata", "Mild after lunch"]);
+
+  db.quickSymptomInsertValues = null;
+  const crossUserMedication = await worker.fetch(authorized("/api/quick-symptoms", accessToken, "POST", { ...valid, medicationId: 8 }), env(db));
+  assert.equal(crossUserMedication.status, 400);
+  assert.equal(db.quickSymptomInsertValues, null);
+
+  const unassociated = await worker.fetch(authorized("/api/quick-symptoms", accessToken, "POST", { ...valid, medicationId: null }), env(db));
+  assert.equal(unassociated.status, 201);
+  assert.equal(db.quickSymptomInsertValues?.[1], null);
+});
+
+test("quick symptom logging is patient-only and rejects an empty JSON body", async () => {
+  const db = new RouteDbAdapter();
+  db.actor = caregiver;
+  const session = await login(db, caregiver.email);
+  const response = await worker.fetch(authorized("/api/quick-symptoms", session.accessToken), env(db));
+  assert.equal(response.status, 403);
+  db.actor = patient;
+  const { accessToken } = await login(db);
+  const empty = await worker.fetch(new Request("https://dosebuddy.test/api/quick-symptoms", {
+    method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" }, body: ""
+  }), env(db));
+  assert.equal(empty.status, 400);
 });
 
 test("health report matches the frontend DTO, date-bounds records, and uses authenticated ownership", async () => {

@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8");
+const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../DoseBuddy_frontend/style.css", import.meta.url), "utf8");
+
+test("dashboard exposes an accessible compact symptom action and latest-three region", () => {
+  assert.match(html, /id="quick-symptom-open"[^>]*aria-haspopup="dialog"/);
+  assert.match(html, /id="quick-symptom-recent"[^>]*aria-labelledby="quick-symptom-recent-title"/);
+  assert.match(html, /Recent Symptoms/);
+  assert.match(html, /id="quick-symptom-recent-content" aria-live="polite"/);
+  assert.match(app, /entries\.slice\(0, 3\)/);
+  assert.match(app, /textContent = String\(entry\.symptom/);
+  assert.match(css, /\.quick-symptom-open[\s\S]*?min-height:\s*44px/);
+});
+
+test("quick symptom form includes bounded fields, neutral copy, privacy, and save feedback", () => {
+  assert.match(html, /maxlength="120"[^>]*required/);
+  assert.match(html, /type="range" min="1" max="10" step="1" value="5"/);
+  assert.match(html, /maxlength="500"/);
+  assert.match(html, /does not determine the medical cause/);
+  assert.match(html, /not sent to the AI assistant or notifications/);
+  assert.match(html, /role="status" aria-live="polite"/);
+  assert.match(app, /Your entries are still here; you can retry/);
+  assert.match(app, /if \(quickSymptomSubmitInFlight\) return/);
+  assert.match(app, /modal\.dataset\.submitting = "true"/);
+});
+
+test("quick symptom save sends only the authenticated endpoint payload and preserves text safely", () => {
+  assert.match(app, /authFetch\(`\$\{API_BASE\}\/quick-symptoms`/);
+  assert.match(app, /JSON\.stringify\(\{ symptom, severity, onsetAt, timeZone:/);
+  assert.doesNotMatch(app, /JSON\.stringify\(\{[^}]*userId[^}]*symptom/);
+  assert.match(app, /item\.append\(title, detail\)/);
+});

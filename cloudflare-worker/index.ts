@@ -5,6 +5,7 @@ import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, trans
 import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
 import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
+import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
 
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -3040,6 +3041,47 @@ const worker = {
       // ── Protected Route Guard ───────────────────────────────────────────
       const actor = await userFor(request, env);
       if (!actor) return json({ message: "Unauthorized" }, 401);
+
+      if (path === "/api/quick-symptoms" && (request.method === "GET" || request.method === "POST")) {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Only patients can manage their symptom records" }, 403);
+        try {
+          if (request.method === "GET") {
+            const [rows] = await query<Json[]>(env,
+              `SELECT se.id,se.symptom,se.severity,
+                DATE_FORMAT(se.onset_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS onsetAt,
+                se.time_zone AS timeZone,se.medication_id AS medicationId,m.name AS medicationName,se.notes
+               FROM symptom_entries se
+               LEFT JOIN medications m ON m.id=se.medication_id AND m.user_id=se.user_id
+               WHERE se.user_id=? ORDER BY se.onset_at DESC,se.id DESC LIMIT 3`, [actor.id]);
+            return json(rows);
+          }
+
+          const { body, error } = await requestBody(request);
+          if (error) return json({ message: "Invalid JSON request body" }, 400);
+          const parsed = parseQuickSymptomInput(body, actor.time_zone);
+          if (!parsed.value) return json({ message: parsed.error || "Invalid symptom record" }, 400);
+          const input = parsed.value;
+          if (input.medicationId !== null) {
+            const [medications] = await query<Json[]>(env,
+              "SELECT id FROM medications WHERE id=? AND user_id=? LIMIT 1", [input.medicationId, actor.id]);
+            if (!medications.length) return json({ message: "Choose one of your own medications" }, 400);
+          }
+          const [insert] = await query<Json>(env,
+            `INSERT INTO symptom_entries (user_id,medication_id,symptom,severity,onset_at,time_zone,notes)
+             VALUES (?,?,?,?,?,?,?)`,
+            [actor.id, input.medicationId, input.symptom, input.severity, mysqlUtcDateTime(input.onsetAt), input.timeZone, input.notes]);
+          return json({
+            id: Number(insert.insertId), symptom: input.symptom, severity: input.severity,
+            onsetAt: input.onsetAt.toISOString(), timeZone: input.timeZone,
+            medicationId: input.medicationId, notes: input.notes
+          }, 201);
+        } catch (err) {
+          if (optionalTableMissing(err, "symptom_entries")) {
+            return json({ message: "Quick symptom logging requires the existing symptom_entries schema" }, 503);
+          }
+          throw err;
+        }
+      }
 
       // Patient-initiated links are the only caregiver authorization source.
       // Legacy users.patient_email is intentionally ignored for access control.

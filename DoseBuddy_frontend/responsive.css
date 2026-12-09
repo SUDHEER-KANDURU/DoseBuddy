@@ -2288,3 +2288,9 @@ body.dark-mode #auth-view select:focus {
   .hospital-search-row > button, .caregiver-form > button, .caregiver-access-item > button, .caregiver-update-panel > button, #hospital-results article .secondary-btn { min-height: 44px; width: 100%; }
   .caregiver-access-item { overflow-wrap: anywhere; }
 }
+@media (max-width: 600px) {
+  .quick-capture-grid { grid-template-columns: minmax(0, 1fr); }
+  .quick-symptom-wide { grid-column: 1; }
+  .quick-symptom-card-header { align-items: flex-start; gap: 10px; }
+  .quick-symptom-open { margin-top: 8px; }
+}

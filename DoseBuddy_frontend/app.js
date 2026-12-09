@@ -2,6 +2,7 @@ import { buildGoogleMapsHospitalEmbedUrl, buildGoogleMapsHospitalSearchUrl, fetc
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
+import { wallTimeToIso } from "./symptom-time.js";
 
 const API_BASE = resolveApiBase(typeof window !== "undefined" ? window.APP_CONFIG : undefined);
 const LS_CURRENT_USER_KEY = "dosebuddy_current_user";
@@ -699,6 +700,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setupBmiCalculator();
     setupVitals();
     setupDoctorHealthReport();
+    setupQuickSymptomLogging();
     setupHamburgerMenu();
     setupThemeFromStorage();
     setupNotificationsUI();
@@ -2649,6 +2651,7 @@ function isMedicationActiveToday(med, todayStr) {
 
 async function renderDashboard() {
     if (!currentUser) return;
+    refreshQuickSymptomSection();
     const renderId = ++_dashboardRenderId;
 
     console.log(`[FEAT-001 DEBUG] renderDashboard() started, renderId: ${renderId}`);
@@ -9480,6 +9483,7 @@ function closeModal(id) {
     const modal    = document.getElementById(id);
     const backdrop = document.getElementById("modal-backdrop");
     if (!modal) return;
+    if (modal.dataset.submitting === "true") return;
     modal.classList.remove("modal-open");
     const anyOpen = document.querySelectorAll(".modal.modal-open").length > 0;
     if (!anyOpen && backdrop) backdrop.classList.remove("backdrop-visible");
@@ -9487,10 +9491,218 @@ function closeModal(id) {
 }
 
 function closeAllModals() {
-    document.querySelectorAll(".modal.modal-open").forEach(m => m.classList.remove("modal-open"));
+    document.querySelectorAll(".modal.modal-open").forEach(m => {
+        if (m.dataset.submitting !== "true") m.classList.remove("modal-open");
+    });
+    if (document.querySelector(".modal.modal-open")) return;
     const backdrop = document.getElementById("modal-backdrop");
     if (backdrop) backdrop.classList.remove("backdrop-visible");
     document.body.style.overflow = "";
+}
+
+const QUICK_SYMPTOM_MODAL_ID = "quick-symptom-modal";
+let quickSymptomSubmitInFlight = false;
+
+function quickSymptomZone() {
+    const zone = String(currentUser?.timeZone || currentUser?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+    try { new Intl.DateTimeFormat("en", { timeZone: zone }); return zone; }
+    catch { return "UTC"; }
+}
+
+function setQuickSymptomStatus(message, isError = false) {
+    const status = document.getElementById("quick-capture-status");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("is-error", isError);
+}
+
+function setQuickSymptomLocalNow() {
+    const zone = quickSymptomZone();
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }).formatToParts(new Date());
+    const get = type => parts.find(part => part.type === type)?.value || "00";
+    const onset = document.getElementById("quick-symptom-onset");
+    if (onset) onset.value = `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+    const zoneNote = document.getElementById("quick-symptom-zone-note");
+    if (zoneNote) zoneNote.textContent = `Times are entered in ${zone} and stored as UTC.`;
+}
+
+async function loadQuickSymptomMedications() {
+    const select = document.getElementById("quick-symptom-medication");
+    if (!select) return;
+    select.replaceChildren(new Option("None selected", ""));
+    try {
+        const date = reminderLocalParts(new Date(), quickSymptomZone()).date;
+        let medications = Array.isArray(medsCache) ? medsCache : [];
+        if (!medications.length && currentUser?.id) {
+            const response = await authFetch(`${API_BASE}/medications/today/${encodeURIComponent(currentUser.id)}?date=${encodeURIComponent(date)}`);
+            if (response.ok) medications = await response.json();
+        }
+        for (const medication of medications) {
+            const option = new Option(String(medication.name || "Medication"), String(medication.id));
+            select.add(option);
+        }
+    } catch (error) {
+        console.warn("Could not load optional symptom medication choices", error);
+        setQuickSymptomStatus("Medication choices could not be loaded. You can still save without selecting one.", true);
+    }
+}
+
+function openQuickSymptomModal() {
+    if (!currentUser || currentUser.role?.toUpperCase() !== "PATIENT") return;
+    const form = document.getElementById("quick-symptom-capture");
+    if (!form) return;
+    form.reset();
+    quickSymptomSubmitInFlight = false;
+    const modal = document.getElementById(QUICK_SYMPTOM_MODAL_ID);
+    if (modal) modal.dataset.submitting = "false";
+    const severity = document.getElementById("quick-symptom-severity");
+    if (severity) severity.value = "5";
+    const severityValue = document.getElementById("quick-symptom-severity-value");
+    if (severityValue) severityValue.value = "5";
+    const noteCount = document.getElementById("quick-symptom-notes-count");
+    if (noteCount) noteCount.textContent = "0 / 500";
+    setQuickSymptomStatus("");
+    setQuickSymptomLocalNow();
+    openModal(QUICK_SYMPTOM_MODAL_ID);
+    setTimeout(() => document.getElementById("quick-symptom-text")?.focus(), 60);
+    loadQuickSymptomMedications();
+}
+
+function formatQuickSymptomTime(value, zone) {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "Time unavailable";
+    try {
+        return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone || "UTC" }).format(date);
+    } catch {
+        return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(date);
+    }
+}
+
+async function refreshQuickSymptomSection() {
+    const section = document.getElementById("quick-symptom-recent");
+    const content = document.getElementById("quick-symptom-recent-content");
+    const openButton = document.getElementById("quick-symptom-open");
+    if (!section || !content) return;
+    const isPatient = currentUser?.role?.toUpperCase() === "PATIENT";
+    section.hidden = !isPatient;
+    if (openButton) openButton.hidden = !isPatient;
+    if (!isPatient) return;
+    content.setAttribute("aria-busy", "true");
+    content.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted", textContent: "Loading recent records…" }));
+    try {
+        const response = await authFetch(`${API_BASE}/quick-symptoms`);
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Could not load recent symptom records.");
+        const entries = await response.json();
+        content.replaceChildren();
+        if (!Array.isArray(entries) || entries.length === 0) {
+            content.append(Object.assign(document.createElement("p"), { className: "quick-symptom-muted", textContent: "No symptoms recorded yet." }));
+            return;
+        }
+        const list = document.createElement("ul");
+        list.className = "quick-symptom-list";
+        for (const entry of entries.slice(0, 3)) {
+            const item = document.createElement("li");
+            const title = document.createElement("strong");
+            title.textContent = String(entry.symptom || "Symptom");
+            const detail = document.createElement("span");
+            detail.textContent = `Severity ${Number(entry.severity)}/10 · ${formatQuickSymptomTime(entry.onsetAt, entry.timeZone)}`;
+            item.append(title, detail);
+            if (entry.medicationName) {
+                const medication = document.createElement("span");
+                medication.className = "quick-symptom-muted";
+                medication.textContent = `Medication selected: ${entry.medicationName}`;
+                item.append(medication);
+            }
+            if (entry.notes) {
+                const notes = document.createElement("span");
+                notes.className = "quick-symptom-muted";
+                notes.textContent = String(entry.notes);
+                item.append(notes);
+            }
+            list.append(item);
+        }
+        content.append(list);
+    } catch (error) {
+        content.replaceChildren();
+        const message = document.createElement("p");
+        message.className = "quick-symptom-muted is-error";
+        message.textContent = error.message || "Could not load recent symptom records.";
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "btn btn-secondary quick-symptom-retry";
+        retry.textContent = "Retry";
+        retry.addEventListener("click", refreshQuickSymptomSection, { once: true });
+        content.append(message, retry);
+    } finally {
+        content.setAttribute("aria-busy", "false");
+    }
+}
+
+async function submitQuickSymptom(event) {
+    event.preventDefault();
+    if (quickSymptomSubmitInFlight) return;
+    const symptomField = document.getElementById("quick-symptom-text");
+    const severityField = document.getElementById("quick-symptom-severity");
+    const onsetField = document.getElementById("quick-symptom-onset");
+    const medicationField = document.getElementById("quick-symptom-medication");
+    const notesField = document.getElementById("quick-symptom-notes");
+    const symptom = symptomField?.value.trim() || "";
+    const severity = Number(severityField?.value);
+    if (!symptom || symptom.length > 120) { setQuickSymptomStatus("Enter a symptom using 1 to 120 characters.", true); symptomField?.focus(); return; }
+    if (!Number.isInteger(severity) || severity < 1 || severity > 10) { setQuickSymptomStatus("Choose a severity from 1 to 10.", true); severityField?.focus(); return; }
+    let onsetAt;
+    try {
+        onsetAt = wallTimeToIso(onsetField?.value || "", quickSymptomZone());
+    } catch (error) {
+        setQuickSymptomStatus(error.message || "Choose a valid start date and time.", true);
+        onsetField?.focus();
+        return;
+    }
+    const saveButton = document.getElementById("quick-symptom-save");
+    const modal = document.getElementById(QUICK_SYMPTOM_MODAL_ID);
+    const form = document.getElementById("quick-symptom-capture");
+    quickSymptomSubmitInFlight = true;
+    if (modal) modal.dataset.submitting = "true";
+    if (saveButton) { saveButton.disabled = true; saveButton.textContent = "Saving…"; }
+    form?.querySelectorAll("button, input, select, textarea").forEach(control => { control.disabled = true; });
+    setQuickSymptomStatus("Saving your record…");
+    try {
+        const response = await authFetch(`${API_BASE}/quick-symptoms`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ symptom, severity, onsetAt, timeZone: quickSymptomZone(), medicationId: medicationField?.value ? Number(medicationField.value) : null, notes: notesField?.value || null })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.message || "Your symptom record could not be saved. Try again.");
+        if (modal) modal.dataset.submitting = "false";
+        closeModal(QUICK_SYMPTOM_MODAL_ID);
+        showToast("Symptom record saved.", "success");
+        refreshQuickSymptomSection();
+    } catch (error) {
+        setQuickSymptomStatus(`${error.message || "Save failed."} Your entries are still here; you can retry.`, true);
+    } finally {
+        quickSymptomSubmitInFlight = false;
+        if (modal) modal.dataset.submitting = "false";
+        form?.querySelectorAll("button, input, select, textarea").forEach(control => { control.disabled = false; });
+        if (saveButton) { saveButton.disabled = false; saveButton.textContent = "Save symptom"; }
+    }
+}
+
+function setupQuickSymptomLogging() {
+    document.getElementById("quick-symptom-open")?.addEventListener("click", openQuickSymptomModal);
+    document.querySelectorAll("[data-open-quick-symptom]").forEach(button => button.addEventListener("click", openQuickSymptomModal));
+    document.getElementById("quick-symptom-capture")?.addEventListener("submit", submitQuickSymptom);
+    document.getElementById("quick-symptom-severity")?.addEventListener("input", event => {
+        const value = document.getElementById("quick-symptom-severity-value");
+        if (value) value.value = event.currentTarget.value;
+    });
+    document.getElementById("quick-symptom-notes")?.addEventListener("input", event => {
+        const count = document.getElementById("quick-symptom-notes-count");
+        if (count) count.textContent = `${event.currentTarget.value.length} / 500`;
+    });
+    document.querySelectorAll(`#${QUICK_SYMPTOM_MODAL_ID} [data-modal]`).forEach(button => button.addEventListener("click", () => closeModal(QUICK_SYMPTOM_MODAL_ID)));
 }
 
 function setupProfileDropdown() {

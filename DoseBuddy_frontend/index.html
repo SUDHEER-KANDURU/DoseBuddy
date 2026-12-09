@@ -837,6 +837,7 @@
                 <div class="greeting-left">
                     <h1 class="greeting-title" id="greeting-text">Good Morning</h1>
                     <p class="greeting-sub" id="dashboard-date">Stay on track with your medications today.</p>
+                    <button id="quick-symptom-open" class="quick-symptom-open" type="button" aria-haspopup="dialog" aria-controls="quick-symptom-modal" hidden>+ Log Symptom</button>
                     <span class="caregiver-patient-note" id="caregiver-patient-note"></span>
                 </div>
                 <div class="greeting-right">
@@ -895,6 +896,17 @@
                     </div>
                 </div>
             </div>
+
+            <section id="quick-symptom-recent" class="card quick-symptom-recent" aria-labelledby="quick-symptom-recent-title" hidden>
+                <div class="card-header quick-symptom-card-header">
+                    <div>
+                        <h2 class="card-title" id="quick-symptom-recent-title">Recent Symptoms</h2>
+                        <p class="card-subtitle">Private notes for your own reference</p>
+                    </div>
+                    <button class="btn btn-secondary quick-symptom-add" type="button" data-open-quick-symptom>+ Log Symptom</button>
+                </div>
+                <div id="quick-symptom-recent-content" aria-live="polite" aria-busy="false"></div>
+            </section>
 
             <div class="two-col-grid dashboard-main-grid">
                 <div class="card">
@@ -2361,6 +2373,51 @@
     <button class="pd-item" id="pd-privacy-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg>Privacy &amp; Security</button>
     <div class="pd-divider"></div>
     <button class="pd-item pd-logout-item" id="pd-logout-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"/></svg>Sign Out</button>
+</div>
+
+<div id="quick-symptom-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="quick-symptom-title" aria-describedby="quick-symptom-privacy">
+    <div class="modal-box quick-symptom-modal-box">
+        <div class="modal-header">
+            <div>
+                <h2 class="modal-title" id="quick-symptom-title">Log a symptom</h2>
+                <p class="modal-subtitle">A brief private record; it does not identify the cause.</p>
+            </div>
+            <button class="modal-close" type="button" data-modal="quick-symptom-modal" aria-label="Close symptom form">&times;</button>
+        </div>
+        <form id="quick-symptom-capture" novalidate>
+            <div class="modal-body quick-capture-grid">
+                <label class="quick-symptom-field quick-symptom-wide" for="quick-symptom-text">Symptom
+                    <input id="quick-symptom-text" name="symptom" type="text" maxlength="120" list="quick-symptom-suggestions" autocomplete="off" required>
+                    <datalist id="quick-symptom-suggestions">
+                        <option value="Headache"></option><option value="Nausea"></option><option value="Vomiting"></option>
+                        <option value="Dizziness"></option><option value="Fatigue"></option><option value="Fever"></option>
+                        <option value="Cough"></option><option value="Stomach pain"></option><option value="Diarrhea"></option>
+                        <option value="Constipation"></option><option value="Muscle pain"></option><option value="Other"></option>
+                    </datalist>
+                </label>
+                <label class="quick-symptom-field" for="quick-symptom-severity">Severity: <output id="quick-symptom-severity-value" for="quick-symptom-severity">5</output> / 10
+                    <input id="quick-symptom-severity" name="severity" type="range" min="1" max="10" step="1" value="5">
+                </label>
+                <label class="quick-symptom-field" for="quick-symptom-onset">When did it start?
+                    <input id="quick-symptom-onset" name="onset" type="datetime-local" required>
+                </label>
+                <p class="quick-symptom-zone quick-symptom-wide" id="quick-symptom-zone-note"></p>
+                <label class="quick-symptom-field quick-symptom-wide" for="quick-symptom-medication">Related medication <span>(optional)</span>
+                    <select id="quick-symptom-medication" name="medication"><option value="">None selected</option></select>
+                </label>
+                <label class="quick-symptom-field quick-symptom-wide" for="quick-symptom-notes">Notes <span>(optional, 500 characters maximum)</span>
+                    <textarea id="quick-symptom-notes" name="notes" rows="3" maxlength="500"></textarea>
+                    <span id="quick-symptom-notes-count" class="quick-symptom-count">0 / 500</span>
+                </label>
+                <p id="quick-symptom-privacy" class="quick-symptom-privacy quick-symptom-wide">This is a personal symptom record and does not determine the medical cause of a symptom. It is not sent to the AI assistant or notifications.</p>
+                <p id="quick-capture-status" class="quick-capture-status quick-symptom-wide" role="status" aria-live="polite"></p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" type="button" data-modal="quick-symptom-modal">Cancel</button>
+                <button id="quick-symptom-save" class="btn btn-primary" type="submit">Save symptom</button>
+            </div>
+        </form>
+    </div>
 </div>
 
 <div id="modal-backdrop" class="modal-backdrop" aria-hidden="true"></div>
