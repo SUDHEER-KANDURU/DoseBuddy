@@ -357,7 +357,18 @@ p  { color: var(--text-secondary); }
 .reports-chart-card:hover,
 .addmed-upload-card:hover,
 .addmed-form-card:hover,
-.activity-card:hover { transform: none; box-shadow: var(--shadow-md); }
+.activity-card:hover,
+.mds-card:hover,
+.adash-chart-card:hover,
+.adash-ai-insights-card:hover,
+.vitals-insights-card:hover,
+.vitals-form-card:hover,
+.vitals-charts-card:hover,
+.ai-disclaimer-card:hover,
+.ai-result-box:hover,
+.doctor-report-builder:hover,
+.hospital-finder-card:hover,
+.caregiver-panel-card:hover { transform: none; box-shadow: var(--shadow-md); }
 
 .card-header {
   display: flex; align-items: flex-start;
@@ -680,7 +691,7 @@ p  { color: var(--text-secondary); }
 .chart-container    { position: relative; height: 240px; margin-top: var(--space-3); padding: var(--space-2) 0; }
 .chart-container-lg { position: relative; height: 290px; margin-top: var(--space-3); }
 
-.activity-card { margin-bottom: var(--space-4); }
+.activity-card { margin-bottom: var(--space-6); }
 .activity-list { display: flex; flex-direction: column; gap: 0; }
 
 .activity-date-group {
@@ -2166,7 +2177,7 @@ tr.due-now { animation: pulse-row 2s ease infinite; }
 .rsc-value { font-size: 1.5rem; font-weight: 700; color: var(--text-primary); line-height: 1.1; letter-spacing: -0.02em; }
 .rsc-sub   { font-size: 0.68rem; color: var(--text-muted); margin-top: 3px; }
 
-.reports-chart-card { margin-bottom: var(--space-4); }
+.reports-chart-card { margin-bottom: var(--space-6); }
 
 .reports-chart-title-group { display: flex; align-items: center; gap: var(--space-3); }
 
@@ -2231,7 +2242,7 @@ tr.due-now { animation: pulse-row 2s ease infinite; }
 .mds-header-icon svg { width: 20px; height: 20px; }
 
 .mds-title {
-  font-size: 0.95rem; font-weight: 700;
+  font-size: 0.92rem; font-weight: 600;
   color: var(--text-primary); letter-spacing: -0.01em; margin: 0;
 }
 .mds-subtitle {
@@ -2255,16 +2266,15 @@ tr.due-now { animation: pulse-row 2s ease infinite; }
 .mds-stat-card {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   padding: var(--space-4) var(--space-3);
   display: flex; flex-direction: column; align-items: center;
   gap: var(--space-2); text-align: center;
-  transition: box-shadow var(--transition), transform var(--transition), background var(--transition);
+  transition: box-shadow var(--transition), background var(--transition);
   cursor: default;
 }
 .mds-stat-card:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
 }
 
 .mds-stat-highlight {
@@ -2318,7 +2328,7 @@ tr.due-now { animation: pulse-row 2s ease infinite; }
 .mds-chart-panel {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   padding: var(--space-4);
 }
 
@@ -2377,7 +2387,7 @@ tr.due-now { animation: pulse-row 2s ease infinite; }
 
 .mds-success-title { color: var(--success) !important; }
 
-body.dark-mode .mds-stat-card { background: #1a1a1a; }
+body.dark-mode .mds-stat-card { background: var(--bg-secondary); }
 body.dark-mode .mds-stat-highlight { background: rgba(248,113,113,0.08); border-color: #f87171; }
 body.dark-mode .mds-stat-highlight .mds-stat-value { color: #f87171; }
 body.dark-mode .mds-badge { background: rgba(248,113,113,0.12); color: #f87171; }
@@ -2386,7 +2396,7 @@ body.dark-mode .mds-rec-title { color: #f87171; }
 body.dark-mode .mds-recommendation-panel { background: rgba(248,113,113,0.08); border-color: rgba(248,113,113,0.2); }
 body.dark-mode .mds-success-panel { background: rgba(74,222,128,0.08); border-color: rgba(74,222,128,0.2); }
 body.dark-mode .mds-success-title { color: #4ade80 !important; }
-body.dark-mode .mds-chart-panel { background: #1a1a1a; }
+body.dark-mode .mds-chart-panel { background: var(--bg-secondary); }
 body.dark-mode .mds-most-missed-count { background: rgba(248,113,113,0.15); color: #f87171; }
 body.dark-mode .mds-icon-today  { background: rgba(248,113,113,0.12); color: #f87171; }
 body.dark-mode .mds-icon-week   { background: rgba(251,191,36,0.12);  color: #fbbf24; }
@@ -2441,7 +2451,7 @@ body.dark-mode .mds-card { border-top-color: #f87171; }
 .hist-legend-sep   { width: 1px; height: 16px; background: var(--border); margin: 0 var(--space-2); }
 .hist-legend-note  { font-size: 0.7rem; color: var(--text-muted); margin-left: auto; }
 
-.history-table-card { margin-bottom: var(--space-4); }
+.history-table-card { margin-bottom: var(--space-6); }
 
 .history-table th {
   padding: 10px 14px; font-size: 0.68rem; font-weight: 700;
