@@ -156,6 +156,48 @@ test("quick symptom logging lists only the authenticated patient's three newest 
   assert.match(read[0], /m\.user_id=se\.user_id/);
 });
 
+test("emergency settings and retry are patient-owned and reject unapproved recipients", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const get = await worker.fetch(authorized("/api/emergency/settings", accessToken), env(db));
+  assert.equal(get.status, 200);
+  assert.equal((await get.json() as any).settings.enabled, 0);
+  const ownerRead = db.calls.find(([sql]) => sql.includes("FROM emergency_sharing_settings s LEFT JOIN"));
+  assert.deepEqual(ownerRead?.[1], [patient.id]);
+  const noConfirmation = await worker.fetch(authorized("/api/emergency/settings", accessToken, "PUT", {
+    enabled: true, shareLocation: false, relationshipId: 4, consentVersion: 1
+  }), env(db));
+  assert.equal(noConfirmation.status, 400);
+  const otherPatientRelationship = await worker.fetch(authorized("/api/emergency/settings", accessToken, "PUT", {
+    enabled: true, shareLocation: false, relationshipId: 4, consentVersion: 1, confirmed: true
+  }), env(db));
+  assert.equal(otherPatientRelationship.status, 403);
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM caregiver_relationships WHERE id=? AND patient_id=?") && values[1] === patient.id));
+  const otherEvent = await worker.fetch(authorized("/api/emergency/retry", accessToken, "POST", {
+    eventId: "00000000-0000-4000-8000-000000000001"
+  }), env(db));
+  assert.equal(otherEvent.status, 404);
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM emergency_events WHERE id=? AND user_id=?") && values[1] === patient.id));
+  db.actor = caregiver;
+  const caregiverSession = await login(db, caregiver.email);
+  assert.equal((await worker.fetch(authorized("/api/emergency/settings", caregiverSession.accessToken), env(db))).status, 403);
+});
+
+test("location preflight uses server rules and does not create an alert", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  for (const [message, expected] of [
+    ["I have chest pain and trouble breathing", true],
+    ["I do not have chest pain", false],
+    ["What are the signs of chest pain?", false]
+  ] as const) {
+    const response = await worker.fetch(authorized("/api/emergency/assess", accessToken, "POST", { message }), env(db));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json() as any).possibleEmergency, expected);
+  }
+  assert.equal(db.calls.some(([sql]) => sql.includes("emergency_events")), false);
+});
+
 test("quick symptom creation validates input, owns medication links, and stores onset in UTC", async () => {
   const db = new RouteDbAdapter();
   db.actor = { ...patient, time_zone: "Asia/Kolkata" };

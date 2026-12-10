@@ -32,8 +32,10 @@ export function createProductionAdapter({ run, mysqlsh, wrangler, targetUri, mig
   const migration = getMigrationDefinition(migrationId);
   const activeDriftPath = driftPath ?? migration.preflightPath;
   const activePostverifyPath = postverifyPath ?? migration.postverifyPath;
-  assertTargetUri(targetUri); assertScriptPath(activeDriftPath, migrationId === "canonical" ? "10-gate-drift-readonly.sql" : "caregiver-preflight-readonly.sql");
-  assertScriptPath(activePostverifyPath, migrationId === "canonical" ? "10-postverify-v0-v9.sql" : "caregiver-postverify-readonly.sql");
+  const expectedPreflight = migrationId === "canonical" ? "10-gate-drift-readonly.sql" : `${migrationId === "emergency-sharing" ? "emergency" : "caregiver"}-preflight-readonly.sql`;
+  const expectedPostverify = migrationId === "canonical" ? "10-postverify-v0-v9.sql" : `${migrationId === "emergency-sharing" ? "emergency" : "caregiver"}-postverify-readonly.sql`;
+  assertTargetUri(targetUri); assertScriptPath(activeDriftPath, expectedPreflight);
+  assertScriptPath(activePostverifyPath, expectedPostverify);
   const inspect = async () => {
     await runChecked(run, wrangler, ["deployments", "status", "--name", "dosebuddy"], { label: "Worker deployment inspection" });
     await runChecked(run, wrangler, ["hyperdrive", "get", "18124332f92a4a538050187dc00e8a84"], { label: "Hyperdrive inspection" });

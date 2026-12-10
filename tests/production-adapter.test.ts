@@ -29,6 +29,18 @@ test("dry-run cannot invoke a subprocess", async () => {
   assert.equal(calls, 0);
 });
 
+test("emergency-sharing profile uses its own read-only gates", async () => {
+  const migration = getMigrationDefinition("emergency-sharing");
+  let calls = 0;
+  const adapter = createProductionAdapter({ ...adapterArgs(async () => { calls++; return { code: 0 }; }),
+    migrationId: migration.id, migrationPath: migration.path,
+    driftPath: String(migration.preflightPath), postverifyPath: String(migration.postverifyPath) });
+  assert.equal((await adapter.runMode("dry-run")).productionWrites, false);
+  assert.equal(calls, 0);
+  assert.throws(() => createProductionAdapter({ ...adapterArgs(async () => ({ code: 0 })), migrationId: migration.id,
+    driftPath: "C:/x/caregiver-preflight-readonly.sql", postverifyPath: String(migration.postverifyPath) }));
+});
+
 test("inspection uses explicit URI and subprocess failure remains non-writing", async () => {
   const calls: string[][] = [];
   const adapter = createProductionAdapter(adapterArgs(async (_command: string, args: string[]) => {

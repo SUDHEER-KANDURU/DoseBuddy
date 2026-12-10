@@ -11,7 +11,7 @@ test("AI chat has one bounded message scroller and a pinned composer", async () 
     source("DoseBuddy_frontend/style.css")
   ]);
   const viewStart = html.indexOf('<section id="ai-view"');
-  const view = html.slice(viewStart, html.indexOf("</section>", viewStart));
+  const view = html.slice(viewStart, html.indexOf('class="ai-disclaimer-card"', viewStart) + 100);
   const chatStart = view.indexOf('<div class="ai-chat-container">');
   const disclaimerIndex = view.indexOf('class="ai-disclaimer-card"');
   const chat = view.slice(chatStart, disclaimerIndex);

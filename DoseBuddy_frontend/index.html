@@ -2276,6 +2276,27 @@
 
             <div class="ai-chat-container">
                 <div class="ai-chat-messages" id="ai-chat-messages">
+            <section id="ai-emergency-panel" class="ai-emergency-panel" aria-labelledby="ai-emergency-title" hidden>
+                <h2 id="ai-emergency-title">Possible medical emergency</h2>
+                <p>Your message may describe a condition needing urgent care. If you are in immediate danger, contact local emergency services now. Do not wait for DoseBuddy.</p>
+                <div class="ai-emergency-actions">
+                    <button id="ai-emergency-hospitals" type="button" class="secondary-btn">Find Nearby Hospitals</button>
+                    <label for="ai-emergency-region">Emergency services region
+                        <select id="ai-emergency-region"><option value="">Choose your region</option><option value="IN">India</option></select>
+                    </label>
+                    <a id="ai-emergency-call" class="secondary-btn" href="#" hidden>Call 112</a>
+                </div>
+                <p>Directions are available on each hospital result. DoseBuddy is not an emergency response service.</p>
+                <div class="ai-emergency-caregiver">
+                    <label for="ai-emergency-caregiver-select">Approved caregiver for patient updates</label>
+                    <select id="ai-emergency-caregiver-select"><option value="">Choose an approved caregiver</option></select>
+                    <label class="ai-emergency-consent"><input id="ai-emergency-consent" type="checkbox"> I agree to send only “I may need urgent help. Please contact me.” to this caregiver. No location, conversation, or medical history is shared.</label>
+                    <button id="ai-emergency-notify" class="secondary-btn" type="button">Notify My Caregiver</button>
+                    <button id="ai-emergency-retry" class="secondary-btn" type="button" hidden>Retry caregiver alert</button>
+                    <p id="ai-emergency-status" role="status" aria-live="polite"></p>
+                </div>
+            </section>
+
                     <div class="ai-welcome-message">
                         <div class="ai-avatar">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
@@ -2520,6 +2541,19 @@
             </details>
         </div>
         <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-profile">Cancel</button><button class="modal-btn-primary" id="ps-save-btn">Save Changes</button></div>
+            <details class="profile-family-access" id="profile-emergency-access">
+                <summary><span><strong>Emergency Assistance</strong><small>Automatic caregiver alerts and location consent</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
+                <div class="profile-family-content">
+                    <p>When your chat message matches DoseBuddy's conservative possible-emergency rules, an alert can be sent automatically to one approved caregiver. This does not call emergency services or confirm they saw the alert.</p>
+                    <label for="emergency-setting-caregiver">Approved caregiver</label>
+                    <select id="emergency-setting-caregiver"><option value="">Choose an approved caregiver</option></select>
+                    <label class="caregiver-consent"><input id="emergency-setting-enabled" type="checkbox"><span>Automatically send a possible-emergency alert to this caregiver</span></label>
+                    <label class="caregiver-consent"><input id="emergency-setting-location" type="checkbox"><span>Include my current location when my browser has already granted location access and it is available. No full chat or medical history is sent.</span></label>
+                    <p>The alert shares your display name, event time, a short possible-emergency message, and a location link only when enabled and available. You can turn this off at any time. Contact emergency services directly for urgent help.</p>
+                    <button id="emergency-setting-save" class="secondary-btn" type="button">Save emergency settings</button>
+                    <p id="emergency-setting-status" role="status" aria-live="polite"></p>
+                </div>
+            </details>
     </div>
 </div>
 

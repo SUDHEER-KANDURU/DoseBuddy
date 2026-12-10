@@ -11,7 +11,7 @@ const evidence = () => ({
 });
 
 test("registry hashes both migration files independently using portable line endings", async () => {
-  for (const id of ["canonical", "caregiver-support"]) {
+  for (const id of ["canonical", "caregiver-support", "emergency-sharing"]) {
     const migration = getMigrationDefinition(id);
     assert.equal(await canonicalMigrationHash(migration.path), migration.sha256, id);
     const source = await readFile(migration.path, "utf8");

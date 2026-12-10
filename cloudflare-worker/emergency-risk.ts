@@ -1,0 +1,22 @@
+const SERIOUS_REPORTS = [
+  /\b(chest pain|chest pressure|difficulty breathing|can't breathe|cannot breathe|trouble breathing)\b/gi,
+  /\b(severe headache|worst headache|sudden headache|facial drooping|face drooping|slurred speech|speech slurred|can't speak)\b/gi,
+  /\b(weakness|numbness|paralysis)\b.{0,35}\b(one side|left side|right side)\b/gi,
+  /\b(severe allergic reaction|anaphylaxis|throat swelling|overdose|took too much|double dose)\b/gi,
+  /\b(high fever)\b.{0,35}\b(stiff neck|confusion|rash)\b/gi
+];
+
+export function detectEmergencyRisk(message: string): { level: "POSSIBLE_EMERGENCY"; source: "RULES" } | null {
+  const text = String(message || "").slice(0, 2000);
+  if (/^\s*(what (are|is|if)|how (do|can|to)|can |could |is it |tell me about|explain |symptoms of|signs of)\b/i.test(text)) return null;
+  for (const pattern of SERIOUS_REPORTS) {
+    pattern.lastIndex = 0;
+    for (const match of text.matchAll(pattern)) {
+      const before = text.slice(Math.max(0, match.index - 55), match.index).toLowerCase();
+      if (/\b(no|not|without|never|don't|do not|doesn't|does not|denies|isn't|is not)\s+(?:(?:have|having|experiencing|any|signs of)\s+)*$/.test(before)) continue;
+      if (/\b(quote|quoted|example|hypothetical|imagine|suppose)\b.{0,30}$/.test(before)) continue;
+      return { level: "POSSIBLE_EMERGENCY", source: "RULES" };
+    }
+  }
+  return null;
+}

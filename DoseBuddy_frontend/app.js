@@ -6150,6 +6150,17 @@ function syncChatInputHeight() {
 function startNewConversation() {
     const chatMessages = document.getElementById("ai-chat-messages");
     const chatInput = document.getElementById("ai-chat-input");
+    const emergencyPanel = document.getElementById("ai-emergency-panel");
+    if (emergencyPanel) emergencyPanel.hidden = true;
+    const emergencyConsent = document.getElementById("ai-emergency-consent");
+    if (emergencyConsent) emergencyConsent.checked = false;
+    emergencyAlertRequestId = null;
+    emergencyAlertAccepted = false;
+    emergencyAutoOutcome = null;
+    const emergencyRetry = document.getElementById("ai-emergency-retry");
+    if (emergencyRetry) emergencyRetry.hidden = true;
+    const emergencyNotify = document.getElementById("ai-emergency-notify");
+    if (emergencyNotify) emergencyNotify.disabled = false;
 
     // Reset conversation state.
     aiConversationState.conversationId = null;
@@ -6381,6 +6392,7 @@ async function sendChatMessage(overrideMessage) {
         // 30s > the backend's 20s callAi cap, so the Worker always responds first
         // (a real answer or a recoverable error) instead of the browser aborting
         // at the 15s authFetch default and masking the real failure.
+        const emergencyLocation = await availableEmergencyLocation(message);
         const response = await authFetch(`${API_BASE}/ai/chat`, {
             timeout: 30000,
             method: "POST",
@@ -6389,7 +6401,8 @@ async function sendChatMessage(overrideMessage) {
                 message: message,
                 conversationId: aiConversationState.conversationId,
                 conversationState: aiConversationState.state,
-                history: aiConversationState.history
+                history: aiConversationState.history,
+                emergencyLocation
             })
         });
 
@@ -6452,6 +6465,9 @@ async function sendChatMessage(overrideMessage) {
 }
 
 function handleAiResponse(data) {
+    if (data.riskSignal?.level === "POSSIBLE_EMERGENCY" || data.messageType === "URGENT_WARNING") {
+        showEmergencyAssistance(data.emergencyAlert);
+    }
     if (data.questions && data.questions.length > 0) {
         // Show interactive questions
         addChatMessage("assistant", data.message);
@@ -6461,6 +6477,203 @@ function handleAiResponse(data) {
         addChatMessage("assistant", data.message);
     }
 }
+
+const EMERGENCY_CAREGIVER_MESSAGE = "I may need urgent help. Please contact me.";
+let emergencyAlertRequestId = null;
+let emergencyAlertSending = false;
+let emergencyAlertAccepted = false;
+let emergencyAutoOutcome = null;
+let emergencySettingsLoaded = false;
+let emergencyPreviouslyEnabled = false;
+let emergencyPreviousRelationshipId = null;
+
+async function loadEmergencySettings() {
+    if (String(currentUser?.role || "").toUpperCase() !== "PATIENT") return;
+    const status = document.getElementById("emergency-setting-status");
+    const select = document.getElementById("emergency-setting-caregiver");
+    status.textContent = "Loading emergency settings…";
+    try {
+        const [settingsResponse, caregiversResponse] = await Promise.all([
+            authFetch(`${API_BASE}/emergency/settings`), authFetch(`${API_BASE}/caregiver/relationships`)
+        ]);
+        const settingsData = await settingsResponse.json();
+        const caregiversData = await caregiversResponse.json();
+        if (!settingsResponse.ok || !caregiversResponse.ok) throw new Error(settingsData.message || caregiversData.message || "Emergency settings are unavailable");
+        select.replaceChildren(new Option("Choose an approved caregiver", ""));
+        for (const row of caregiversData.relationships || []) {
+            if (row.status === "ACTIVE") select.add(new Option(row.caregiverName || row.caregiverEmail || "Approved caregiver", String(row.relationshipId)));
+        }
+        const settings = settingsData.settings || {};
+        select.value = String(settings.relationshipId || "");
+        emergencyPreviouslyEnabled = Number(settings.enabled) === 1;
+        emergencyPreviousRelationshipId = settings.relationshipId ? Number(settings.relationshipId) : null;
+        document.getElementById("emergency-setting-enabled").checked = emergencyPreviouslyEnabled;
+        document.getElementById("emergency-setting-location").checked = Number(settings.shareLocation) === 1;
+        emergencySettingsLoaded = true;
+        status.textContent = select.options.length > 1 ? "Choose your settings, then save." : "Approve a caregiver first in Caregiver & Family above.";
+    } catch (error) { emergencySettingsLoaded = false; status.textContent = error.message || "Emergency settings are unavailable."; }
+}
+
+async function availableEmergencyLocation(message) {
+    // This preflight never triggers an alert. The Worker evaluates the same
+    // conservative rules before we ask the browser for coordinates.
+    if (!/\b(chest pain|chest pressure|difficulty breathing|can'?t breathe|cannot breathe|trouble breathing|severe headache|worst headache|sudden headache|facial drooping|face drooping|slurred speech|can't speak|weakness|numbness|paralysis|anaphylaxis|throat swelling|overdose|took too much|double dose|high fever)\b/i.test(message)) return undefined;
+    try {
+        const assessment = await authFetch(`${API_BASE}/emergency/assess`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
+        if (!assessment.ok || !(await assessment.json()).possibleEmergency) return undefined;
+        const settingsResponse = await authFetch(`${API_BASE}/emergency/settings`);
+        if (!settingsResponse.ok) return undefined;
+        const { settings } = await settingsResponse.json();
+        if (!Number(settings?.enabled) || !Number(settings?.shareLocation)) return undefined;
+        const permission = await navigator.permissions?.query({ name: "geolocation" });
+        if (permission?.state !== "granted") return undefined;
+        return await new Promise(resolve => navigator.geolocation.getCurrentPosition(
+            position => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+            () => resolve(undefined), { timeout: 2000, maximumAge: 30000 }));
+    } catch { return undefined; }
+}
+
+function renderEmergencyOutcome() {
+    const status = document.getElementById("ai-emergency-status");
+    const retry = document.getElementById("ai-emergency-retry");
+    if (!status || !retry || !emergencyAutoOutcome) return;
+    const outcome = emergencyAutoOutcome;
+    retry.hidden = !(outcome.eventId && ["FAILED", "NO_SUBSCRIPTION", "ALREADY_RECORDED"].includes(outcome.status));
+    if (outcome.status === "PROVIDER_ACCEPTED") {
+        emergencyAlertAccepted = true;
+        document.getElementById("ai-emergency-notify").disabled = true;
+        status.textContent = `The push provider accepted ${outcome.acceptedSubscriptions} caregiver subscription(s). Caregiver device display is not confirmed. Call emergency services directly if needed.`;
+    } else if (outcome.status === "DISABLED") {
+        status.textContent = "Automatic caregiver alerts are off. You can enable them in Profile Settings after approving a caregiver.";
+    } else if (outcome.status === "UNAVAILABLE") {
+        status.textContent = "Automatic caregiver alerts are unavailable on this server. Contact emergency services directly if needed.";
+    } else if (outcome.status === "UNCERTAIN" || outcome.status === "ALREADY_RECORDED") {
+        document.getElementById("ai-emergency-notify").disabled = true;
+        status.textContent = "An emergency alert was already attempted. Its delivery cannot be confirmed; contact your caregiver or emergency services directly.";
+    } else {
+        status.textContent = "No caregiver alert was accepted. You can retry when a caregiver subscription is available. Contact emergency services directly if needed.";
+    }
+}
+
+function showEmergencyAssistance(outcome) {
+    const panel = document.getElementById("ai-emergency-panel");
+    if (!panel) return;
+    const firstDisplay = panel.hidden;
+    panel.hidden = false;
+    // A second urgent reply in the same chat must not silently create another alert.
+    if (!emergencyAlertRequestId) emergencyAlertRequestId = crypto.randomUUID();
+    if (firstDisplay) loadEmergencyCaregivers();
+    if (outcome) { emergencyAutoOutcome = outcome; renderEmergencyOutcome(); }
+}
+
+async function loadEmergencyCaregivers() {
+    const select = document.getElementById("ai-emergency-caregiver-select");
+    const status = document.getElementById("ai-emergency-status");
+    if (!select || !status) return;
+    select.replaceChildren(new Option("Choose an approved caregiver", ""));
+    if (currentUser?.role !== "PATIENT") {
+        status.textContent = "Caregiver alerts are available only for patient accounts. Hospital search and emergency services remain available.";
+        return;
+    }
+    try {
+        const response = await authFetch(`${API_BASE}/caregiver/relationships`);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Caregiver access is unavailable.");
+        const recipients = (data.relationships || []).filter(row => row.status === "ACTIVE" && Number(row.patientApprovedChatAlerts) === 1);
+        for (const row of recipients) select.add(new Option(row.caregiverName || "Approved caregiver", String(row.relationshipId)));
+        status.textContent = recipients.length ? "Select an approved caregiver, then confirm the exact message before sending." : "No caregiver is approved for patient updates. You can still call emergency services or search for hospitals.";
+        renderEmergencyOutcome();
+    } catch (error) {
+        status.textContent = error.message || "Caregiver access is unavailable. Hospital search remains available.";
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("profile-emergency-access")?.addEventListener("toggle", event => {
+        if (event.target.open) void loadEmergencySettings();
+    });
+    document.getElementById("emergency-setting-save")?.addEventListener("click", async () => {
+        const status = document.getElementById("emergency-setting-status");
+        const button = document.getElementById("emergency-setting-save");
+        if (!emergencySettingsLoaded || button.disabled) return;
+        const enabled = document.getElementById("emergency-setting-enabled").checked;
+        const shareLocation = document.getElementById("emergency-setting-location").checked;
+        const relationshipId = Number(document.getElementById("emergency-setting-caregiver").value);
+        if (enabled && !relationshipId) { status.textContent = "Choose an approved caregiver before enabling automatic alerts."; return; }
+        const confirmed = !enabled || (emergencyPreviouslyEnabled && emergencyPreviousRelationshipId === relationshipId) || window.confirm(
+            "Automatically notify this caregiver when DoseBuddy detects a possible emergency? Your display name, time, short alert, and optionally your location may be shared. This is not emergency response."
+        );
+        if (!confirmed) {
+            document.getElementById("emergency-setting-enabled").checked = emergencyPreviouslyEnabled;
+            status.textContent = "Automatic alerts were not enabled.";
+            return;
+        }
+        button.disabled = true;
+        try {
+            const response = await authFetch(`${API_BASE}/emergency/settings`, { method: "PUT", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ enabled, shareLocation, relationshipId, confirmed: enabled, consentVersion: 1 }) });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || "Emergency settings could not be saved");
+            emergencyPreviouslyEnabled = Number(data.settings?.enabled) === 1;
+            emergencyPreviousRelationshipId = data.settings?.relationshipId ? Number(data.settings.relationshipId) : null;
+            status.textContent = emergencyPreviouslyEnabled ? "Automatic caregiver alerts are enabled. Provider acceptance and device display are checked separately." : "Automatic caregiver alerts are disabled.";
+        } catch (error) { status.textContent = error.message || "Emergency settings could not be saved."; }
+        finally { button.disabled = false; }
+    });
+    const region = document.getElementById("ai-emergency-region");
+    const call = document.getElementById("ai-emergency-call");
+    region?.addEventListener("change", () => {
+        call.hidden = region.value !== "IN";
+        if (region.value === "IN") call.href = "tel:112";
+        else call.removeAttribute("href");
+    });
+    document.getElementById("ai-emergency-hospitals")?.addEventListener("click", () => {
+        switchView("resources-view");
+        document.getElementById("hospital-nearby-btn")?.click();
+    });
+    document.getElementById("ai-emergency-notify")?.addEventListener("click", async () => {
+        const status = document.getElementById("ai-emergency-status");
+        const relationshipId = Number(document.getElementById("ai-emergency-caregiver-select")?.value);
+        const consent = document.getElementById("ai-emergency-consent")?.checked;
+        if (emergencyAlertSending || emergencyAlertAccepted) return;
+        if (!relationshipId || !consent) { status.textContent = "Choose an approved caregiver and confirm the exact message before sending."; return; }
+        emergencyAlertSending = true;
+        const button = document.getElementById("ai-emergency-notify");
+        button.disabled = true;
+        status.textContent = "Requesting caregiver notification…";
+        try {
+            const response = await authFetch(`${API_BASE}/caregiver/chat-alerts`, {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ relationshipId, message: EMERGENCY_CAREGIVER_MESSAGE, requestId: emergencyAlertRequestId })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || "The provider did not accept a caregiver notification.");
+            emergencyAlertAccepted = true;
+            status.textContent = `Notification provider accepted ${data.acceptedSubscriptions} caregiver subscription(s). Device display is not confirmed. If you need urgent help, call emergency services directly.`;
+        } catch (error) {
+            status.textContent = `${error.message || "Caregiver notification failed."} Call emergency services directly if you need urgent help.`;
+        } finally {
+            emergencyAlertSending = false;
+            button.disabled = emergencyAlertAccepted;
+        }
+    });
+    document.getElementById("ai-emergency-retry")?.addEventListener("click", async () => {
+        const button = document.getElementById("ai-emergency-retry");
+        const status = document.getElementById("ai-emergency-status");
+        if (!emergencyAutoOutcome?.eventId || button.disabled) return;
+        button.disabled = true;
+        status.textContent = "Retrying the caregiver alert…";
+        try {
+            const response = await authFetch(`${API_BASE}/emergency/retry`, { method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ eventId: emergencyAutoOutcome.eventId }) });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || "Retry failed");
+            emergencyAutoOutcome = result;
+            renderEmergencyOutcome();
+        } catch (error) { status.textContent = `${error.message}. Contact emergency services directly if needed.`; }
+        finally { button.disabled = false; }
+    });
+});
 
 function addRetryButton(failedMessage) {
     const chatMessages = document.getElementById("ai-chat-messages");
@@ -7011,6 +7224,7 @@ async function sendOptionSelection(value) {
     showChatThinking();
 
     try {
+        const emergencyLocation = await availableEmergencyLocation(String(value));
         const response = await authFetch(`${API_BASE}/ai/chat`, {
             timeout: 30000,
             method: "POST",
@@ -7020,7 +7234,8 @@ async function sendOptionSelection(value) {
                 conversationId: aiConversationState.conversationId,
                 conversationState: aiConversationState.state,
                 history: aiConversationState.history,
-                isOptionSelection: true
+                isOptionSelection: true,
+                emergencyLocation
             })
         });
 

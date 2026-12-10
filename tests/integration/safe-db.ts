@@ -11,7 +11,7 @@ export function disposableMysqlUrl(): string | undefined {
   const explicitlyConfiguredDatabase = process.env.DOSEBUDDY_TEST_MYSQL_DATABASE;
   const allowedDatabase = database === "dosebuddy_test"
     ? (!explicitlyConfiguredDatabase || explicitlyConfiguredDatabase === database)
-    : /^dosebuddy_test_caregiver_[0-9]{8}_[a-f0-9]{8}$/.test(database) && explicitlyConfiguredDatabase === database;
+    : /^dosebuddy_test_(?:caregiver|emergency)_[0-9]{8}_[a-f0-9]{8}$/.test(database) && explicitlyConfiguredDatabase === database;
   if (parsed.protocol !== "mysql:" || parsed.hostname !== "127.0.0.1" || !allowedDatabase || !parsed.username || !parsed.password) {
     throw new Error("Refusing MySQL integration tests: target must be a credentialed loopback dosebuddy test schema explicitly allowed by this guard.");
   }

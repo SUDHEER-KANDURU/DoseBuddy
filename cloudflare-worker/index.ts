@@ -6,6 +6,8 @@ import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, n
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
 import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
 import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
+import { detectEmergencyRisk } from "./emergency-risk.ts";
+import { dispatchEmergency, emergencySettings, saveEmergencySettings, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
 
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -1241,26 +1243,15 @@ async function parsePrescriptionBatchWithAi(
 
 // ── Unified AI Assistant Functions ──────────────────────────────────────
 
-// Urgent symptom patterns for safety detection
-const URGENT_PATTERNS = [
-  /\b(chest pain|difficulty breathing|can't breathe|trouble breathing)\b/i,
-  /\b(severe headache|worst headache|sudden headache)\b/i,
-  /\b(facial drooping|face drooping|speech slurred|can't speak)\b/i,
-  /\b(weakness|numbness|paralysis)\b.*\b(one side|left side|right side)\b/i,
-  /\b(severe allergic reaction|anaphylaxis|throat swelling)\b/i,
-  /\b(overdose|took too much|double dose)\b/i,
-  /\b(high fever)\b.*\b(stiff neck|confusion|rash)\b/i
-];
-
 function containsUrgentSymptoms(message: string): boolean {
-  return URGENT_PATTERNS.some(pattern => pattern.test(message));
+  return detectEmergencyRisk(message) !== null;
 }
 
 function createUrgentWarningResponse(message: string, conversationId: string, conversationState: any): any {
   const warningMessage = "⚠️ **URGENT MEDICAL ATTENTION NEEDED**\n\n" +
     "Based on your symptoms, you should seek immediate medical care or contact emergency services.\n\n" +
     "🚨 **If this is a medical emergency:**\n" +
-    "• Call your local emergency number (911, 112, etc.)\n" +
+    "• Call your local emergency number\n" +
     "• Go to the nearest emergency room\n" +
     "• Contact your healthcare provider immediately\n\n" +
     "DoseBuddy cannot provide emergency medical assistance. Please seek professional help right away.";
@@ -1272,7 +1263,8 @@ function createUrgentWarningResponse(message: string, conversationId: string, co
     conversationState,
     message: warningMessage,
     requiresAction: true,
-    actionType: "EMERGENCY_GUIDANCE"
+    actionType: "EMERGENCY_GUIDANCE",
+    riskSignal: { level: "POSSIBLE_EMERGENCY", source: "RULES" }
   };
 }
 
@@ -3317,6 +3309,63 @@ const worker = {
         }
       }
 
+      if (path === "/api/emergency/assess" && request.method === "POST") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const { body: b, error } = await requestBody(request);
+        if (error || typeof b.message !== "string" || b.message.length > 2000) return json({ message: "Valid message is required" }, 400);
+        return json({ possibleEmergency: detectEmergencyRisk(b.message)?.level === "POSSIBLE_EMERGENCY" });
+      }
+
+      if (path === "/api/emergency/settings" && request.method === "GET") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        try {
+          const db = await getDbConnection(env);
+          try { return json({ settings: await emergencySettings(db, actor.id) }); }
+          finally { await db.end(); }
+        } catch (err) {
+          if (optionalTableMissing(err, "emergency_sharing_settings")) return json({ message: "Emergency sharing migration is required" }, 503);
+          throw err;
+        }
+      }
+
+      if (path === "/api/emergency/settings" && request.method === "PUT") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const { body: b, error } = await requestBody(request);
+        if (error || typeof b.enabled !== "boolean" || typeof b.shareLocation !== "boolean" ||
+            (b.enabled && (b.confirmed !== true || b.consentVersion !== EMERGENCY_CONSENT_VERSION)))
+          return json({ message: "Explicit, current emergency-sharing consent is required" }, 400);
+        const relationshipId = b.enabled ? Number(b.relationshipId) : null;
+        if (b.enabled && (!Number.isSafeInteger(relationshipId) || Number(relationshipId) < 1)) return json({ message: "Choose an approved caregiver" }, 400);
+        const db = await getDbConnection(env);
+        try {
+          const saved = await saveEmergencySettings(db, actor.id, b.enabled, b.shareLocation, relationshipId);
+          if (!saved) return json({ message: "Choose an approved caregiver linked to your account" }, 403);
+          return json({ settings: await emergencySettings(db, actor.id) });
+        } catch (err) {
+          if (optionalTableMissing(err, "emergency_sharing_settings") || optionalTableMissing(err, "caregiver_relationships")) return json({ message: "Emergency sharing migration is required" }, 503);
+          throw err;
+        } finally { await db.end(); }
+      }
+
+      if (path === "/api/emergency/retry" && request.method === "POST") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const { body: b, error } = await requestBody(request);
+        if (error || !/^[a-f0-9-]{36}$/i.test(String(b.eventId || ""))) return json({ message: "Valid emergency event is required" }, 400);
+        const db = await getDbConnection(env);
+        try {
+          const [events] = await query<Json[]>(db, "SELECT conversation_id FROM emergency_events WHERE id=? AND user_id=? LIMIT 1", [b.eventId, actor.id]);
+          if (!events.length) return json({ message: "Emergency event not found" }, 404);
+          const outcome = await dispatchEmergency(db, { userId: actor.id, conversationId: events[0].conversation_id,
+            displayName: actor.name || "A linked person", config: () => vapidConfig(env), forceRetry: true, location: b.location,
+            push: (subscription, payload, config) => sendWebPush(subscription, payload, config,
+              (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })) });
+          return json(outcome);
+        } catch (err) {
+          if (optionalTableMissing(err, "emergency_events")) return json({ message: "Emergency sharing migration is required" }, 503);
+          throw err;
+        } finally { await db.end(); }
+      }
+
       // Chat content is never copied from AI history. The patient supplies the
       // exact short user-reported text and explicitly initiates each alert.
       if (path === "/api/caregiver/chat-alerts" && request.method === "POST") {
@@ -3726,6 +3775,25 @@ const worker = {
 
           const chatResponse = await processUnifiedChat(env, message, conversationId, conversationState, actor, userMedications, isOptionSelection, effectiveHistory);
           chatResponse.conversationId = conversationId;
+          if (actor.role?.toUpperCase() === "PATIENT" && chatResponse.riskSignal?.level === "POSSIBLE_EMERGENCY" && chatResponse.riskSignal?.source === "RULES") {
+            // The server's structured, conservative risk signal is the only
+            // trigger. Client text, AI prose, and client-supplied risk flags
+            // cannot create an emergency event.
+            try {
+              const db = await getDbConnection(env);
+              try {
+                chatResponse.emergencyAlert = await dispatchEmergency(db, { userId: actor.id, conversationId,
+                  displayName: actor.name || "A linked person", config: () => vapidConfig(env), location: b.emergencyLocation,
+                  push: (subscription, payload, config) => sendWebPush(subscription, payload, config,
+                    (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })) });
+              } finally { await db.end(); }
+            } catch (alertError) {
+              console.warn("[Emergency] Automatic caregiver alert unavailable", alertError instanceof Error ? alertError.message : "unknown");
+              chatResponse.emergencyAlert = { status: optionalTableMissing(alertError, "emergency_sharing_settings") ||
+                optionalTableMissing(alertError, "emergency_events") || optionalTableMissing(alertError, "emergency_delivery_attempts")
+                ? "UNAVAILABLE" : "FAILED", acceptedSubscriptions: 0 };
+            }
+          }
           
           // Log activity based on intent
           const intent = chatResponse.intent || "GENERAL";
@@ -5226,6 +5294,31 @@ const worker = {
     catch (error) { console.error("[DoseBuddy Cron] Due-reminder processing failed:", error instanceof Error ? error.message : "unknown"); }
     try { await this.processMissedDoses(env, now); }
     catch (error) { console.error("[DoseBuddy Cron] Missed-dose processing failed:", error instanceof Error ? error.message : "unknown"); }
+    try { await this.processEmergencyRetries(env); }
+    catch (error) { console.error("[DoseBuddy Cron] Emergency retry processing failed:", error instanceof Error ? error.message : "unknown"); }
+  },
+
+  async processEmergencyRetries(env: Env): Promise<void> {
+    let due: Json[];
+    try {
+      [due] = await query<Json[]>(env, `SELECT DISTINCT e.user_id,e.conversation_id,u.name
+        FROM emergency_delivery_attempts a JOIN emergency_events e ON e.id=a.event_id JOIN users u ON u.id=e.user_id
+        WHERE a.outcome='RETRY' AND a.next_attempt_at<=NOW(3) AND a.attempt_count<3
+        ORDER BY e.user_id LIMIT 20`);
+    } catch (error) {
+      if (optionalTableMissing(error, "emergency_delivery_attempts") || optionalTableMissing(error, "emergency_events")) return;
+      throw error;
+    }
+    for (const row of due) {
+      const db = await getDbConnection(env);
+      try {
+        await dispatchEmergency(db, { userId: Number(row.user_id), conversationId: String(row.conversation_id),
+          displayName: String(row.name || "A linked person"), config: () => vapidConfig(env),
+          push: (subscription, payload, config) => sendWebPush(subscription, payload, config,
+            (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })) });
+      } catch (error) { console.warn("[Emergency] Retry failed", error instanceof Error ? error.message : "unknown"); }
+      finally { await db.end(); }
+    }
   },
 
   async processDueReminders(env: Env, now: Date): Promise<void> {

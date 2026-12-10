@@ -2248,6 +2248,10 @@ body.dark-mode #auth-view select:focus {
 .profile-family-chevron { color: var(--text-muted); transition: transform .18s ease; }
 .profile-family-access[open] .profile-family-chevron { transform: rotate(180deg); }
 .profile-family-content { display: grid; gap: 12px; border-top: 1px solid var(--border); padding: 16px; }
+#profile-emergency-access .profile-family-content { color: var(--text-primary); }
+#profile-emergency-access .profile-family-content p { margin: 0; color: var(--text-secondary); line-height: 1.5; }
+#emergency-setting-caregiver { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); color: var(--text-primary); }
+#emergency-setting-save { min-height: 44px; width: fit-content; }
 .profile-family-intro { margin: 0; color: var(--text-secondary); }
 .caregiver-panel-card { display: grid; gap: 14px; margin: 0; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .caregiver-panel-card[hidden], [hidden].caregiver-panel-card { display: none !important; }
@@ -2273,6 +2277,17 @@ body.dark-mode #auth-view select:focus {
 .hospital-suggestions { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: min(320px, 50vh); overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 30px rgb(0 0 0 / 22%); }
 .hospital-suggestions [role="option"] { display: block; width: 100%; min-height: 48px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }
 .hospital-suggestions [role="option"]:hover, .hospital-suggestions [role="option"]:focus-visible { background: var(--surface-hover, var(--bg)); outline: 2px solid var(--primary); }
+.ai-emergency-panel { border: 2px solid var(--danger); border-radius: 14px; background: var(--surface); padding: 16px; margin-bottom: 14px; color: var(--text-primary); }
+.ai-emergency-panel[hidden], #ai-emergency-call[hidden] { display: none !important; }
+body.view-ai #ai-view > .ai-emergency-panel:not([hidden]) { flex: 0 1 auto; min-height: 0; max-height: 42%; overflow-y: auto; }
+.ai-emergency-panel h2 { margin: 0 0 8px; }
+.ai-emergency-panel p { margin: 8px 0; }
+.ai-emergency-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.ai-emergency-panel button, .ai-emergency-panel a, .ai-emergency-panel select { min-height: 44px; }
+.ai-emergency-panel select { background: var(--bg); color: var(--text-primary); border: 1px solid var(--border); border-radius: 9px; padding: 8px; }
+.ai-emergency-caregiver { display: grid; gap: 10px; margin-top: 12px; max-width: 640px; }
+.ai-emergency-consent { display: flex; gap: 10px; align-items: flex-start; }
+.ai-emergency-consent input { width: 22px; height: 22px; flex-shrink: 0; }
 #hospital-results article { display: grid; gap: 6px; border-bottom: 1px solid var(--border); padding: 14px 0; color: var(--text-primary); }
 #hospital-results .hospital-facility-type { color: var(--accent); font-size: .9rem; font-weight: 600; margin: 0; }
 #hospital-results > a { display: inline-flex; align-items: center; min-height: 44px; }
