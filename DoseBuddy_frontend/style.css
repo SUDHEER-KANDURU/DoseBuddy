@@ -3087,8 +3087,8 @@ body.dark-mode .quick-symptom-add:focus-visible { outline-color: #00A19B; }
 .quick-symptom-list li { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border); }
 .quick-symptom-list li > span { color: var(--text-muted); }
 .quick-symptom-modal-box { max-width: min(620px, 96vw); }
-.quick-symptom-modal-box form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.quick-symptom-modal-box .modal-body { padding-bottom: var(--space-5); overflow-y: auto; }
+.quick-symptom-modal-box form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.quick-symptom-modal-box .modal-body { padding-bottom: var(--space-5); overflow-y: auto; flex: 1 1 auto; min-height: 0; }
 .quick-capture-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
 .quick-symptom-field { display: grid; gap: 5px; min-width: 0; color: var(--text-primary); font-weight: 600; }
 .quick-symptom-field > span { color: var(--text-muted); font-weight: 400; }
