@@ -2326,3 +2326,24 @@ body.view-ai #ai-view > .ai-emergency-panel:not([hidden]) { flex: 0 1 auto; min-
   .quick-symptom-modal-box .modal-body { padding-bottom: 12px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   .quick-symptom-modal-box .modal-footer { position: static; }
 }
+
+/* FEAT-001: unified button tap targets (>=44px) on touch; table actions stay compact */
+@media (max-width: 768px) {
+  .primary-btn,
+  .secondary-btn,
+  .modal-btn-primary,
+  .modal-btn-secondary,
+  .modal-btn-danger,
+  .analytics-filter-btn,
+  .vitals-period-btn,
+  .adash-vp-btn,
+  .submit-med-btn,
+  .autofill-btn,
+  .ob-next-btn,
+  .help-mailto-btn,
+  .prx-modal-add-btn,
+  .prx-modal-cancel-btn { min-height: 44px; }
+
+  /* Schedule/table action buttons stay compact (32px) so rows do not bloat */
+  .schedule-table .action-btn { min-height: 32px; }
+}
