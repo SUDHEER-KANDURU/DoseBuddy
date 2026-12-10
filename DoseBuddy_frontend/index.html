@@ -21,6 +21,8 @@
 
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="responsive.css">
+    <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+    <script defer src="vendor/leaflet/leaflet.js"></script>
 </head>
 <body>
 
@@ -2236,8 +2238,8 @@
         <section id="resources-view" class="view app-view" aria-labelledby="resources-page-title">
             <div class="page-header"><div><h1 class="page-title" id="resources-page-title">Nearby Hospitals</h1><p class="page-subtitle">Find local care locations and open them on a map.</p></div></div>
             <div class="card hospital-finder-card">
-                <h2 class="card-title">Nearby hospitals and health centres</h2><p class="card-subtitle">Listings are for location information only and are not medical advice. Your precise location is sent to a map search provider only when you choose nearby search. Results can include mapped hospitals, clinics, health posts, and doctors’ offices from OpenStreetMap when Google Places is unavailable; map coverage varies by area.</p>
-                <label for="hospital-query">Search by city, town, village, or neighborhood</label><div class="hospital-search-row"><div class="hospital-autocomplete"><input id="hospital-query" type="search" maxlength="120" placeholder="e.g. Chennai or Tirupati" role="combobox" aria-autocomplete="list" aria-controls="hospital-suggestions" aria-expanded="false" autocomplete="off"><div id="hospital-suggestions" class="hospital-suggestions" role="listbox" aria-label="Place suggestions" hidden></div></div><button type="button" id="hospital-search-btn" class="secondary-btn">Search</button><button type="button" id="hospital-nearby-btn" class="secondary-btn">Use my location</button></div>
+                <h2 class="card-title">Nearby hospitals and health centres</h2><p class="card-subtitle">Listings are for location information only and are not medical advice. A typed place is sent to the configured places provider for suggestions and search. Your current coordinates are requested and sent only after you choose nearby search. Results can include mapped hospitals, clinics, health posts, and doctors’ offices from OpenStreetMap when Google Places is unavailable; map coverage varies by area.</p>
+                <label for="hospital-query">Search by place, landmark, address, or hospital</label><div class="hospital-search-row"><div class="hospital-autocomplete"><input id="hospital-query" type="search" maxlength="120" placeholder="e.g. Chittoor or SRM University" role="combobox" aria-autocomplete="list" aria-controls="hospital-suggestions" aria-expanded="false" autocomplete="off"><div id="hospital-suggestions" class="hospital-suggestions" role="listbox" aria-label="Place suggestions" hidden></div></div><button type="button" id="hospital-search-btn" class="secondary-btn">Search</button><button type="button" id="hospital-nearby-btn" class="secondary-btn">Use my location</button></div>
                 <p id="hospital-status" class="caregiver-status" role="status" aria-live="polite"></p><div id="hospital-results" role="region" aria-label="Hospital listings and map"></div>
             </div>
             <p class="urgent-help-note"><strong>Immediate danger?</strong> Call your local emergency services now. DoseBuddy and its AI are not emergency services.</p>
@@ -2273,8 +2275,6 @@
                 </div>
             </div>
 
-            <div class="ai-chat-container">
-                <div class="ai-chat-messages" id="ai-chat-messages">
             <section id="ai-emergency-panel" class="ai-emergency-panel" aria-labelledby="ai-emergency-title" hidden>
                 <h2 id="ai-emergency-title">Possible medical emergency</h2>
                 <p>Your message may describe a condition needing urgent care. If you are in immediate danger, contact local emergency services now. Do not wait for DoseBuddy.</p>
@@ -2296,6 +2296,8 @@
                 </div>
             </section>
 
+            <div class="ai-chat-container">
+                <div class="ai-chat-messages" id="ai-chat-messages">
                     <div class="ai-welcome-message">
                         <div class="ai-avatar">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
@@ -2426,7 +2428,7 @@
                     <select id="quick-symptom-medication" name="medication"><option value="">None selected</option></select>
                 </label>
                 <label class="quick-symptom-field quick-symptom-wide" for="quick-symptom-notes">Notes <span>(optional, 500 characters maximum)</span>
-                    <textarea id="quick-symptom-notes" name="notes" rows="3" maxlength="500"></textarea>
+                    <textarea id="quick-symptom-notes" name="notes" rows="2" maxlength="500"></textarea>
                     <span id="quick-symptom-notes-count" class="quick-symptom-count">0 / 500</span>
                 </label>
                 <p id="quick-symptom-privacy" class="quick-symptom-privacy quick-symptom-wide">This is a personal symptom record and does not determine the medical cause of a symptom. It is not sent to the AI assistant or notifications.</p>
@@ -2538,8 +2540,6 @@
                     </div>
                 </div>
             </details>
-        </div>
-        <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-profile">Cancel</button><button class="modal-btn-primary" id="ps-save-btn">Save Changes</button></div>
             <details class="profile-family-access" id="profile-emergency-access">
                 <summary><span><strong>Emergency Assistance</strong><small>Automatic caregiver alerts and location consent</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
                 <div class="profile-family-content">
@@ -2553,6 +2553,8 @@
                     <p id="emergency-setting-status" role="status" aria-live="polite"></p>
                 </div>
             </details>
+        </div>
+        <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-profile">Cancel</button><button class="modal-btn-primary" id="ps-save-btn">Save Changes</button></div>
     </div>
 </div>
 

@@ -3087,8 +3087,9 @@ body.dark-mode .quick-symptom-add:focus-visible { outline-color: #00A19B; }
 .quick-symptom-list li { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border); }
 .quick-symptom-list li > span { color: var(--text-muted); }
 .quick-symptom-modal-box { max-width: min(620px, 96vw); }
-.quick-capture-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
-.quick-symptom-field { display: grid; gap: 7px; min-width: 0; color: var(--text-primary); font-weight: 600; }
+.quick-symptom-modal-box .modal-body { padding-bottom: var(--space-5); }
+.quick-capture-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.quick-symptom-field { display: grid; gap: 5px; min-width: 0; color: var(--text-primary); font-weight: 600; }
 .quick-symptom-field > span { color: var(--text-muted); font-weight: 400; }
 .quick-symptom-field input:not([type="range"]),
 .quick-symptom-field select,
@@ -3097,12 +3098,12 @@ body.dark-mode .quick-symptom-add:focus-visible { outline-color: #00A19B; }
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
   color: var(--text-primary); font: inherit;
 }
-.quick-symptom-field textarea { min-height: 84px; resize: vertical; }
+.quick-symptom-field textarea { min-height: 60px; resize: vertical; }
 .quick-symptom-field input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--primary); }
 .quick-symptom-wide { grid-column: 1 / -1; }
 .quick-symptom-zone, .quick-symptom-count { color: var(--text-muted); font-size: .88rem; margin: 0; }
 .quick-symptom-count { justify-self: end; }
-.quick-symptom-privacy { border-left: 3px solid var(--primary); padding: 8px 10px; color: var(--text-muted); font-size: .9rem; margin: 0; }
+.quick-symptom-privacy { border-left: 3px solid var(--primary); padding: 6px 10px; color: var(--text-muted); font-size: .9rem; margin: 0; }
 .quick-capture-status { min-height: 1.3em; margin: 0; color: var(--text-muted); }
 .quick-capture-status.is-error, .quick-symptom-muted.is-error { color: var(--danger); }
 .quick-symptom-modal-box .modal-footer button { min-height: 44px; }
