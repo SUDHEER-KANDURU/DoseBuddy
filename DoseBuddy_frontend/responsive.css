@@ -2307,5 +2307,5 @@ body.view-ai #ai-view > .ai-emergency-panel:not([hidden]) { flex: 0 1 auto; min-
   .quick-capture-grid { grid-template-columns: minmax(0, 1fr); }
   .quick-symptom-wide { grid-column: 1; }
   .quick-symptom-card-header { align-items: flex-start; gap: 10px; }
-  .quick-symptom-open { margin-top: 8px; }
+  .quick-symptom-add { width: 100%; margin-top: 8px; }
 }

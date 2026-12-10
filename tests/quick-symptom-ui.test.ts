@@ -6,14 +6,18 @@ const html = readFileSync(new URL("../DoseBuddy_frontend/index.html", import.met
 const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../DoseBuddy_frontend/style.css", import.meta.url), "utf8");
 
-test("dashboard exposes an accessible compact symptom action and latest-three region", () => {
-  assert.match(html, /id="quick-symptom-open"[^>]*aria-haspopup="dialog"/);
+test("dashboard exposes a single accessible symptom action in the recent symptoms card", () => {
+  assert.doesNotMatch(html, /quick-symptom-open/);
+  assert.doesNotMatch(app, /quick-symptom-open/);
+  assert.match(html, /class="btn btn-secondary quick-symptom-add" type="button" data-open-quick-symptom aria-haspopup="dialog"/);
   assert.match(html, /id="quick-symptom-recent"[^>]*aria-labelledby="quick-symptom-recent-title"/);
   assert.match(html, /Recent Symptoms/);
   assert.match(html, /id="quick-symptom-recent-content" aria-live="polite"/);
   assert.match(app, /entries\.slice\(0, 3\)/);
   assert.match(app, /textContent = String\(entry\.symptom/);
-  assert.match(css, /\.quick-symptom-open[\s\S]*?min-height:\s*44px/);
+  assert.match(css, /\.quick-symptom-add, \.quick-symptom-retry \{ min-height:\s*44px; \}/);
+  assert.match(css, /\.quick-symptom-add \{[\s\S]*?background: var\(--primary\); color: #ffffff;/);
+  assert.match(css, /body\.dark-mode \.quick-symptom-add \{[\s\S]*?background: #00A19B/);
 });
 
 test("quick symptom form includes bounded fields, neutral copy, privacy, and save feedback", () => {

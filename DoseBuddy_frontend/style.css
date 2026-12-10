@@ -3056,21 +3056,32 @@ body.dark-mode .sidebar-theme-knob {
 .modal-backdrop.backdrop-visible { display: block; }
 
 /* Dashboard quick symptom capture */
-.quick-symptom-open {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 44px; margin-top: 10px; padding: 0 16px;
-  border: 1px solid var(--primary); border-radius: 12px;
-  background: var(--primary); color: var(--on-primary, #fff);
-  font: inherit; font-weight: 650; cursor: pointer;
-}
-.quick-symptom-open:hover { filter: brightness(1.06); }
-.quick-symptom-open:focus-visible,
-.quick-symptom-modal-box :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
-.quick-symptom-recent[hidden],
-.quick-symptom-open[hidden] { display: none !important; }
+.quick-symptom-recent[hidden] { display: none !important; }
 .quick-symptom-recent { margin: 0 0 var(--space-5); padding: var(--space-4); }
 .quick-symptom-card-header { margin-bottom: 10px; }
 .quick-symptom-add, .quick-symptom-retry { min-height: 44px; }
+.quick-symptom-add {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 16px;
+  border: 1px solid var(--primary); border-radius: 12px;
+  background: var(--primary); color: #ffffff;
+  font: inherit; font-weight: 650; cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), box-shadow var(--transition);
+}
+.quick-symptom-add:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+.quick-symptom-add:active { background: var(--primary-hover); transform: translateY(1px); }
+.quick-symptom-add:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+/* Dark mode: --primary turns near-white, so pin the brand teal like .export-btn-pdf / .ai-send-btn */
+body.dark-mode .quick-symptom-add {
+  background: #00A19B; border-color: #00A19B; color: #ffffff;
+}
+body.dark-mode .quick-symptom-add:hover,
+body.dark-mode .quick-symptom-add:active {
+  background: #00b8b1; border-color: #00b8b1;
+  box-shadow: 0 4px 16px rgba(0, 161, 155, 0.35); transform: none;
+}
+body.dark-mode .quick-symptom-add:focus-visible { outline-color: #00A19B; }
+.quick-symptom-modal-box :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
 .quick-symptom-muted { color: var(--text-muted); margin: 6px 0; }
 .quick-symptom-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .quick-symptom-list li { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border); }

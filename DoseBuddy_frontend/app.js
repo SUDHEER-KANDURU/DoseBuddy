@@ -9799,11 +9799,9 @@ function formatQuickSymptomTime(value, zone) {
 async function refreshQuickSymptomSection() {
     const section = document.getElementById("quick-symptom-recent");
     const content = document.getElementById("quick-symptom-recent-content");
-    const openButton = document.getElementById("quick-symptom-open");
     if (!section || !content) return;
     const isPatient = currentUser?.role?.toUpperCase() === "PATIENT";
     section.hidden = !isPatient;
-    if (openButton) openButton.hidden = !isPatient;
     if (!isPatient) return;
     content.setAttribute("aria-busy", "true");
     content.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted", textContent: "Loading recent records…" }));
@@ -9906,7 +9904,6 @@ async function submitQuickSymptom(event) {
 }
 
 function setupQuickSymptomLogging() {
-    document.getElementById("quick-symptom-open")?.addEventListener("click", openQuickSymptomModal);
     document.querySelectorAll("[data-open-quick-symptom]").forEach(button => button.addEventListener("click", openQuickSymptomModal));
     document.getElementById("quick-symptom-capture")?.addEventListener("submit", submitQuickSymptom);
     document.getElementById("quick-symptom-severity")?.addEventListener("input", event => {

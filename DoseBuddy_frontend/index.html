@@ -837,7 +837,6 @@
                 <div class="greeting-left">
                     <h1 class="greeting-title" id="greeting-text">Good Morning</h1>
                     <p class="greeting-sub" id="dashboard-date">Stay on track with your medications today.</p>
-                    <button id="quick-symptom-open" class="quick-symptom-open" type="button" aria-haspopup="dialog" aria-controls="quick-symptom-modal" hidden>+ Log Symptom</button>
                     <span class="caregiver-patient-note" id="caregiver-patient-note"></span>
                 </div>
                 <div class="greeting-right">
@@ -897,17 +896,6 @@
                 </div>
             </div>
 
-            <section id="quick-symptom-recent" class="card quick-symptom-recent" aria-labelledby="quick-symptom-recent-title" hidden>
-                <div class="card-header quick-symptom-card-header">
-                    <div>
-                        <h2 class="card-title" id="quick-symptom-recent-title">Recent Symptoms</h2>
-                        <p class="card-subtitle">Private notes for your own reference</p>
-                    </div>
-                    <button class="btn btn-secondary quick-symptom-add" type="button" data-open-quick-symptom>+ Log Symptom</button>
-                </div>
-                <div id="quick-symptom-recent-content" aria-live="polite" aria-busy="false"></div>
-            </section>
-
             <div class="two-col-grid dashboard-main-grid">
                 <div class="card">
                     <div class="card-header">
@@ -955,6 +943,17 @@
                     </p>
                 </div>
             </div>
+
+            <section id="quick-symptom-recent" class="card quick-symptom-recent" aria-labelledby="quick-symptom-recent-title" hidden>
+                <div class="card-header quick-symptom-card-header">
+                    <div>
+                        <h2 class="card-title" id="quick-symptom-recent-title">Recent Symptoms</h2>
+                        <p class="card-subtitle">Private notes for your own reference</p>
+                    </div>
+                    <button class="btn btn-secondary quick-symptom-add" type="button" data-open-quick-symptom aria-haspopup="dialog" aria-controls="quick-symptom-modal">+ Log Symptom</button>
+                </div>
+                <div id="quick-symptom-recent-content" aria-live="polite" aria-busy="false"></div>
+            </section>
 
             <div class="streak-gamification-row" id="streak-panel">
 
