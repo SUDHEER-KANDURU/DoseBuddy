@@ -538,13 +538,22 @@ body.dark-mode .doctor-report-builder { color-scheme:dark; }
   .vitals-period-btn,
   .hist-add-btn,
   .ai-search-btn,
-  .calculate-btn         { min-height: 44px; }
+  .calculate-btn,
+  .analytics-filter-btn,
+  .adash-vp-btn,
+  .submit-med-btn,
+  .ob-next-btn,
+  .help-mailto-btn,
+  .prx-modal-add-btn,
+  .prx-modal-cancel-btn  { min-height: 44px; }
 
   /* sidebar-link sizing is handled in FIX 2 with compact values */
 
   .icon-btn          { width: 40px; height: 40px; }
   .user-avatar-btn   { width: 36px; height: 36px; }
   .action-btn        { min-height: 36px; }
+  /* Schedule/table action buttons stay compact so rows do not bloat */
+  .schedule-table .action-btn { min-height: 32px; }
 
   /* inputs are easy to tap */
   .form-group input,
@@ -2327,23 +2336,3 @@ body.view-ai #ai-view > .ai-emergency-panel:not([hidden]) { flex: 0 1 auto; min-
   .quick-symptom-modal-box .modal-footer { position: static; }
 }
 
-/* FEAT-001: unified button tap targets (>=44px) on touch; table actions stay compact */
-@media (max-width: 768px) {
-  .primary-btn,
-  .secondary-btn,
-  .modal-btn-primary,
-  .modal-btn-secondary,
-  .modal-btn-danger,
-  .analytics-filter-btn,
-  .vitals-period-btn,
-  .adash-vp-btn,
-  .submit-med-btn,
-  .autofill-btn,
-  .ob-next-btn,
-  .help-mailto-btn,
-  .prx-modal-add-btn,
-  .prx-modal-cancel-btn { min-height: 44px; }
-
-  /* Schedule/table action buttons stay compact (32px) so rows do not bloat */
-  .schedule-table .action-btn { min-height: 32px; }
-}
