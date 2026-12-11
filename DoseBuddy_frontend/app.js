@@ -12771,7 +12771,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (notifPanel) {
         notifPanel.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
-                notifPanel.style.display = 'none';
+                notifPanel.classList.remove('notif-panel-open');
+                notifPanel.setAttribute('aria-hidden', 'true');
+                document.getElementById('notification-bell')?.setAttribute('aria-expanded', 'false');
                 document.getElementById('notification-bell')?.focus();
             }
 
