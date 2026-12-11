@@ -1,0 +1,5 @@
+.wrangler/
+dist/
+wrangler.jsonc
+netlify.toml
+.assetsignore

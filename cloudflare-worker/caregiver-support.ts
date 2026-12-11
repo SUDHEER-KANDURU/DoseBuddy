@@ -47,6 +47,7 @@ export async function caregiverHasPermission(
 
 export interface HospitalSearchInput {
   query?: string;
+  placeId?: string;
   latitude?: number;
   longitude?: number;
 }
@@ -72,6 +73,7 @@ export function buildPatientApprovedUpdatePayload(message: string, relationshipI
 export function validateHospitalSearch(value: unknown): HospitalSearchInput | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;
+  if (typeof input.placeId === "string" && /^[A-Za-z0-9_-]{10,256}$/.test(input.placeId)) return { placeId: input.placeId };
   if (typeof input.query === "string") {
     const query = input.query.trim();
     if (query.length < 2 || query.length > 120) return null;
@@ -99,21 +101,19 @@ export async function searchOpenStreetMapPlaces(query: string, fetcher: typeof f
   url.searchParams.set("lang", "en");
   const response = await fetcher(url, {
     headers: { accept: "application/geo+json, application/json", "user-agent": "DoseBuddy/1.0 (place suggestions)" },
-    signal: AbortSignal.timeout(5_000)
+    signal: AbortSignal.timeout(8_000)
   });
   if (!response.ok) throw new Error("PLACES_PROVIDER_FAILED");
   const body = await response.json() as { features?: any[] };
-  const allowedPlaces = new Set(["city", "town", "village", "hamlet", "locality", "suburb", "neighbourhood", "isolated_dwelling"]);
   const seen = new Set<string>();
   return (Array.isArray(body.features) ? body.features : []).flatMap(feature => {
     const properties = feature?.properties || {};
     const placeType = String(properties.osm_value || properties.type || "").toLowerCase();
-    if (properties.osm_key && properties.osm_key !== "place") return [];
-    if (!allowedPlaces.has(placeType)) return [];
+    if (!properties.name && !properties.street) return [];
     const coordinates = feature?.geometry?.coordinates;
-    const longitude = Number(coordinates?.[0]), latitude = Number(coordinates?.[1]);
+    const longitude = coordinates?.[0], latitude = coordinates?.[1];
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return [];
-    const label = [properties.name, properties.district, properties.city, properties.state, properties.country]
+    const label = [properties.name || properties.street, properties.street, properties.district, properties.city, properties.state, properties.country]
       .filter((part, index, all) => typeof part === "string" && part.trim() && all.indexOf(part) === index)
       .join(", ");
     if (!label) return [];
@@ -124,31 +124,78 @@ export async function searchOpenStreetMapPlaces(query: string, fetcher: typeof f
   }).slice(0, 6);
 }
 
+export async function searchGooglePlaceSuggestions(apiKey: string, query: string, fetcher: typeof fetch = fetch) {
+  const response = await fetcher("https://places.googleapis.com/v1/places:autocomplete", {
+    method: "POST", signal: AbortSignal.timeout(6000),
+    headers: { "content-type": "application/json", "X-Goog-Api-Key": apiKey,
+      "X-Goog-FieldMask": "suggestions.placePrediction.placeId,suggestions.placePrediction.text.text" },
+    body: JSON.stringify({ input: query })
+  });
+  if (!response.ok) throw new Error(response.status === 429 ? "PLACES_RATE_LIMITED" : [401, 403].includes(response.status) ? "PLACES_CONFIGURATION_ERROR" : "PLACES_PROVIDER_FAILED");
+  const data = await response.json() as { suggestions?: any[] };
+  if (!data || typeof data !== "object" || (data.suggestions !== undefined && !Array.isArray(data.suggestions))) throw new Error("PLACES_MALFORMED_RESPONSE");
+  return (data.suggestions || []).flatMap(item => {
+    const placeId = item?.placePrediction?.placeId;
+    const label = item?.placePrediction?.text?.text;
+    return typeof placeId === "string" && /^[A-Za-z0-9_-]{10,256}$/.test(placeId) && typeof label === "string" && label.trim()
+      ? [{ placeId, label: label.trim(), provider: "google-places" }] : [];
+  }).slice(0, 5);
+}
+
+export async function resolveGooglePlace(apiKey: string, placeId: string, fetcher: typeof fetch = fetch) {
+  const response = await fetcher(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+    headers: { "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": "id,displayName,formattedAddress,location" },
+    signal: AbortSignal.timeout(6000)
+  });
+  if (!response.ok) throw new Error(response.status === 429 ? "PLACES_RATE_LIMITED" : [401, 403].includes(response.status) ? "PLACES_CONFIGURATION_ERROR" : "PLACES_PROVIDER_FAILED");
+  const place = await response.json() as any;
+  const latitude = place?.location?.latitude, longitude = place?.location?.longitude;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) throw new Error("PLACES_MALFORMED_RESPONSE");
+  return { latitude, longitude, label: String(place.formattedAddress || place.displayName?.text || "Selected location") };
+}
+
 export async function searchGoogleHospitals(
   apiKey: string,
   input: HospitalSearchInput,
   fetcher: typeof fetch = fetch
 ) {
   if (!apiKey.trim()) throw new Error("HOSPITALS_NOT_CONFIGURED");
-  const textQuery = input.query || "Hospitals near my current location";
-  const payload: Record<string, unknown> = { textQuery };
+  const textQuery = input.query ? `hospitals near ${input.query}` : "hospitals";
+  const payload: Record<string, unknown> = { textQuery, pageSize: 20 };
   if (input.latitude !== undefined && input.longitude !== undefined) {
     payload.locationBias = {
-      circle: { center: { latitude: input.latitude, longitude: input.longitude }, radius: 5000 }
+      circle: { center: { latitude: input.latitude, longitude: input.longitude }, radius: 10000 }
     };
   }
-  const response = await fetcher("https://places.googleapis.com/v1/places:searchText", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "X-Goog-Api-Key": apiKey,
-      "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.location,places.nationalPhoneNumber,places.googleMapsUri"
-    },
-    body: JSON.stringify(payload)
-  });
-  if (!response.ok) throw new Error("HOSPITALS_PROVIDER_FAILED");
-  const body = await response.json() as { places?: any[] };
-  return (Array.isArray(body.places) ? body.places : []).slice(0, 10).map(place => {
+  const found: any[] = [];
+  const seen = new Set<string>();
+  let pageToken: string | undefined;
+  // Text Search (New) caps results at three pages. Fetch once per user search,
+  // then let the frontend reveal the returned results in groups of five.
+  for (let page = 0; page < 3; page++) {
+    const response = await fetcher("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.nationalPhoneNumber,places.googleMapsUri,places.rating,places.currentOpeningHours.openNow,nextPageToken"
+      },
+      body: JSON.stringify(pageToken ? { ...payload, pageToken } : payload), signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) {
+      if (found.length) break; // Retain validated first-page results if a later page fails.
+      throw new Error(response.status === 429 ? "HOSPITALS_RATE_LIMITED" : [401, 403].includes(response.status) ? "HOSPITALS_CONFIGURATION_ERROR" : "HOSPITALS_PROVIDER_FAILED");
+    }
+    const body = await response.json() as { places?: any[]; nextPageToken?: string };
+    if (!body || typeof body !== "object" || (body.places !== undefined && !Array.isArray(body.places))) throw new Error("HOSPITALS_MALFORMED_RESPONSE");
+    for (const place of body.places || []) {
+      const key = String(place?.id || `${place?.displayName?.text}@${place?.location?.latitude},${place?.location?.longitude}`);
+      if (!seen.has(key)) { found.push(place); seen.add(key); }
+    }
+    pageToken = typeof body.nextPageToken === "string" && body.nextPageToken.length <= 2048 ? body.nextPageToken : undefined;
+    if (!pageToken) break;
+  }
+  return found.map(place => {
     const latitude = Number.isFinite(place?.location?.latitude) ? place.location.latitude : null;
     const longitude = Number.isFinite(place?.location?.longitude) ? place.location.longitude : null;
     let distanceKm: number | null = null;
@@ -165,7 +212,10 @@ export async function searchGoogleHospitals(
     longitude,
     distanceKm,
     phone: typeof place?.nationalPhoneNumber === "string" ? place.nationalPhoneNumber.slice(0, 40) : null,
-    mapsUrl: typeof place?.googleMapsUri === "string" && place.googleMapsUri.startsWith("https://") ? place.googleMapsUri : null
+    mapsUrl: typeof place?.googleMapsUri === "string" && place.googleMapsUri.startsWith("https://") ? place.googleMapsUri : null,
+    placeId: typeof place?.id === "string" ? place.id : null,
+    rating: typeof place?.rating === "number" && place.rating >= 0 && place.rating <= 5 ? place.rating : null,
+    openNow: typeof place?.currentOpeningHours?.openNow === "boolean" ? place.currentOpeningHours.openNow : null
     };
   });
 }

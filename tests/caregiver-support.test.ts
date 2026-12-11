@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, searchGoogleHospitals, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "../cloudflare-worker/caregiver-support.ts";
+import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, resolveGooglePlace, searchGoogleHospitals, searchGooglePlaceSuggestions, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "../cloudflare-worker/caregiver-support.ts";
 
 test("caregiver permissions reject unknown values and default every omitted grant to off", () => {
   assert.equal(validateCaregiverPermissions(null), null);
@@ -55,7 +55,10 @@ test("place autocomplete resolves village suggestions to coordinates with safe d
   });
   assert.match(requestUrl, /^https:\/\/photon\.komoot\.io\/api\//);
   assert.match(requestUrl, /q=my\+small\+village/);
-  assert.deepEqual(suggestions, [{ label: "Small Village, Local District, Andhra Pradesh, India", latitude: 13.6, longitude: 79.4, placeType: "village" }]);
+  assert.deepEqual(suggestions, [
+    { label: "Small Village, Local District, Andhra Pradesh, India", latitude: 13.6, longitude: 79.4, placeType: "village" },
+    { label: "Unrelated road", latitude: 13.61, longitude: 79.41, placeType: "residential" }
+  ]);
 });
 
 test("hospital provider uses a POST body for location and returns only safe listing fields", async () => {
@@ -74,8 +77,46 @@ test("hospital provider uses a POST body for location and returns only safe list
   assert.equal(JSON.parse(String(sent?.body)).locationBias.circle.center.latitude, 13.08);
   assert.deepEqual(results[0], {
     name: "Test Hospital", address: "Test Road", latitude: 13.1, longitude: 80.3,
-    distanceKm: 3.9, phone: "+91 5550000000", mapsUrl: "https://maps.google.com/test"
+    distanceKm: 3.9, phone: "+91 5550000000", mapsUrl: "https://maps.google.com/test", placeId: null, rating: null, openNow: null
   });
+});
+
+test("Google autocomplete accepts general places and resolves the selected place", async () => {
+  const suggestions = await searchGooglePlaceSuggestions("test-key", "Railway station", async (url, init) => {
+    assert.match(String(url), /places:autocomplete$/);
+    assert.equal(JSON.parse(String(init?.body)).input, "Railway station");
+    return Response.json({ suggestions: [{ placePrediction: { placeId: "ChIJ1234567890", text: { text: "Railway Station, Chittoor" } } }] });
+  });
+  assert.deepEqual(suggestions, [{ placeId: "ChIJ1234567890", label: "Railway Station, Chittoor", provider: "google-places" }]);
+  const place = await resolveGooglePlace("test-key", suggestions[0].placeId, async url => {
+    assert.match(String(url), /ChIJ1234567890$/);
+    return Response.json({ formattedAddress: "Railway Station, Chittoor", location: { latitude: 13.2, longitude: 79.1 } });
+  });
+  assert.deepEqual(place, { label: "Railway Station, Chittoor", latitude: 13.2, longitude: 79.1 });
+});
+
+test("provider empty, rate limited, and malformed responses remain distinct", async () => {
+  assert.deepEqual(await searchGooglePlaceSuggestions("key", "Apollo", async () => Response.json({})), []);
+  await assert.rejects(searchGooglePlaceSuggestions("key", "Apollo", async () => new Response("", { status: 429 })), /PLACES_RATE_LIMITED/);
+  await assert.rejects(searchGooglePlaceSuggestions("key", "Apollo", async () => new Response("", { status: 403 })), /PLACES_CONFIGURATION_ERROR/);
+  await assert.rejects(searchGooglePlaceSuggestions("key", "Apollo", async () => Response.json({ suggestions: {} })), /PLACES_MALFORMED_RESPONSE/);
+  assert.deepEqual(await searchGoogleHospitals("key", { query: "Chittoor" }, async () => Response.json({})), []);
+  await assert.rejects(searchGoogleHospitals("key", { query: "Chittoor" }, async () => new Response("", { status: 429 })), /HOSPITALS_RATE_LIMITED/);
+  await assert.rejects(searchGoogleHospitals("key", { query: "Chittoor" }, async () => Response.json({ places: {} })), /HOSPITALS_MALFORMED_RESPONSE/);
+});
+
+test("hospital Text Search follows provider page tokens once and removes duplicate places", async () => {
+  const requests: any[] = [];
+  const hospitals = await searchGoogleHospitals("key", { latitude: 13.2, longitude: 79.1 }, async (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return Response.json(requests.length === 1
+      ? { places: [{ id: "ChIJ1234567890", displayName: { text: "A" }, location: { latitude: 13.2, longitude: 79.1 } }], nextPageToken: "second-page" }
+      : { places: [{ id: "ChIJ1234567890", displayName: { text: "A" } }, { id: "ChIJ0987654321", displayName: { text: "B" }, location: { latitude: 13.3, longitude: 79.2 } }] });
+  });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].pageToken, "second-page");
+  assert.equal(hospitals.length, 2);
+  assert.deepEqual(hospitals.map(row => row.name), ["A", "B"]);
 });
 
 test("caregiver notification payloads disclose only generic missed-dose text or an explicit patient update", () => {

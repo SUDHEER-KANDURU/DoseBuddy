@@ -254,6 +254,9 @@ test("quick symptom logging is patient-only and rejects an empty JSON body", asy
 
 test("health report matches the frontend DTO, date-bounds records, and uses authenticated ownership", async () => {
   const db = new RouteDbAdapter();
+  // Generate its range in the same saved timezone the Worker uses; UTC and
+  // India can differ by a calendar date near midnight.
+  db.actor = { ...patient, time_zone: "Asia/Kolkata" };
   const to = dateOffsetInZone(0, "Asia/Kolkata");
   const from = dateOffsetInZone(-6, "Asia/Kolkata");
   db.reportDoseRows = [
@@ -263,7 +266,7 @@ test("health report matches the frontend DTO, date-bounds records, and uses auth
   ];
   const { accessToken } = await login(db);
   const response = await worker.fetch(authorized(`/api/health-reports?from=${from}&to=${to}`, accessToken), env(db));
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
   const report = await response.json() as any;
   assert.equal(report.from, from);
   assert.equal(report.to, to);
@@ -1362,6 +1365,48 @@ test("place suggestions endpoint is authenticated, validated, and returns settle
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("Google place selection resolves coordinates before hospital discovery", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  const seen: string[] = [];
+  globalThis.fetch = async (input: any, init?: RequestInit) => {
+    const url = String(input); seen.push(url);
+    if (url.endsWith("/ChIJ1234567890")) return Response.json({ formattedAddress: "SRM University, Chennai", location: { latitude: 12.82, longitude: 80.04 } });
+    if (url.endsWith("places:searchText")) {
+      assert.deepEqual((JSON.parse(String(init?.body)) as any).locationBias.circle.center, { latitude: 12.82, longitude: 80.04 });
+      return Response.json({ places: [{ id: "ChIJ0987654321", displayName: { text: "Test Hospital" }, formattedAddress: "Test Road", location: { latitude: 12.83, longitude: 80.05 } }] });
+    }
+    throw new Error("Unexpected provider URL");
+  };
+  try {
+    const response = await worker.fetch(authorized("/api/locations/hospitals", accessToken, "POST", { placeId: "ChIJ1234567890" }), env(db, { GOOGLE_PLACES_API_KEY: "mock-only" }));
+    assert.equal(response.status, 200);
+    const body = await response.json() as any;
+    assert.equal(body.searchLocation.label, "SRM University, Chennai");
+    assert.equal(body.hospitals[0].name, "Test Hospital");
+    assert.equal(body.hospitals[0].distanceKm, 1.6);
+    assert.equal(seen.length, 2);
+    const noKey = await worker.fetch(authorized("/api/locations/hospitals", accessToken, "POST", { placeId: "ChIJ1234567890" }), env(db));
+    assert.equal(noKey.status, 503);
+    assert.equal((await noKey.json() as any).code, "PLACES_NOT_CONFIGURED");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("place provider outage gives a safe 502 without leaking provider details", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("private provider detail"); };
+  try {
+    const response = await worker.fetch(authorized("/api/locations/suggestions", accessToken, "POST", { query: "Chittoor" }), env(db));
+    assert.equal(response.status, 502);
+    const body = await response.json() as any;
+    assert.equal(body.code, "PLACES_PROVIDER_UNAVAILABLE");
+    assert.doesNotMatch(JSON.stringify(body), /private provider detail/);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("health endpoint tolerates a legacy schema missing the delivery-attempts table", async () => {

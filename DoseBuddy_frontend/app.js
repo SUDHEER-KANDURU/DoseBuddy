@@ -2770,7 +2770,7 @@ async function renderDashboard() {
         // BATCH2: Show table skeleton while fetching
         if (tbody && scheduleTable) {
             scheduleTable.style.display = "";
-            tbody.innerHTML = [1,2,3].map(() => <tr class="schedule-skeleton"><td><span style="width:70%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:40%"></span></td><td><span style="width:30%"></span></td></tr>).join("");
+            tbody.innerHTML = [1,2,3].map(() => `<tr class="schedule-skeleton"><td><span style="width:70%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:40%"></span></td><td><span style="width:30%"></span></td></tr>`).join("");
             noMedsMsg.style.display = "none";
         }
                 console.log(`[FEAT-001 DEBUG] Starting Promise.allSettled for logs and medications...`);
@@ -13111,4 +13111,3 @@ document.addEventListener('DOMContentLoaded', () => {
 /* ═══════════════════════════════════════════════════════════════
    END BATCH 3 ACCESSIBILITY ADDITIONS
    ═══════════════════════════════════════════════════════════════ */
-});
