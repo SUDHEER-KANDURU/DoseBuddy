@@ -35,3 +35,20 @@ FROM information_schema.innodb_trx;
 SELECT COUNT(*) AS metadata_locks
 FROM performance_schema.metadata_locks
 WHERE OBJECT_SCHEMA = DATABASE() AND LOCK_STATUS = 'PENDING';
+
+-- Aggregate gate diagnostics make a failed preflight condition unambiguous.
+SELECT
+  (SELECT COUNT(*) FROM information_schema.tables
+   WHERE table_schema = DATABASE()
+     AND table_name IN ('users','dose_occurrences','push_subscriptions')) AS prerequisite_tables,
+  (SELECT COUNT(*) FROM information_schema.columns
+   WHERE table_schema = DATABASE()
+     AND ((table_name = 'users' AND column_name = 'id')
+       OR (table_name = 'dose_occurrences' AND column_name IN ('id','user_id'))
+       OR (table_name = 'push_subscriptions' AND column_name IN ('id','user_id')))) AS required_columns,
+  (SELECT COUNT(*) FROM information_schema.tables
+   WHERE table_schema = DATABASE()
+     AND table_name IN ('caregiver_invitations','caregiver_relationships','caregiver_alert_attempts')) AS existing_caregiver_tables,
+  (SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_mysql_thread_id <> CONNECTION_ID()) AS open_transactions,
+  (SELECT COUNT(*) FROM performance_schema.metadata_locks
+   WHERE object_schema = DATABASE() AND lock_status = 'PENDING') AS pending_metadata_locks;
