@@ -2249,6 +2249,869 @@ body.dark-mode #auth-view select:focus {
     padding: 8px 0 !important;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   BATCH 3: RESPONSIVE DESIGN & ACCESSIBILITY
+   Phase 1–7 comprehensive improvements
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── PHASE 1: Responsive Layout Audit Fixes ────────────────────── */
+
+/* Prevent any element from causing horizontal overflow */
+@media (max-width: 768px) {
+  .card,
+  .page-header,
+  .greeting-row,
+  .stats-row,
+  .two-col-grid,
+  .dashboard-main-grid,
+  .chart-container,
+  .table-wrapper,
+  .modal-body,
+  .notif-panel,
+  .profile-dropdown {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Ensure all text wraps properly */
+  .page-title,
+  .page-subtitle,
+  .card-title,
+  .greeting-title,
+  .modal-title {
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+    hyphens: auto;
+  }
+
+  /* Charts must remain visible and not collapse */
+  .chart-container canvas {
+    min-height: 160px !important;
+  }
+
+  /* Hospital search and map must fit viewport */
+  .hospital-map {
+    max-width: 100%;
+    height: clamp(240px, 35vh, 400px);
+  }
+
+  .hospital-results-list {
+    max-width: 100%;
+  }
+
+  /* Emergency panel must fit and scroll internally */
+  .ai-emergency-panel {
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  /* Notification panel must stay within viewport */
+  .notif-panel {
+    max-height: calc(100vh - var(--topnav-h) - 24px);
+    overflow-y: auto;
+  }
+}
+
+/* Additional small-screen layout fixes */
+@media (max-width: 480px) {
+  /* Prevent stat cards from shrinking text too much */
+  .stat-label,
+  .rsc-label {
+    font-size: 0.65rem;
+    white-space: normal;
+  }
+
+  /* Ensure action buttons in tables remain tappable */
+  .action-cell {
+    min-width: 100%;
+  }
+
+  /* Modal forms must fit */
+  .modal-form-grid {
+    grid-template-columns: 1fr !important;
+    gap: var(--space-2);
+  }
+
+  /* Medication upload dropzone */
+  .upload-dropzone {
+    padding: var(--space-3);
+  }
+
+  /* Reports page export controls */
+  .export-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .export-btn {
+    width: 100%;
+  }
+}
+
+/* ── PHASE 2: Mobile Experience Enhancements ───────────────────── */
+
+/* Ensure minimum 44px touch targets for all interactive elements */
+@media (max-width: 768px) {
+  /* Primary interactive controls */
+  .primary-btn,
+  .secondary-btn,
+  .modal-btn-primary,
+  .modal-btn-secondary,
+  .modal-btn-danger,
+  .upload-browse-btn,
+  .autofill-btn,
+  .submit-med-btn,
+  .export-btn,
+  .hist-add-btn,
+  .ai-search-btn,
+  .calculate-btn,
+  .help-mailto-btn {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+
+  /* Form inputs must be easy to tap */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea,
+  .bmi-input,
+  .ai-input {
+    min-height: 44px;
+    font-size: 16px; /* Prevent iOS zoom */
+    padding: 10px 12px;
+  }
+
+  /* Tab controls */
+  .tab-btn,
+  .vitals-period-btn,
+  .analytics-filter-btn {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+
+  /* Ensure comfortable spacing between adjacent tap targets */
+  .action-cell {
+    gap: 10px;
+  }
+
+  .export-controls,
+  .vitals-header-right,
+  .reports-header-right {
+    gap: 10px;
+  }
+
+  /* Hospital and location buttons */
+  #hospital-search-btn,
+  #hospital-nearby-btn,
+  .hospital-show-more {
+    min-height: 44px;
+  }
+
+  /* Caregiver and emergency buttons */
+  .caregiver-panel-card button,
+  .ai-emergency-panel button {
+    min-height: 44px;
+  }
+}
+
+/* Modal forms on mobile */
+@media (max-width: 480px) {
+  /* Readable text without zooming */
+  .modal-body {
+    font-size: 0.9rem;
+    line-height: 1.6;
+  }
+
+  /* Form labels must be readable */
+  .form-group label,
+  .modal-body label {
+    font-size: 0.85rem;
+    margin-bottom: 6px;
+  }
+
+  /* Hospital result cards need proper spacing */
+  .hospital-result-card {
+    padding: var(--space-4);
+  }
+
+  .hospital-result-card h4 {
+    font-size: 0.95rem;
+    margin-bottom: 6px;
+  }
+
+  .hospital-result-card p {
+    font-size: 0.82rem;
+    line-height: 1.5;
+  }
+}
+
+/* ── PHASE 3: Keyboard Accessibility (CSS portion) ─────────────── */
+
+/* Visible focus indicators for all interactive elements */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.sidebar-link:focus-visible,
+.icon-btn:focus-visible,
+.user-avatar-btn:focus-visible,
+.notif-item:focus-visible,
+.hospital-result-card:focus-visible,
+.caregiver-access-item:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* Dark mode focus rings */
+body.dark-mode button:focus-visible,
+body.dark-mode a:focus-visible,
+body.dark-mode .sidebar-link:focus-visible,
+body.dark-mode .icon-btn:focus-visible {
+  outline-color: #00d4cc;
+}
+
+/* Skip link must be visible when focused */
+.skip-link:focus {
+  clip: auto;
+  clip-path: none;
+  left: var(--space-3);
+  top: var(--space-3);
+  z-index: 9999;
+}
+
+/* Modal close button focus */
+.modal-close:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Table action buttons focus */
+.action-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* Notification items focus */
+.notif-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+/* Profile dropdown items focus */
+.pd-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+/* ── PHASE 5: Color and Readability ────────────────────────────── */
+
+/* Ensure status badges have text indicators, not just color */
+.status-pill::after,
+.hist-legend-badge::after {
+  content: "";
+  /* Text is already present in the badge; this ensures non-color indicators */
+}
+
+/* Add text labels to status badges if they're color-only */
+.status-taken::before {
+  content: "✓ ";
+  margin-right: 2px;
+}
+
+.status-missed::before {
+  content: "✕ ";
+  margin-right: 2px;
+}
+
+.status-pending::before {
+  content: "○ ";
+  margin-right: 2px;
+}
+
+/* Improve contrast for muted text in both themes */
+:root {
+  --text-muted: #6b6460; /* Improved from #8c8278 for better contrast */
+}
+
+body.dark-mode {
+  --text-muted: #888888; /* Improved from #555555 for better contrast */
+}
+
+/* Form placeholder contrast */
+input::placeholder,
+textarea::placeholder,
+select::placeholder {
+  color: var(--text-muted);
+  opacity: 0.85; /* Ensure visibility */
+}
+
+/* Disabled control contrast */
+input:disabled,
+select:disabled,
+textarea:disabled,
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+}
+
+/* Focus ring contrast */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(0, 161, 155, 0.2); /* Higher opacity for visibility */
+}
+
+body.dark-mode input:focus-visible,
+body.dark-mode select:focus-visible,
+body.dark-mode textarea:focus-visible {
+  box-shadow: 0 0 0 3px rgba(0, 212, 204, 0.3);
+}
+
+/* Chart tooltip contrast */
+.chart-tooltip {
+  background: var(--surface) !important;
+  color: var(--text-primary) !important;
+  border: 2px solid var(--border) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+/* Error message contrast */
+.field-error,
+.error-text {
+  color: var(--danger);
+  font-weight: 600; /* Make errors more prominent */
+}
+
+body.dark-mode .field-error,
+body.dark-mode .error-text {
+  color: #ff6b6b; /* Brighter red for dark mode */
+}
+
+/* Success message contrast */
+.success-text {
+  color: var(--success);
+  font-weight: 600;
+}
+
+body.dark-mode .success-text {
+  color: #51cf66; /* Brighter green for dark mode */
+}
+
+/* Warning text contrast */
+.warning-text {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+body.dark-mode .warning-text {
+  color: #ffa94d; /* Brighter orange for dark mode */
+}
+
+/* ── PHASE 6: Motion and Accessibility Preferences ─────────────── */
+
+/* Respect prefers-reduced-motion for all animations and transitions */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Loading indicators remain visible but don't animate */
+  .btn-spinner,
+  .loading-spinner,
+  .skeleton,
+  .ai-typing-dot {
+    animation: none !important;
+    opacity: 0.7;
+  }
+
+  /* Modal transitions */
+  .modal,
+  .modal-box,
+  .modal-backdrop {
+    transition: none !important;
+  }
+
+  /* Notification animations */
+  .toast {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+
+  /* Sidebar slide animation */
+  .sidebar {
+    transition: none !important;
+  }
+
+  /* Card hover effects */
+  .card:hover,
+  .stat-card:hover,
+  .sidebar-link:hover {
+    transform: none !important;
+  }
+
+  /* Chart animations */
+  .chart-container canvas {
+    animation: none !important;
+  }
+}
+
+/* ── Additional mobile-specific accessibility improvements ────── */
+
+@media (max-width: 768px) {
+  /* Ensure modals don't cover critical navigation */
+  .modal {
+    z-index: 300;
+  }
+
+  .modal-backdrop {
+    z-index: 299;
+  }
+
+  /* Notification panel must not block touch targets */
+  .notif-panel {
+    z-index: 250;
+  }
+
+  /* Profile dropdown positioning */
+  .profile-dropdown {
+    z-index: 250;
+  }
+
+  /* Hospital suggestions must appear above other content */
+  .hospital-suggestions {
+    z-index: 260;
+  }
+
+  /* Emergency panel must be prominently visible */
+  .ai-emergency-panel {
+    z-index: 10;
+  }
+}
+
+/* ── Responsive table improvements for mobile ──────────────────── */
+
+@media (max-width: 767px) {
+  /* Vitals table mobile card layout */
+  .vitals-table {
+    display: block;
+    width: 100%;
+  }
+
+  .vitals-table thead {
+    display: none;
+  }
+
+  .vitals-table tbody {
+    display: block;
+  }
+
+  .vitals-table tr {
+    display: block;
+    margin-bottom: var(--space-3);
+    padding: var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .vitals-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border: none;
+    font-size: 0.85rem;
+  }
+
+  .vitals-table td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    flex-shrink: 0;
+    min-width: 90px;
+  }
+}
+
+/* ── Responsive chart improvements ─────────────────────────────── */
+
+@media (max-width: 768px) {
+  .chart-container {
+    height: 200px;
+    min-height: 200px;
+  }
+
+  .chart-container-lg {
+    height: 220px;
+  }
+
+  .reports-chart-wrapper {
+    height: 200px;
+  }
+}
+
+@media (max-width: 480px) {
+  .chart-container {
+    height: 170px;
+    min-height: 170px;
+  }
+
+  .reports-chart-wrapper {
+    height: 160px;
+  }
+
+  .vitals-chart-wrap {
+    height: 80px;
+  }
+}
+
+/* ── Enhanced focus containment for modals ─────────────────────── */
+
+/* When modal is open, only modal content is focusable */
+body:has(.modal.active) .topnav,
+body:has(.modal.active) .sidebar,
+body:has(.modal.active) .main-content > *:not(.modal) {
+  visibility: hidden; /* Hides from screen readers and tab order */
+}
+
+body:has(.modal.active) .modal.active {
+  visibility: visible;
+}
+
+/* Exception for modal backdrop */
+body:has(.modal.active) .modal-backdrop {
+  visibility: visible;
+}
+
+/* ── Additional spacing improvements for readability ───────────── */
+
+@media (max-width: 768px) {
+  /* Increase line height for better readability on small screens */
+  body {
+    line-height: 1.7;
+  }
+
+  p,
+  .modal-subtitle,
+  .auth-subtitle,
+  .card-desc {
+    line-height: 1.65;
+  }
+
+  /* Increase letter spacing for small text */
+  .small-text,
+  .field-error,
+  .nav-section-label {
+    letter-spacing: 0.01em;
+  }
+}
+
+/* ── Hospital search and results mobile improvements ───────────── */
+
+@media (max-width: 640px) {
+  .hospital-search-row {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .hospital-autocomplete {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  #hospital-search-btn,
+  #hospital-nearby-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .hospital-result-card {
+    padding: var(--space-3);
+  }
+
+  .hospital-map {
+    height: 280px;
+  }
+}
+
+/* ── Caregiver and emergency UI mobile improvements ───────────── */
+
+@media (max-width: 640px) {
+  .caregiver-form input,
+  .caregiver-update-panel textarea,
+  .caregiver-update-panel select {
+    font-size: 16px; /* Prevent iOS zoom */
+  }
+
+  .caregiver-permission-grid,
+  .caregiver-permission-editor {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .ai-emergency-actions {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .ai-emergency-panel button,
+  .ai-emergency-panel select {
+    width: 100%;
+  }
+}
+
+/* ── Improved notification panel mobile layout ────────────────── */
+
+@media (max-width: 480px) {
+  .notif-item {
+    padding: var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .notif-item-icon {
+    width: 32px;
+    height: 32px;
+    font-size: 0.9rem;
+  }
+
+  .notif-item-title {
+    font-size: 0.82rem;
+    line-height: 1.4;
+  }
+
+  .notif-item-desc {
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+
+  .notif-item-time {
+    font-size: 0.7rem;
+  }
+}
+
+/* ── AI Assistant mobile improvements ──────────────────────────── */
+
+@media (max-width: 768px) {
+  .ai-message {
+    max-width: 100%;
+    padding: var(--space-3);
+  }
+
+  .ai-message-content {
+    font-size: 0.9rem;
+    line-height: 1.6;
+  }
+
+  .ai-question-options {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .ai-quick-reply {
+    min-height: 44px;
+    padding: 10px 14px;
+    text-align: left;
+  }
+
+  .ai-chips {
+    gap: 6px;
+  }
+
+  .ai-chip {
+    min-height: 32px;
+    padding: 6px 12px;
+    font-size: 0.8rem;
+  }
+}
+
+/* ── Authentication page mobile improvements ───────────────────── */
+
+@media (max-width: 540px) {
+  .auth-page {
+    padding: var(--space-3) var(--space-2);
+  }
+
+  .auth-card {
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .form-group {
+    margin-bottom: 16px;
+  }
+
+  .form-group label {
+    font-size: 0.9rem;
+    margin-bottom: 6px;
+  }
+
+  .auth-submit-btn,
+  .signup-submit-btn {
+    min-height: 48px;
+    font-size: 1rem;
+  }
+
+  /* Step indicators compact on mobile */
+  .signup-steps {
+    gap: 4px;
+  }
+
+  .signup-step {
+    flex: 1;
+  }
+
+  .step-label {
+    font-size: 0.7rem;
+  }
+
+  .step-circle {
+    width: 28px;
+    height: 28px;
+    font-size: 0.8rem;
+  }
+}
+
+/* ── Medicine schedule mobile improvements ─────────────────────── */
+
+@media (max-width: 767px) {
+  /* Additional refinements to the mobile card layout from FIX 1 */
+  #schedule-table tbody td:nth-child(2) {
+    font-size: 0.9rem;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  #schedule-table tbody td:nth-child(3) {
+    font-size: 0.78rem;
+  }
+
+  #schedule-table tbody td:nth-child(4) {
+    font-size: 0.74rem;
+    line-height: 1.5;
+  }
+
+  #schedule-table tbody td:nth-child(5) .status-pill {
+    font-size: 0.7rem;
+    padding: 3px 10px;
+  }
+}
+
+/* ── Reports page mobile improvements ──────────────────────────── */
+
+@media (max-width: 767px) {
+  .reports-stats-row {
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--space-3);
+  }
+
+  .reports-stat-card {
+    padding: var(--space-3);
+    min-height: 90px;
+  }
+
+  .rsc-value {
+    font-size: 1.3rem;
+  }
+
+  .rsc-label {
+    font-size: 0.7rem;
+  }
+
+  .reports-period-tabs {
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .reports-period-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .reports-period-badge {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    padding: 6px 12px;
+    white-space: nowrap;
+  }
+}
+
+/* ── Settings and profile page mobile improvements ─────────────── */
+
+@media (max-width: 767px) {
+  .security-form .form-group {
+    margin-bottom: var(--space-4);
+  }
+
+  .security-info-cards {
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+  }
+
+  .sec-info-card {
+    padding: var(--space-3);
+  }
+
+  .pref-row {
+    gap: var(--space-3);
+  }
+
+  .pref-title {
+    font-size: 0.88rem;
+  }
+
+  .pref-desc {
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+}
+
+/* ── Help and support page mobile improvements ─────────────────── */
+
+@media (max-width: 767px) {
+  .faq-item {
+    border-radius: var(--radius-md);
+  }
+
+  .faq-question {
+    min-height: 48px;
+    padding: var(--space-3);
+    font-size: 0.85rem;
+  }
+
+  .faq-answer {
+    padding: 0 var(--space-3) var(--space-3);
+    font-size: 0.82rem;
+    line-height: 1.6;
+  }
+
+  .help-contact-card {
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .help-copy-btn,
+  .help-mailto-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* ── END BATCH 3 RESPONSIVE & ACCESSIBILITY IMPROVEMENTS ───────── */
 /* Caregiver and family support */
 #modal-profile .modal-box { max-width: min(820px, 95vw); }
 .profile-family-access { margin-top: 24px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); overflow: clip; }

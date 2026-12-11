@@ -10238,3 +10238,333 @@ body.dark-mode .schedule-skeleton td span {
 @media (max-width: 480px) {
   .chart-container { min-height: 160px; }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   BATCH 3: SCREEN READER SUPPORT & ACCESSIBILITY (Phase 4–6)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── Phase 4: Screen reader support ────────────────────────────── */
+
+/* Visually hidden but accessible to screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Hidden from screen readers (purely decorative) */
+[aria-hidden="true"] {
+  /* pointer-events: none applied where needed */
+}
+
+/* Status messages announced to screen readers */
+[role="status"],
+[role="alert"],
+[aria-live="polite"],
+[aria-live="assertive"] {
+  /* Ensure these regions are always rendered, even when empty */
+  min-height: 1.2em;
+}
+
+/* Required field indicator accessible description */
+.req-star {
+  color: var(--danger);
+  font-weight: 700;
+  margin-left: 2px;
+}
+
+/* Dialog/modal focus management */
+[role="dialog"],
+[role="alertdialog"] {
+  /* Ensure focus trap works; outline provided by :focus-visible */
+}
+
+/* Form field with error state */
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.15) !important;
+}
+
+body.dark-mode input[aria-invalid="true"],
+body.dark-mode select[aria-invalid="true"],
+body.dark-mode textarea[aria-invalid="true"] {
+  border-color: #f87171 !important;
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.2) !important;
+}
+
+/* Table headers must be clearly identifiable */
+th[scope] {
+  font-weight: 700;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+}
+
+/* ── Phase 5: Improved color and readability ───────────────────── */
+
+/* Ensure notification badge text has contrast against red background */
+.notif-badge {
+  color: #ffffff;
+  font-weight: 800;
+  min-width: 18px;
+  min-height: 18px;
+}
+
+/* Emergency badge must be readable */
+.emergency-badge,
+.urgent-badge {
+  background: var(--danger);
+  color: #ffffff;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+}
+
+body.dark-mode .emergency-badge,
+body.dark-mode .urgent-badge {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+/* Status badges must include both color AND text for accessibility */
+.status-pill {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* Ensure the status dot + text combination for accessibility */
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Loading state text */
+.loading-text {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+/* Ensure card action buttons have clear hover contrast in dark mode */
+body.dark-mode .action-btn:hover {
+  background: var(--bg-secondary);
+  color: var(--primary);
+}
+
+/* ── Phase 6: Comprehensive prefers-reduced-motion ─────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  /* Disable all CSS animations */
+  @keyframes fadeIn { from { opacity: 1; } to { opacity: 1; } }
+  @keyframes fadeSlideIn { from { opacity: 1; } to { opacity: 1; } }
+  @keyframes shimmer { from { background-position: 0 0; } to { background-position: 0 0; } }
+  @keyframes spin { from { transform: none; } to { transform: none; } }
+  @keyframes pulse { from { opacity: 1; } to { opacity: 1; } }
+
+  /* Disable transitions on all elements */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* Sidebar must still appear/disappear, just instantly */
+  .sidebar {
+    transition: none !important;
+  }
+
+  /* Skip-link still appears */
+  .skip-link {
+    transition: none !important;
+  }
+
+  /* Modal appearances */
+  .modal,
+  .modal-backdrop,
+  .modal-box {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  /* Toast notifications */
+  .toast {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+
+  /* App view transitions */
+  .app-view {
+    animation: none !important;
+  }
+
+  /* Loading skeleton: static color instead of shimmer */
+  .skeleton,
+  .skeleton-row td::after,
+  .schedule-skeleton td span {
+    animation: none !important;
+    background: var(--border) !important;
+  }
+
+  body.dark-mode .skeleton,
+  body.dark-mode .schedule-skeleton td span {
+    background: rgba(255, 255, 255, 0.07) !important;
+  }
+
+  /* Button spinners: show without spinning */
+  .btn-spinner,
+  .adash-ai-spinner {
+    animation: none !important;
+    opacity: 0.75;
+    border-left-color: var(--primary) !important; /* Static indicator visible */
+  }
+
+  /* Typing indicator dots */
+  .ai-typing-dot {
+    animation: none !important;
+    opacity: 0.6;
+  }
+
+  /* Card hover transforms */
+  .card:hover,
+  .stat-card:hover,
+  .reports-stat-card:hover,
+  .vitals-card:hover,
+  .streak-card:hover,
+  .sidebar-link:hover,
+  .badge-item:hover {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  /* Disclaimer card transitions in AI view */
+  body.view-ai #ai-view > .ai-disclaimer-card {
+    transition: none !important;
+  }
+
+  /* Auth page transitions */
+  .auth-card,
+  .auth-brand-panel {
+    transition: none !important;
+  }
+
+  /* Notification bell animations */
+  #notification-bell {
+    animation: none !important;
+  }
+
+  /* Toggle switch transition */
+  .toggle-thumb,
+  .toggle-track {
+    transition: none !important;
+  }
+
+  /* Scroll behavior */
+  html,
+  body,
+  .ai-chat-messages {
+    scroll-behavior: auto !important;
+  }
+
+  /* Onboarding tooltip animation */
+  .onboarding-tooltip {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  /* Streak animations */
+  .streak-fire-icon {
+    animation: none !important;
+  }
+}
+
+/* ── Focus management for custom interactive elements ────────────── */
+
+/* Combobox / autocomplete */
+[role="combobox"]:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Listbox options */
+[role="option"]:focus-visible,
+[role="option"]:hover {
+  background: var(--primary-light);
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+body.dark-mode [role="option"]:focus-visible,
+body.dark-mode [role="option"]:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Menu items */
+[role="menuitem"]:focus-visible {
+  background: var(--primary-light);
+  color: var(--primary);
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+body.dark-mode [role="menuitem"]:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ── Live region enhancements ─────────────────────────────────── */
+
+/* Polite status messages */
+[aria-live="polite"] {
+  font-size: 0.85rem;
+  min-height: 1.5em;
+  color: var(--text-secondary);
+}
+
+/* Alert messages */
+[role="alert"] {
+  font-size: 0.85rem;
+  color: var(--danger);
+  font-weight: 500;
+}
+
+body.dark-mode [role="alert"] {
+  color: #f87171;
+}
+
+/* ── High contrast mode support ──────────────────────────────── */
+@media (forced-colors: active) {
+  .skip-link,
+  :focus-visible {
+    outline: 3px solid ButtonText;
+  }
+
+  .primary-btn,
+  .modal-btn-primary {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 2px solid ButtonText;
+  }
+
+  .status-pill {
+    border: 2px solid ButtonText;
+  }
+
+  .notif-badge {
+    background: Mark;
+    color: MarkText;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   END BATCH 3 ADDITIONS
+   ═══════════════════════════════════════════════════════════════ */

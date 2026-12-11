@@ -12594,3 +12594,495 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("export-vitals-pdf")
         ?.addEventListener("click", exportVitalsPDF);
 });
+
+/* ═══════════════════════════════════════════════════════════════
+   BATCH 3: KEYBOARD ACCESSIBILITY & FOCUS MANAGEMENT (Phase 3)
+   JavaScript accessibility enhancements
+   ═══════════════════════════════════════════════════════════════ */
+
+/**
+ * Focus trap for modal dialogs
+ * Keeps Tab/Shift+Tab cycling within the modal
+ */
+function createFocusTrap(modalElement) {
+    if (!modalElement) return () => {};
+
+    const focusableSelectors = [
+        'button:not([disabled])',
+        'input:not([disabled])',
+        'select:not([disabled])',
+        'textarea:not([disabled])',
+        'a[href]',
+        '[tabindex]:not([tabindex="-1"])',
+        '[role="button"]:not([aria-disabled="true"])',
+        '[role="option"]:not([aria-disabled="true"])',
+        '[role="menuitem"]:not([aria-disabled="true"])'
+    ].join(',');
+
+    const handleKeyDown = (e) => {
+        if (e.key !== 'Tab') return;
+
+        const focusableElements = Array.from(modalElement.querySelectorAll(focusableSelectors))
+            .filter(el => el.offsetParent !== null); // Exclude hidden elements
+
+        if (focusableElements.length === 0) return;
+
+        const firstElement = focusableElements[0];
+        const lastElement = focusableElements[focusableElements.length - 1];
+
+        if (e.shiftKey && document.activeElement === firstElement) {
+            e.preventDefault();
+            lastElement.focus();
+        } else if (!e.shiftKey && document.activeElement === lastElement) {
+            e.preventDefault();
+            firstElement.focus();
+        }
+    };
+
+    modalElement.addEventListener('keydown', handleKeyDown);
+
+    // Return cleanup function
+    return () => {
+        modalElement.removeEventListener('keydown', handleKeyDown);
+    };
+}
+
+/**
+ * Store focus before opening modal, restore after closing
+ */
+let _previousActiveElement = null;
+
+function storeFocusBeforeModal() {
+    _previousActiveElement = document.activeElement;
+}
+
+function restoreFocusAfterModal() {
+    if (_previousActiveElement && typeof _previousActiveElement.focus === 'function') {
+        // Use setTimeout to ensure modal is fully closed
+        setTimeout(() => {
+            try {
+                _previousActiveElement.focus();
+            } catch (err) {
+                // Element may have been removed from DOM
+            }
+            _previousActiveElement = null;
+        }, 50);
+    }
+}
+
+/**
+ * Enhanced modal open/close with accessibility improvements
+ */
+let _activeFocusTrap = null;
+
+function openModalA11y(modalElement) {
+    if (!modalElement) return;
+
+    // Store focus
+    storeFocusBeforeModal();
+
+    // Show modal
+    modalElement.classList.add('modal-open');
+    modalElement.style.display = 'flex';
+    modalElement.setAttribute('aria-hidden', 'false');
+
+    // Show backdrop
+    const backdrop = document.getElementById('modal-backdrop');
+    if (backdrop) {
+        backdrop.style.display = 'block';
+        backdrop.setAttribute('aria-hidden', 'true');
+    }
+
+    // Create focus trap
+    _activeFocusTrap = createFocusTrap(modalElement);
+
+    // Focus first focusable element or modal itself
+    setTimeout(() => {
+        const firstInput = modalElement.querySelector('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])');
+        if (firstInput) {
+            firstInput.focus();
+        } else {
+            modalElement.setAttribute('tabindex', '-1');
+            modalElement.focus();
+        }
+    }, 50);
+}
+
+function closeModalA11y(modalElement) {
+    if (!modalElement) return;
+
+    // Hide modal
+    modalElement.classList.remove('modal-open');
+    modalElement.style.display = 'none';
+    modalElement.setAttribute('aria-hidden', 'true');
+
+    // Hide backdrop
+    const backdrop = document.getElementById('modal-backdrop');
+    if (backdrop) {
+        backdrop.style.display = 'none';
+    }
+
+    // Remove focus trap
+    if (_activeFocusTrap) {
+        _activeFocusTrap();
+        _activeFocusTrap = null;
+    }
+
+    // Restore focus
+    restoreFocusAfterModal();
+}
+
+/**
+ * Enhance existing modal functions to include accessibility
+ */
+if (typeof openModal === 'function') {
+    const _originalOpenModal = window.openModal;
+    window.openModal = function(modalElement) {
+        openModalA11y(modalElement);
+    };
+}
+
+if (typeof closeModal === 'function') {
+    const _originalCloseModal = window.closeModal;
+    window.closeModal = function(modalElement) {
+        closeModalA11y(modalElement);
+    };
+}
+
+/**
+ * Add keyboard navigation to notification items
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    const notifPanel = document.getElementById('notif-panel');
+    if (notifPanel) {
+        notifPanel.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                notifPanel.style.display = 'none';
+                document.getElementById('notification-bell')?.focus();
+            }
+
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                const items = Array.from(notifPanel.querySelectorAll('.notif-item'));
+                const currentIndex = items.indexOf(document.activeElement);
+
+                if (currentIndex === -1) {
+                    if (e.key === 'ArrowDown' && items.length > 0) {
+                        e.preventDefault();
+                        items[0].focus();
+                    }
+                } else {
+                    e.preventDefault();
+                    const nextIndex = e.key === 'ArrowDown'
+                        ? Math.min(currentIndex + 1, items.length - 1)
+                        : Math.max(currentIndex - 1, 0);
+                    items[nextIndex].focus();
+                }
+            }
+        });
+
+        // Make notification items focusable and keyboard-activatable
+        const observer = new MutationObserver(() => {
+            notifPanel.querySelectorAll('.notif-item').forEach(item => {
+                if (!item.hasAttribute('tabindex')) {
+                    item.setAttribute('tabindex', '0');
+                }
+                if (!item.hasAttribute('role')) {
+                    item.setAttribute('role', 'button');
+                }
+
+                // Add keyboard activation if not already present
+                const hasKeyHandler = item.dataset.keyboardHandlerAdded === 'true';
+                if (!hasKeyHandler) {
+                    item.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            item.click();
+                        }
+                    });
+                    item.dataset.keyboardHandlerAdded = 'true';
+                }
+            });
+        });
+
+        observer.observe(notifPanel, { childList: true, subtree: true });
+    }
+});
+
+/**
+ * Add keyboard navigation to profile dropdown
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    const profileDropdown = document.getElementById('profile-dropdown');
+    const userAvatarBtn = document.querySelector('.user-avatar-btn');
+
+    if (profileDropdown && userAvatarBtn) {
+        profileDropdown.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                profileDropdown.style.display = 'none';
+                profileDropdown.setAttribute('aria-hidden', 'true');
+                userAvatarBtn.focus();
+                return;
+            }
+
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                const items = Array.from(profileDropdown.querySelectorAll('[role="menuitem"]'));
+                const currentIndex = items.indexOf(document.activeElement);
+
+                if (currentIndex === -1) {
+                    if (e.key === 'ArrowDown' && items.length > 0) {
+                        e.preventDefault();
+                        items[0].focus();
+                    }
+                } else {
+                    e.preventDefault();
+                    const nextIndex = e.key === 'ArrowDown'
+                        ? (currentIndex + 1) % items.length
+                        : (currentIndex - 1 + items.length) % items.length;
+                    items[nextIndex].focus();
+                }
+            }
+        });
+
+        // When dropdown opens, focus first item
+        userAvatarBtn.addEventListener('click', () => {
+            if (profileDropdown.style.display !== 'none') {
+                setTimeout(() => {
+                    const firstItem = profileDropdown.querySelector('[role="menuitem"]');
+                    firstItem?.focus();
+                }, 50);
+            }
+        });
+    }
+});
+
+/**
+ * Add Enter/Space activation to custom interactive elements
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    // Activity items with data-view
+    document.querySelectorAll('[data-view][role="button"]').forEach(el => {
+        if (!el.hasAttribute('tabindex')) {
+            el.setAttribute('tabindex', '0');
+        }
+    });
+
+    // Hospital result cards
+    const observer = new MutationObserver(() => {
+        document.querySelectorAll('.hospital-result-card').forEach(card => {
+            if (!card.hasAttribute('tabindex')) {
+                card.setAttribute('tabindex', '0');
+            }
+            if (!card.hasAttribute('role')) {
+                card.setAttribute('role', 'button');
+            }
+
+            const hasKeyHandler = card.dataset.a11yKeyHandler === 'true';
+            if (!hasKeyHandler) {
+                card.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        card.click();
+                    }
+                });
+                card.dataset.a11yKeyHandler = 'true';
+            }
+        });
+    });
+
+    const resultsContainer = document.getElementById('hospital-results');
+    if (resultsContainer) {
+        observer.observe(resultsContainer, { childList: true, subtree: true });
+    }
+});
+
+/**
+ * Add aria-label to icon-only buttons
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    // Password toggle buttons
+    document.querySelectorAll('.pw-toggle-btn:not([aria-label])').forEach(btn => {
+        btn.setAttribute('aria-label', 'Toggle password visibility');
+    });
+
+    // Modal close buttons
+    document.querySelectorAll('.modal-close:not([aria-label])').forEach(btn => {
+        btn.setAttribute('aria-label', 'Close');
+    });
+
+    // Add descriptive labels to action buttons
+    document.querySelectorAll('.action-btn').forEach(btn => {
+        if (!btn.hasAttribute('aria-label') && !btn.textContent.trim()) {
+            const text = btn.getAttribute('title') || 'Action';
+            btn.setAttribute('aria-label', text);
+        }
+    });
+});
+
+/**
+ * Announce dynamic content changes to screen readers
+ */
+function announceToScreenReader(message, priority = 'polite') {
+    const announcer = document.createElement('div');
+    announcer.setAttribute('role', priority === 'assertive' ? 'alert' : 'status');
+    announcer.setAttribute('aria-live', priority);
+    announcer.setAttribute('aria-atomic', 'true');
+    announcer.className = 'sr-only';
+    announcer.textContent = message;
+
+    document.body.appendChild(announcer);
+
+    setTimeout(() => {
+        document.body.removeChild(announcer);
+    }, 1000);
+}
+
+/**
+ * Enhance form field error announcements
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    const observer = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+            mutation.addedNodes.forEach((node) => {
+                if (node.nodeType === 1 && (node.classList?.contains('field-error') || node.classList?.contains('error-text'))) {
+                    const errorText = node.textContent.trim();
+                    if (errorText) {
+                        announceToScreenReader(`Error: ${errorText}`, 'assertive');
+
+                        // Link error to form field
+                        const formGroup = node.closest('.form-group');
+                        if (formGroup) {
+                            const input = formGroup.querySelector('input, select, textarea');
+                            if (input && !input.hasAttribute('aria-invalid')) {
+                                input.setAttribute('aria-invalid', 'true');
+                                if (!input.hasAttribute('aria-describedby')) {
+                                    const errorId = `error-${Math.random().toString(36).substr(2, 9)}`;
+                                    node.id = errorId;
+                                    input.setAttribute('aria-describedby', errorId);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        });
+    });
+
+    observer.observe(document.body, {
+        childList: true,
+        subtree: true
+    });
+});
+
+/**
+ * Clear aria-invalid when user starts correcting the field
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('input', (e) => {
+        const input = e.target;
+        if (input.hasAttribute('aria-invalid')) {
+            input.setAttribute('aria-invalid', 'false');
+
+            // Clear associated error message
+            const errorId = input.getAttribute('aria-describedby');
+            if (errorId) {
+                const errorEl = document.getElementById(errorId);
+                if (errorEl && errorEl.classList.contains('field-error')) {
+                    errorEl.textContent = '';
+                }
+            }
+        }
+    });
+});
+
+/**
+ * Add skip navigation functionality
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    const skipLink = document.querySelector('.skip-link');
+    const mainContent = document.getElementById('main-content');
+
+    if (skipLink && mainContent) {
+        skipLink.addEventListener('click', (e) => {
+            e.preventDefault();
+            mainContent.setAttribute('tabindex', '-1');
+            mainContent.focus();
+            mainContent.addEventListener('blur', () => {
+                mainContent.removeAttribute('tabindex');
+            }, { once: true });
+        });
+    }
+});
+
+/**
+ * Ensure charts have accessible labels
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    const chartObserver = new MutationObserver(() => {
+        document.querySelectorAll('.chart-container canvas').forEach((canvas) => {
+            if (!canvas.hasAttribute('role')) {
+                canvas.setAttribute('role', 'img');
+            }
+            if (!canvas.hasAttribute('aria-label')) {
+                const container = canvas.closest('.card');
+                const title = container?.querySelector('.card-title')?.textContent?.trim();
+                if (title) {
+                    canvas.setAttribute('aria-label', `Chart: ${title}`);
+                } else {
+                    canvas.setAttribute('aria-label', 'Data visualization chart');
+                }
+            }
+        });
+    });
+
+    document.querySelectorAll('.chart-container').forEach(container => {
+        chartObserver.observe(container, { childList: true, subtree: true });
+    });
+});
+
+/**
+ * Loading state announcements
+ */
+const _originalShowToast = window.showToast;
+if (typeof _originalShowToast === 'function') {
+    window.showToast = function(message, type = 'info') {
+        _originalShowToast(message, type);
+
+        // Announce important messages
+        if (type === 'success' || type === 'error') {
+            announceToScreenReader(message, type === 'error' ? 'assertive' : 'polite');
+        }
+    };
+}
+
+/**
+ * Ensure status updates are announced
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    const statusObserver = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+            const target = mutation.target;
+            if (target.hasAttribute('aria-live') || target.getAttribute('role') === 'status') {
+                const newText = target.textContent.trim();
+                if (newText && mutation.oldValue !== newText) {
+                    // Screen reader will automatically announce due to aria-live
+                    // This is just logging for development
+                    console.log('[A11y] Status update:', newText);
+                }
+            }
+        });
+    });
+
+    document.querySelectorAll('[aria-live], [role="status"]').forEach(el => {
+        statusObserver.observe(el, {
+            characterData: true,
+            childList: true,
+            subtree: true,
+            characterDataOldValue: true
+        });
+    });
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   END BATCH 3 ACCESSIBILITY ADDITIONS
+   ═══════════════════════════════════════════════════════════════ */
+});

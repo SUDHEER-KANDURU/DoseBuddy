@@ -704,14 +704,14 @@
 
 <div id="app-shell" class="app-shell" style="display:none;">
 
-    <header class="topnav">
+    <header class="topnav" role="banner">
         <div class="topnav-left">
-            <button id="hamburger-btn" class="hamburger-fab" aria-label="Toggle menu">
-                <span></span><span></span><span></span>
+            <button id="hamburger-btn" class="hamburger-fab" aria-label="Open navigation menu" aria-expanded="false" aria-controls="user-menu">
+                <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
             </button>
             <div class="nav-brand">
-                <div class="brand-logo-circle">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
+                <div class="brand-logo-circle" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
                 </div>
                 <span class="brand-title">DoseBuddy</span>
             </div>
@@ -719,21 +719,21 @@
 
         <div class="topnav-right">
             <div class="notification-wrapper">
-                <button id="notification-bell" class="icon-btn" aria-label="Notifications">
-                    <svg class="bell-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                <button id="notification-bell" class="icon-btn" aria-label="Notifications" aria-expanded="false" aria-controls="notification-panel" aria-haspopup="true">
+                    <svg class="bell-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0a3 3 0 11-6 0m6 0H9"/>
                     </svg>
-                    <span id="notification-count" class="notif-badge" style="display:none;">0</span>
+                    <span id="notification-count" class="notif-badge" style="display:none;" aria-hidden="true">0</span>
                 </button>
-                <div id="notification-panel" class="notif-panel">
+                <div id="notification-panel" class="notif-panel" role="dialog" aria-label="Notifications panel" aria-hidden="true">
                     <div class="notif-panel-header">
                         <div class="notif-panel-title-row">
-                            <span class="notif-panel-title">Notifications</span>
-                            <span class="notif-unread-badge" id="notif-unread-badge" style="display:none;">0</span>
+                            <span class="notif-panel-title" id="notif-panel-title">Notifications</span>
+                            <span class="notif-unread-badge" id="notif-unread-badge" style="display:none;" aria-hidden="true">0</span>
                         </div>
                         <div class="notif-panel-actions">
                             <button class="notif-action-btn" id="notif-mark-all-btn">Mark all read</button>
-                            <button class="notif-action-btn notif-clear-btn" id="notif-clear-btn">Clear</button>
+                            <button class="notif-action-btn notif-clear-btn" id="notif-clear-btn">Clear all notifications</button>
                         </div>
                     </div>
                     <div class="notif-items-list" id="notification-list">
@@ -751,9 +751,9 @@
         </div>
     </header>
 
-    <aside id="user-menu" class="sidebar">
+    <aside id="user-menu" class="sidebar" role="complementary" aria-label="Main navigation" aria-hidden="true">
 
-        <nav class="sidebar-nav">
+        <nav class="sidebar-nav" aria-label="Application pages">
             <button class="nav-btn menu-link sidebar-link active" data-view="dashboard-view">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
@@ -909,15 +909,15 @@
                     </div>
 
                     <div class="table-wrapper">
-                        <table id="schedule-table" class="schedule-table">
+                        <table id="schedule-table" class="schedule-table" aria-label="Today's medication schedule">
                             <thead>
                                 <tr>
-                                    <th>Time</th>
-                                    <th>Medicine</th>
-                                    <th>Dosage</th>
-                                    <th>Instructions</th>
-                                    <th>Status</th>
-                                    <th>Action</th>
+                                    <th scope="col">Time</th>
+                                    <th scope="col">Medicine</th>
+                                    <th scope="col">Dosage</th>
+                                    <th scope="col">Instructions</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Action</th>
                                 </tr>
                             </thead>
                             <tbody id="schedule-body"></tbody>
@@ -1350,14 +1350,14 @@
                 </div>
 
                 <div class="table-wrapper">
-                    <table class="schedule-table history-table">
+                    <table class="schedule-table history-table" aria-label="Medication intake history">
                         <thead>
                             <tr>
-                                <th>Date</th>
-                                <th>Time</th>
-                                <th>Medicine</th>
-                                <th>Dosage</th>
-                                <th>Status</th>
+                                <th scope="col">Date</th>
+                                <th scope="col">Time</th>
+                                <th scope="col">Medicine</th>
+                                <th scope="col">Dosage</th>
+                                <th scope="col">Status</th>
                             </tr>
                         </thead>
                         <tbody id="history-body"></tbody>
@@ -2211,17 +2211,17 @@
                     <span id="vitals-record-count" style="display:none;"></span>
                 </div>
                 <div class="table-wrapper">
-                    <table class="vitals-table" id="vitals-table">
+                    <table class="vitals-table" id="vitals-table" aria-label="Vitals log history">
                         <thead>
                             <tr>
-                                <th>Date &amp; Time</th>
-                                <th>BP (mmHg)</th>
-                                <th>Sugar (mg/dL)</th>
-                                <th>Weight (kg)</th>
-                                <th>HR (bpm)</th>
-                                <th>Temp (°C)</th>
-                                <th>Notes</th>
-                                <th>Action</th>
+                                <th scope="col">Date &amp; Time</th>
+                                <th scope="col">BP (mmHg)</th>
+                                <th scope="col">Sugar (mg/dL)</th>
+                                <th scope="col">Weight (kg)</th>
+                                <th scope="col">HR (bpm)</th>
+                                <th scope="col">Temp (°C)</th>
+                                <th scope="col">Notes</th>
+                                <th scope="col">Action</th>
                             </tr>
                         </thead>
                         <tbody id="vitals-table-body"></tbody>
