@@ -2446,8 +2446,13 @@ function setHamburgerVisible(show) {
 function openUserMenu() {
     const overlay = document.getElementById("menu-overlay");
     const menu = document.getElementById("user-menu");
+    const hamburgerBtn = document.getElementById("hamburger-btn");
     if (overlay) overlay.classList.add("open");
-    if (menu) menu.classList.add("open");
+    if (menu) {
+        menu.classList.add("open");
+        menu.setAttribute("aria-hidden", "false");
+    }
+    if (hamburgerBtn) hamburgerBtn.setAttribute("aria-expanded", "true");
     userMenuOpen = true;
     updateUserMenuInfo();
 }
@@ -2455,8 +2460,13 @@ function openUserMenu() {
 function closeUserMenu() {
     const overlay = document.getElementById("menu-overlay");
     const menu = document.getElementById("user-menu");
+    const hamburgerBtn = document.getElementById("hamburger-btn");
     if (overlay) overlay.classList.remove("open");
-    if (menu) menu.classList.remove("open");
+    if (menu) {
+        menu.classList.remove("open");
+        menu.setAttribute("aria-hidden", "true");
+    }
+    if (hamburgerBtn) hamburgerBtn.setAttribute("aria-expanded", "false");
     userMenuOpen = false;
 }
 
@@ -8123,12 +8133,16 @@ function setupNotificationsUI(){
         e.stopPropagation();
         const isOpen = panel.classList.contains("notif-panel-open");
         panel.classList.toggle("notif-panel-open", !isOpen);
+        panel.setAttribute("aria-hidden", isOpen ? "true" : "false");
+        bell.setAttribute("aria-expanded", String(!isOpen));
         if (!isOpen) renderNotificationPanel();
     });
 
     document.addEventListener("click", (e) => {
         if (!panel.contains(e.target) && e.target !== bell) {
             panel.classList.remove("notif-panel-open");
+            panel.setAttribute("aria-hidden", "true");
+            bell.setAttribute("aria-expanded", "false");
         }
     });
 }
@@ -12753,7 +12767,7 @@ if (typeof closeModal === 'function') {
  * Add keyboard navigation to notification items
  */
 document.addEventListener('DOMContentLoaded', () => {
-    const notifPanel = document.getElementById('notif-panel');
+    const notifPanel = document.getElementById('notification-panel');
     if (notifPanel) {
         notifPanel.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
