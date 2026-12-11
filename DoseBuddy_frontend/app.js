@@ -12750,16 +12750,26 @@ function closeModalA11y(modalElement) {
  * Enhance existing modal functions to include accessibility
  */
 if (typeof openModal === 'function') {
-    const _originalOpenModal = window.openModal;
-    window.openModal = function(modalElement) {
-        openModalA11y(modalElement);
+    const _originalOpenModal = openModal;
+    window.openModal = function(id) {
+        const modalElement = typeof id === 'string' ? document.getElementById(id) : id;
+        if (modalElement) {
+            openModalA11y(modalElement);
+        } else {
+            _originalOpenModal(id);
+        }
     };
 }
 
 if (typeof closeModal === 'function') {
-    const _originalCloseModal = window.closeModal;
-    window.closeModal = function(modalElement) {
-        closeModalA11y(modalElement);
+    const _originalCloseModal = closeModal;
+    window.closeModal = function(id) {
+        const modalElement = typeof id === 'string' ? document.getElementById(id) : id;
+        if (modalElement) {
+            closeModalA11y(modalElement);
+        } else {
+            _originalCloseModal(id);
+        }
     };
 }
 

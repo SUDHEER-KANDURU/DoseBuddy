@@ -2783,18 +2783,18 @@ body.dark-mode .warning-text {
 /* ── Enhanced focus containment for modals ─────────────────────── */
 
 /* When modal is open, only modal content is focusable */
-body:has(.modal.active) .topnav,
-body:has(.modal.active) .sidebar,
-body:has(.modal.active) .main-content > *:not(.modal) {
+body:has(.modal.modal-open) .topnav,
+body:has(.modal.modal-open) .sidebar,
+body:has(.modal.modal-open) .main-content > *:not(.modal) {
   visibility: hidden; /* Hides from screen readers and tab order */
 }
 
-body:has(.modal.active) .modal.active {
+body:has(.modal.modal-open) .modal.modal-open {
   visibility: visible;
 }
 
 /* Exception for modal backdrop */
-body:has(.modal.active) .modal-backdrop {
+body:has(.modal.modal-open) .modal-backdrop {
   visibility: visible;
 }
 
