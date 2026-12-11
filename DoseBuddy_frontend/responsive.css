@@ -552,7 +552,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
   /* sidebar-link sizing is handled in FIX 2 with compact values */
 
   .icon-btn          { width: 40px; height: 40px; }
-  .user-avatar-btn   { width: 36px; height: 36px; }
+  .user-avatar-btn   { width: 44px; height: 44px; }
   .action-btn        { min-height: 36px; }
   /* Schedule/table action buttons stay compact so rows do not bloat */
   .schedule-table .action-btn { min-height: 32px; }
@@ -2508,29 +2508,6 @@ body.dark-mode .icon-btn:focus-visible {
 }
 
 /* ── PHASE 5: Color and Readability ────────────────────────────── */
-
-/* Ensure status badges have text indicators, not just color */
-.status-pill::after,
-.hist-legend-badge::after {
-  content: "";
-  /* Text is already present in the badge; this ensures non-color indicators */
-}
-
-/* Add text labels to status badges if they're color-only */
-.status-taken::before {
-  content: "✓ ";
-  margin-right: 2px;
-}
-
-.status-missed::before {
-  content: "✕ ";
-  margin-right: 2px;
-}
-
-.status-pending::before {
-  content: "○ ";
-  margin-right: 2px;
-}
 
 /* Improve contrast for muted text in both themes */
 :root {

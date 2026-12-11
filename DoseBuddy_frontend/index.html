@@ -725,7 +725,7 @@
                     </svg>
                     <span id="notification-count" class="notif-badge" style="display:none;" aria-hidden="true">0</span>
                 </button>
-                <div id="notification-panel" class="notif-panel" role="dialog" aria-label="Notifications panel" aria-hidden="true">
+                <div id="notification-panel" class="notif-panel" role="dialog" aria-label="Notifications panel" aria-hidden="true" inert>
                     <div class="notif-panel-header">
                         <div class="notif-panel-title-row">
                             <span class="notif-panel-title" id="notif-panel-title">Notifications</span>
@@ -747,7 +747,7 @@
                     </div>
                 </div>
             </div>
-            <div class="user-avatar-btn" id="nav-user-avatar">U</div>
+            <button class="user-avatar-btn" id="nav-user-avatar" type="button" aria-label="Profile menu" aria-haspopup="menu" aria-controls="profile-dropdown" aria-expanded="false">U</button>
         </div>
     </header>
 
@@ -2379,7 +2379,7 @@
 
 <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-<div id="profile-dropdown" class="profile-dropdown" role="menu" aria-label="Profile menu">
+<div id="profile-dropdown" class="profile-dropdown" role="menu" aria-label="Profile menu" aria-hidden="true" inert>
     <div class="pd-header">
         <div class="pd-avatar" id="pd-avatar">U</div>
         <div class="pd-user-info">

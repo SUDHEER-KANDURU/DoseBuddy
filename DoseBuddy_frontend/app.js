@@ -1821,7 +1821,7 @@ function setupLegalModals() {
             const top = openModals[openModals.length - 1];
             // Never Escape-close destructive confirmation dialogs
             if (top.id !== "modal-delete-conversation") {
-                if (typeof closeModal === "function") closeModal(top);
+                if (typeof closeModal === "function") closeModal(top.id);
             }
         }
     });
@@ -3241,19 +3241,33 @@ async function renderHistory() {
     const empty = document.getElementById("history-empty");
     if (!tbody || !empty) return;
 
-    tbody.innerHTML = "";
     // BATCH2: skeleton while fetching
     empty.style.display = "none";
     tbody.innerHTML = [1,2,3,4].map(() => `<tr class="schedule-skeleton"><td><span style="width:65%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:35%"></span></td><td><span style="width:40%"></span></td></tr>`).join("");
 
     try {
-        const [res, historyStats] = await Promise.all([
-            authFetch(`${API_BASE}/logs/history/${currentUser.id}?page=0&size=100`),
-            fetchJsonCached(`${API_BASE}/logs/adherence/stats/${currentUser.id}?days=0`, 10000)
-        ]);
+        const userId = currentUser.id;
+        // Counts are supplementary. A slow or failed stats request must not
+        // keep the activity log in its loading state.
+        void fetchJsonCached(`${API_BASE}/logs/adherence/stats/${userId}?days=0`, 10000)
+            .then((historyStats) => {
+                if (renderId !== _historyRenderId) return;
+                const takenCountEl = document.getElementById("hist-taken-count");
+                const missedCountEl = document.getElementById("hist-missed-count");
+                const pendingCountEl = document.getElementById("hist-pending-count");
+                const adherencePctEl = document.getElementById("hist-adherence-pct");
+                if (takenCountEl) takenCountEl.textContent = historyStats.takenDoses || 0;
+                if (missedCountEl) missedCountEl.textContent = historyStats.missedDoses || 0;
+                if (pendingCountEl) pendingCountEl.textContent = historyStats.pendingDoses || 0;
+                if (adherencePctEl) adherencePctEl.textContent = (historyStats.adherencePercentage || 0) + "%";
+            })
+            .catch((err) => console.warn("Could not load history totals", err));
+
+        const res = await authFetch(`${API_BASE}/logs/history/${userId}?page=0&size=100`);
         if (!res.ok) throw new Error("Failed to load history");
         const items = await res.json();
         if (renderId !== _historyRenderId) return;
+        tbody.replaceChildren();
 
         // Do NOT overwrite the global logs[] here.  The global is the shared
         // source of truth for getDoseStatus() which the dashboard table reads.
@@ -3262,22 +3276,9 @@ async function renderHistory() {
         // history-view data and show wrong status pills until renderDashboard()
         // fires its own fetch.  Use a local variable for all History rendering.
 
-        const takenCount = historyStats.takenDoses || 0;
-        const missedCount = historyStats.missedDoses || 0;
-        const pendingCount = historyStats.pendingDoses || 0;
-        const adherencePct = historyStats.adherencePercentage || 0;
-
-        const takenCountEl = document.getElementById("hist-taken-count");
-        const missedCountEl = document.getElementById("hist-missed-count");
-        const pendingCountEl = document.getElementById("hist-pending-count");
-        const adherencePctEl = document.getElementById("hist-adherence-pct");
-
-        if (takenCountEl) takenCountEl.textContent = takenCount;
-        if (missedCountEl) missedCountEl.textContent = missedCount;
-        if (pendingCountEl) pendingCountEl.textContent = pendingCount;
-        if (adherencePctEl) adherencePctEl.textContent = adherencePct + "%";
-
         if (items.length === 0) {
+            empty.querySelector(".history-empty-title").textContent = "No history yet";
+            empty.querySelector(".history-empty-sub").textContent = "Mark doses as taken on the dashboard and they'll appear here.";
             empty.style.display = "flex";
             return;
         }
@@ -3330,7 +3331,9 @@ async function renderHistory() {
             tbody.appendChild(tr);
         });
     } catch (err) {
+        if (renderId !== _historyRenderId) return;
         console.error(err);
+        tbody.replaceChildren();
         empty.style.display = "flex";
         empty.querySelector(".history-empty-title").textContent = "Could not load history";
         empty.querySelector(".history-empty-sub").textContent = "Please check your connection and try again.";
@@ -8053,12 +8056,14 @@ function applyTheme(mode) {
 }
 
 function updateChartColors(isDark) {
+    // Charts are optional CDN assets; a blocked CDN must not stop app startup.
+    if (typeof Chart === "undefined") return;
     const takenBg     = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,161,155,0.18)";
     const takenBorder = isDark ? "#e8e8e8"                : "#00A19B";
     const missedBg    = isDark ? "rgba(248,113,113,0.15)" : "rgba(220,38,38,0.15)";
     const missedBorder= isDark ? "#f87171"                : "#dc2626";
     const gridColor   = isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
-    const tickColor   = isDark ? "#555555"                : "#8c8278";
+    const tickColor   = isDark ? "#b3b3b3"                : "#6b6259";
 
     Chart.instances && Object.values(Chart.instances).forEach(chart => {
         if (!chart || !chart.data || !chart.data.datasets) return;
@@ -8090,7 +8095,7 @@ function updateChartColors(isDark) {
         const miniBarBg     = isDark ? "rgba(248,113,113,0.55)" : "rgba(220,38,38,0.45)";
         const miniBarBorder = isDark ? "#f87171" : "#dc2626";
         const miniGrid      = isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)";
-        const miniTick      = isDark ? "#555555" : "#8c8278";
+        const miniTick      = isDark ? "#b3b3b3" : "#6b6259";
         missedMiniChart.data.datasets[0].backgroundColor = miniBarBg;
         missedMiniChart.data.datasets[0].borderColor = miniBarBorder;
         if (missedMiniChart.options.scales) {
@@ -8129,21 +8134,28 @@ function setupNotificationsUI(){
     const panel = document.getElementById("notification-panel");
     if (!bell || !panel) return;
 
+    const setOpen = (open, restoreFocus = false) => {
+        panel.classList.toggle("notif-panel-open", open);
+        panel.setAttribute("aria-hidden", String(!open));
+        panel.inert = !open;
+        bell.setAttribute("aria-expanded", String(open));
+        if (open) renderNotificationPanel();
+        else if (restoreFocus) bell.focus();
+    };
+
     bell.addEventListener("click", (e) => {
         e.stopPropagation();
-        const isOpen = panel.classList.contains("notif-panel-open");
-        panel.classList.toggle("notif-panel-open", !isOpen);
-        panel.setAttribute("aria-hidden", isOpen ? "true" : "false");
-        bell.setAttribute("aria-expanded", String(!isOpen));
-        if (!isOpen) renderNotificationPanel();
+        setOpen(!panel.classList.contains("notif-panel-open"));
     });
 
     document.addEventListener("click", (e) => {
         if (!panel.contains(e.target) && e.target !== bell) {
-            panel.classList.remove("notif-panel-open");
-            panel.setAttribute("aria-hidden", "true");
-            bell.setAttribute("aria-expanded", "false");
+            setOpen(false);
         }
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && panel.classList.contains("notif-panel-open") &&
+            !document.querySelector(".modal.modal-open")) setOpen(false, true);
     });
 }
 
@@ -9777,11 +9789,17 @@ function openModal(id) {
     const modal    = document.getElementById(id);
     const backdrop = document.getElementById("modal-backdrop");
     if (!modal || !backdrop) return;
+    if (!document.querySelector(".modal.modal-open")) storeFocusBeforeModal();
+    if (_activeFocusTrap) _activeFocusTrap();
     backdrop.classList.add("backdrop-visible");
     modal.classList.add("modal-open");
+    modal.setAttribute("aria-hidden", "false");
+    _activeFocusTrap = createFocusTrap(modal);
     document.body.style.overflow = "hidden";
     const first = modal.querySelector("button, input, select, [tabindex]");
-    if (first) setTimeout(() => first.focus(), 50);
+    if (first) setTimeout(() => {
+        if (modal.classList.contains("modal-open")) first.focus();
+    }, 50);
 }
 
 function closeModal(id) {
@@ -9790,19 +9808,34 @@ function closeModal(id) {
     if (!modal) return;
     if (modal.dataset.submitting === "true") return;
     modal.classList.remove("modal-open");
-    const anyOpen = document.querySelectorAll(".modal.modal-open").length > 0;
-    if (!anyOpen && backdrop) backdrop.classList.remove("backdrop-visible");
-    if (!anyOpen) document.body.style.overflow = "";
+    modal.setAttribute("aria-hidden", "true");
+    if (_activeFocusTrap) { _activeFocusTrap(); _activeFocusTrap = null; }
+    const remaining = Array.from(document.querySelectorAll(".modal.modal-open"));
+    if (remaining.length) {
+        const top = remaining[remaining.length - 1];
+        _activeFocusTrap = createFocusTrap(top);
+        top.querySelector("button, input, select, [tabindex]")?.focus();
+    } else {
+        if (backdrop) backdrop.classList.remove("backdrop-visible");
+        document.body.style.overflow = "";
+        restoreFocusAfterModal();
+    }
 }
 
 function closeAllModals() {
+    if (document.getElementById("modal-delete-conversation")?.classList.contains("modal-open")) return;
     document.querySelectorAll(".modal.modal-open").forEach(m => {
-        if (m.dataset.submitting !== "true") m.classList.remove("modal-open");
+        if (m.dataset.submitting !== "true") {
+            m.classList.remove("modal-open");
+            m.setAttribute("aria-hidden", "true");
+        }
     });
     if (document.querySelector(".modal.modal-open")) return;
+    if (_activeFocusTrap) { _activeFocusTrap(); _activeFocusTrap = null; }
     const backdrop = document.getElementById("modal-backdrop");
     if (backdrop) backdrop.classList.remove("backdrop-visible");
     document.body.style.overflow = "";
+    restoreFocusAfterModal();
 }
 
 const QUICK_SYMPTOM_MODAL_ID = "quick-symptom-modal";
@@ -10012,25 +10045,30 @@ function setupProfileDropdown() {
     const dropdown   = document.getElementById("profile-dropdown");
     if (!avatarBtn || !dropdown) return;
 
+    const setOpen = (open, restoreFocus = false) => {
+        dropdown.classList.toggle("pd-open", open);
+        dropdown.setAttribute("aria-hidden", String(!open));
+        dropdown.inert = !open;
+        avatarBtn.setAttribute("aria-expanded", String(open));
+        if (open) setTimeout(() => {
+            if (dropdown.classList.contains("pd-open")) dropdown.querySelector('[role="menuitem"]')?.focus();
+        }, 0);
+        else if (restoreFocus) avatarBtn.focus();
+    };
+
     avatarBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const isOpen = dropdown.classList.contains("pd-open");
-        dropdown.classList.toggle("pd-open", !isOpen);
-        avatarBtn.setAttribute("aria-expanded", String(!isOpen));
+        setOpen(!dropdown.classList.contains("pd-open"));
     });
 
     document.addEventListener("click", (e) => {
         if (!dropdown.contains(e.target) && e.target !== avatarBtn) {
-            dropdown.classList.remove("pd-open");
-            avatarBtn.setAttribute("aria-expanded", "false");
+            setOpen(false);
         }
     });
 
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
-            dropdown.classList.remove("pd-open");
-            closeAllModals();
-        }
+        if (e.key === "Escape" && dropdown.classList.contains("pd-open")) setOpen(false, true);
     });
 
     const backdrop = document.getElementById("modal-backdrop");
@@ -10044,27 +10082,27 @@ function setupProfileDropdown() {
     });
 
     document.getElementById("pd-profile-btn")?.addEventListener("click", () => {
-        dropdown.classList.remove("pd-open");
+        setOpen(false, true);
         openProfileSettingsModal();
     });
 
     document.getElementById("pd-notif-btn")?.addEventListener("click", () => {
-        dropdown.classList.remove("pd-open");
+        setOpen(false, true);
         openNotifPrefsModal();
     });
 
     document.getElementById("pd-help-btn")?.addEventListener("click", () => {
-        dropdown.classList.remove("pd-open");
+        setOpen(false, true);
         openModal("modal-help");
     });
 
     document.getElementById("pd-privacy-btn")?.addEventListener("click", () => {
-        dropdown.classList.remove("pd-open");
+        setOpen(false, true);
         openPrivacyModal();
     });
 
     document.getElementById("pd-logout-btn")?.addEventListener("click", () => {
-        dropdown.classList.remove("pd-open");
+        setOpen(false, true);
         openModal("modal-logout");
     });
 
@@ -12671,107 +12709,17 @@ function storeFocusBeforeModal() {
 }
 
 function restoreFocusAfterModal() {
-    if (_previousActiveElement && typeof _previousActiveElement.focus === 'function') {
-        // Use setTimeout to ensure modal is fully closed
-        setTimeout(() => {
-            try {
-                _previousActiveElement.focus();
-            } catch (err) {
-                // Element may have been removed from DOM
-            }
-            _previousActiveElement = null;
-        }, 50);
+    const previous = _previousActiveElement;
+    _previousActiveElement = null;
+    if (previous && typeof previous.focus === 'function') {
+        if (!document.querySelector('.modal.modal-open') && previous.isConnected) previous.focus();
     }
 }
 
-/**
- * Enhanced modal open/close with accessibility improvements
- */
 let _activeFocusTrap = null;
-
-function openModalA11y(modalElement) {
-    if (!modalElement) return;
-
-    // Store focus
-    storeFocusBeforeModal();
-
-    // Show modal
-    modalElement.classList.add('modal-open');
-    modalElement.style.display = 'flex';
-    modalElement.setAttribute('aria-hidden', 'false');
-
-    // Show backdrop
-    const backdrop = document.getElementById('modal-backdrop');
-    if (backdrop) {
-        backdrop.style.display = 'block';
-        backdrop.setAttribute('aria-hidden', 'true');
-    }
-
-    // Create focus trap
-    _activeFocusTrap = createFocusTrap(modalElement);
-
-    // Focus first focusable element or modal itself
-    setTimeout(() => {
-        const firstInput = modalElement.querySelector('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])');
-        if (firstInput) {
-            firstInput.focus();
-        } else {
-            modalElement.setAttribute('tabindex', '-1');
-            modalElement.focus();
-        }
-    }, 50);
-}
-
-function closeModalA11y(modalElement) {
-    if (!modalElement) return;
-
-    // Hide modal
-    modalElement.classList.remove('modal-open');
-    modalElement.style.display = 'none';
-    modalElement.setAttribute('aria-hidden', 'true');
-
-    // Hide backdrop
-    const backdrop = document.getElementById('modal-backdrop');
-    if (backdrop) {
-        backdrop.style.display = 'none';
-    }
-
-    // Remove focus trap
-    if (_activeFocusTrap) {
-        _activeFocusTrap();
-        _activeFocusTrap = null;
-    }
-
-    // Restore focus
-    restoreFocusAfterModal();
-}
-
-/**
- * Enhance existing modal functions to include accessibility
- */
-if (typeof openModal === 'function') {
-    const _originalOpenModal = openModal;
-    window.openModal = function(id) {
-        const modalElement = typeof id === 'string' ? document.getElementById(id) : id;
-        if (modalElement) {
-            openModalA11y(modalElement);
-        } else {
-            _originalOpenModal(id);
-        }
-    };
-}
-
-if (typeof closeModal === 'function') {
-    const _originalCloseModal = closeModal;
-    window.closeModal = function(id) {
-        const modalElement = typeof id === 'string' ? document.getElementById(id) : id;
-        if (modalElement) {
-            closeModalA11y(modalElement);
-        } else {
-            _originalCloseModal(id);
-        }
-    };
-}
+// The core openModal/closeModal functions manage focus and dialog state.
+window.openModal = openModal;
+window.closeModal = closeModal;
 
 /**
  * Add keyboard navigation to notification items
@@ -12780,13 +12728,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const notifPanel = document.getElementById('notification-panel');
     if (notifPanel) {
         notifPanel.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                notifPanel.classList.remove('notif-panel-open');
-                notifPanel.setAttribute('aria-hidden', 'true');
-                document.getElementById('notification-bell')?.setAttribute('aria-expanded', 'false');
-                document.getElementById('notification-bell')?.focus();
-            }
-
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 const items = Array.from(notifPanel.querySelectorAll('.notif-item'));
                 const currentIndex = items.indexOf(document.activeElement);
@@ -12806,31 +12747,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        // Make notification items focusable and keyboard-activatable
-        const observer = new MutationObserver(() => {
-            notifPanel.querySelectorAll('.notif-item').forEach(item => {
-                if (!item.hasAttribute('tabindex')) {
-                    item.setAttribute('tabindex', '0');
-                }
-                if (!item.hasAttribute('role')) {
-                    item.setAttribute('role', 'button');
-                }
-
-                // Add keyboard activation if not already present
-                const hasKeyHandler = item.dataset.keyboardHandlerAdded === 'true';
-                if (!hasKeyHandler) {
-                    item.addEventListener('keydown', (e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            item.click();
-                        }
-                    });
-                    item.dataset.keyboardHandlerAdded = 'true';
-                }
-            });
-        });
-
-        observer.observe(notifPanel, { childList: true, subtree: true });
+        // renderNotificationPanel already gives every item its role, tab stop,
+        // and Enter/Space handler. A second handler would activate it twice.
     }
 });
 
@@ -12844,9 +12762,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (profileDropdown && userAvatarBtn) {
         profileDropdown.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
-                profileDropdown.style.display = 'none';
-                profileDropdown.setAttribute('aria-hidden', 'true');
-                userAvatarBtn.focus();
                 return;
             }
 
@@ -12869,15 +12784,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        // When dropdown opens, focus first item
-        userAvatarBtn.addEventListener('click', () => {
-            if (profileDropdown.style.display !== 'none') {
-                setTimeout(() => {
-                    const firstItem = profileDropdown.querySelector('[role="menuitem"]');
-                    firstItem?.focus();
-                }, 50);
-            }
-        });
     }
 });
 

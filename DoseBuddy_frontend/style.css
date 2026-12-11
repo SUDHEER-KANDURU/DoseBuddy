@@ -230,7 +230,7 @@ p  { color: var(--text-secondary); }
 }
 
 .user-avatar-btn {
-  width: 34px; height: 34px;
+  width: 44px; height: 44px;
   border-radius: var(--radius-full);
   background: var(--primary); color: #fff;
   font-size: 0.8rem; font-weight: 600;
@@ -2914,8 +2914,8 @@ input:focus-visible, select:focus-visible { outline: none; border-color: var(--p
 }
 
 #notification-bell {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
 }
 
 .user-avatar-btn:hover {
@@ -3035,13 +3035,15 @@ body.dark-mode .sidebar-theme-knob {
   z-index: 500;
   overflow: hidden;
   opacity: 0;
+  visibility: hidden;
   transform: translateY(-8px) scale(0.97);
   pointer-events: none;
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
 }
 
 .profile-dropdown.pd-open {
   opacity: 1;
+  visibility: visible;
   transform: translateY(0) scale(1);
   pointer-events: all;
 }
@@ -7355,6 +7357,27 @@ body.dark-mode .adash-vitals-period-tabs { background: #0a0a0a; border-color: #2
 }
 #notif-permission-banner.notif-banner-visible {
     bottom: 24px;
+}
+/* Keep the opt-in prompt from covering navigation or dialog actions. */
+body:has(.sidebar.open) #notif-permission-banner,
+body:has(.modal.modal-open) #notif-permission-banner,
+body:has(.prx-modal-open) #notif-permission-banner {
+    visibility: hidden;
+    pointer-events: none;
+}
+@media (max-width: 480px) {
+    #notif-permission-banner.notif-banner-visible { bottom: 12px; }
+    #notif-permission-banner .notif-banner-content {
+        display: grid;
+        grid-template-columns: 24px minmax(0, 1fr);
+        gap: 8px 10px;
+        padding: 12px;
+    }
+    .notif-banner-icon { grid-column: 1; grid-row: 1; }
+    .notif-banner-text { grid-column: 2; }
+    .notif-banner-actions { grid-column: 2; justify-content: flex-end; }
+    #notif-permission-banner .notif-banner-allow { min-height: 44px; border-radius: 999px; }
+    .notif-banner-dismiss { min-width: 44px; min-height: 44px; }
 }
 .notif-banner-content {
     display: flex;

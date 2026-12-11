@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+const responsive = readFileSync(new URL("../DoseBuddy_frontend/responsive.css", import.meta.url), "utf8");
+const historySource = app.slice(app.indexOf("async function renderHistory()"), app.indexOf("function getDoseStatus(") );
+assert.ok(historySource.startsWith("async function renderHistory()"));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function fakeElement() {
+  const classes = new Set<string>();
+  return {
+    style: {} as Record<string, string>, textContent: "", className: "", children: [] as any[],
+    classList: { add: (name: string) => classes.add(name), contains: (name: string) => classes.has(name) },
+    appendChild(child: any) { this.children.push(child); },
+    replaceChildren() { this.children = []; this.html = ""; },
+    html: "",
+    set innerHTML(value: string) { this.html = value; this.children = []; },
+    get innerHTML() { return this.html; },
+  };
+}
+
+function historyHarness() {
+  const tbody = fakeElement();
+  const title = fakeElement();
+  const subtitle = fakeElement();
+  const empty = { ...fakeElement(), querySelector: (selector: string) => selector === ".history-empty-title" ? title : subtitle };
+  const fields = new Map<string, any>([["history-body", tbody], ["history-empty", empty]]);
+  for (const id of ["hist-taken-count", "hist-missed-count", "hist-pending-count", "hist-adherence-pct"]) fields.set(id, fakeElement());
+  const history = deferred<any>();
+  const stats = deferred<any>();
+  const context: any = {
+    document: { getElementById: (id: string) => fields.get(id), createElement: fakeElement },
+    API_BASE: "/api", currentUser: { id: 1 },
+    authFetch: () => history.promise, fetchJsonCached: () => stats.promise,
+    console: { error() {}, warn() {} },
+  };
+  runInNewContext(`let _historyRenderId = 0; ${historySource} globalThis.renderHistory = renderHistory;`, context);
+  return { context, tbody, empty, title, subtitle, fields, history, stats };
+}
+
+test("history replaces skeletons with real rows without waiting for stats", async () => {
+  const h = historyHarness();
+  const rendering = h.context.renderHistory();
+  assert.match(h.tbody.innerHTML, /schedule-skeleton/);
+  h.history.resolve({ ok: true, json: async () => [{ date: "2026-12-11", time: "09:00", medicineName: "Test", dosage: "1", status: "TAKEN" }] });
+  await rendering;
+  assert.equal(h.tbody.innerHTML, "");
+  assert.equal(h.tbody.children.length, 1);
+  assert.equal(h.tbody.children[0].children[4].children[0].textContent, "TAKEN");
+  assert.equal(h.empty.style.display, "none");
+  h.stats.resolve({ takenDoses: 1, adherencePercentage: 100 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.fields.get("hist-taken-count").textContent, 1);
+});
+
+test("history clears skeletons on empty response and failure, then restores empty copy", async () => {
+  const h = historyHarness();
+  const first = h.context.renderHistory();
+  h.history.reject(new Error("offline"));
+  await first;
+  assert.equal(h.tbody.innerHTML, "");
+  assert.equal(h.empty.style.display, "flex");
+  assert.equal(h.title.textContent, "Could not load history");
+  h.context.authFetch = async () => ({ ok: true, json: async () => [] });
+  await h.context.renderHistory();
+  assert.equal(h.tbody.innerHTML, "");
+  assert.equal(h.title.textContent, "No history yet");
+  assert.match(h.subtitle.textContent, /Mark doses as taken/);
+  h.stats.reject(new Error("stats offline"));
+});
+
+test("status pills keep a single dot marker beside their text", () => {
+  assert.doesNotMatch(responsive, /\.status-(?:taken|missed|pending)::before\s*\{\s*content:/);
+});
