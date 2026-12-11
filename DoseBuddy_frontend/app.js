@@ -1,4 +1,5 @@
-import { buildGoogleMapsHospitalEmbedUrl, buildGoogleMapsHospitalSearchUrl, fetchPlaceSuggestions } from "./location-search.js";
+﻿import { buildGoogleMapsHospitalSearchUrl, fetchPlaceSuggestions } from "./location-search.js";
+import { clearHospitalMap, renderHospitalResults } from "./hospital-ui.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
@@ -109,7 +110,7 @@ async function authFetch(url, options = {}) {
         cache: "no-store",
         ...options,
         headers,
-        signal: controller.signal
+        signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
     };
 
     try {
@@ -140,7 +141,7 @@ async function authFetch(url, options = {}) {
                     cache: "no-store",
                     ...options,
                     headers: retryHeaders,
-                    signal: retryController.signal
+                    signal: options.signal ? AbortSignal.any([retryController.signal, options.signal]) : retryController.signal
                 });
                 clearTimeout(retryTimeoutId);
             } catch (retryError) {
@@ -159,6 +160,7 @@ async function authFetch(url, options = {}) {
     } catch (error) {
         clearTimeout(timeoutId);
         const totalTime = performance.now() - startTime;
+        if (options.signal?.aborted) throw error;
         if (error.name === 'AbortError') {
             console.error(`[AuthFetch] Request aborted after ${totalTime.toFixed(2)}ms for ${url}`);
             throw new Error(`Request timeout after ${(timeoutMs/1000).toFixed(1)}s. Please try again.`);
@@ -847,6 +849,12 @@ function renderPatientCaregiverAccess(data) {
     }
     for (const row of active.filter(x => x.patientApprovedChatAlerts)) { const option = document.createElement("option"); option.value = row.relationshipId; option.textContent = `${row.caregiverName} (${row.caregiverEmail})`; recipients.append(option); }
     updatePanel.hidden = recipients.options.length === 0;
+    // BATCH2: empty state when no caregivers linked
+    if (!(data.relationships || []).length && !(data.invitations || []).length) {
+        const empA = document.createElement("div"); empA.className = "caregiver-empty-state";
+        empA.innerHTML = `<svg width="32" height="32" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg><p>No caregivers linked yet. Invite a caregiver to get started.</p>`;
+        list.append(empA);
+    }
 }
 
 function renderCaregiverInvitations(invites, patients) {
@@ -856,57 +864,61 @@ function renderCaregiverInvitations(invites, patients) {
         const grants = document.createElement("p"); grants.textContent = `Schedule: ${row.viewMedicationSchedule ? "yes" : "no"}; adherence: ${row.viewAdherenceHistory ? "yes" : "no"}; missed alerts: ${row.missedDoseAlerts ? "yes" : "no"}; patient-approved updates: ${row.patientApprovedChatAlerts ? "yes" : "no"}`; item.append(grants);
         const accept = document.createElement("button"); accept.type = "button"; accept.className = "primary-btn"; accept.textContent = "Accept invitation"; accept.addEventListener("click", async () => { const response = await authFetch(`${API_BASE}/caregiver/invitations/${row.invitationId}/accept`, { method: "POST" }); const result = await response.json(); if (!response.ok) document.getElementById("caregiver-status").textContent = result.message || "Could not accept invitation."; else await loadCaregiverSupport(); }); item.append(accept); invitations.append(item);
     }
-    if (!invites.length) invitations.textContent = "No pending invitations.";
+    if (!invites.length) {
+        const emp = document.createElement("div"); emp.className = "caregiver-empty-state";
+        emp.innerHTML = `<svg width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg><p>No pending invitations.</p>`;
+        invitations.append(emp);
+    }
     for (const row of patients) { const item = document.createElement("p"); item.textContent = `${row.patientName} · schedule ${row.viewMedicationSchedule ? "available" : "not shared"} · adherence ${row.viewAdherenceHistory ? "available" : "not shared"}`; patientsList.append(item); }
-    if (!patients.length) patientsList.textContent = "No linked patients yet.";
+    if (!patients.length) {
+        const emp = document.createElement("div"); emp.className = "caregiver-empty-state";
+        emp.innerHTML = `<svg width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg><p>No linked patients yet.</p>`;
+        patientsList.append(emp);
+    }
 }
 
+let hospitalSearchRun = 0, hospitalSearchAbort = null;
 async function sendCaregiverHospitalSearch(payload, fallbackSearchText = "") {
+    const run = ++hospitalSearchRun;
+    hospitalSearchAbort?.abort();
+    hospitalSearchAbort = new AbortController();
     const results = document.getElementById("hospital-results"), status = document.getElementById("hospital-status");
-    results.replaceChildren(); status.textContent = "Searching hospital listings…";
-    const appendMapsFallback = () => {
-        const mapQuery = fallbackSearchText || (typeof payload.query === "string" ? payload.query : `${payload.latitude}, ${payload.longitude}`);
-        const mapFrame = document.createElement("iframe"); mapFrame.className = "hospital-map"; mapFrame.title = `Map search for hospitals near ${mapQuery}`;
-        mapFrame.loading = "eager"; mapFrame.referrerPolicy = "no-referrer"; mapFrame.src = buildGoogleMapsHospitalEmbedUrl(mapQuery);
-        const link = document.createElement("a"); link.href = buildGoogleMapsHospitalSearchUrl(mapQuery); link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "Open hospital results in Google Maps";
-        results.append(mapFrame, link);
+    // BATCH2: disable button during search to prevent duplicate submissions
+    const _hsBtn = document.getElementById("hospital-search-btn");
+    if (_hsBtn) { _hsBtn.disabled = true; _hsBtn.dataset.batch2Disabled = "1"; }
+    clearHospitalMap(); results.replaceChildren(); status.textContent = "Searching hospital listings…";
+    // A nearby search must not put the user's precise coordinates in a public Maps URL.
+    const mapQuery = fallbackSearchText || payload.query || "";
+    const externalLink = () => {
+        if (!mapQuery) return;
+        const link = document.createElement("a"); link.href = buildGoogleMapsHospitalSearchUrl(mapQuery);
+        link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "Search this area in Google Maps";
+        results.append(link);
     };
     try {
-        const response = await authFetch(`${API_BASE}/locations/hospitals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) });
-        const data = await response.json(); if (!response.ok) throw new Error(data.message || "Hospital search is unavailable.");
-        if (!data.hospitals?.length) { status.textContent = "No mapped hospitals or health centres were found. Try another nearby settlement or search the area on Google Maps."; appendMapsFallback(); return; }
-        status.textContent = `${data.hospitals.length} hospital${data.hospitals.length === 1 ? "" : "s"} or nearby health facilit${data.hospitals.length === 1 ? "y" : "ies"} found. The map is centered on the first result.`;
-        const mapHeading = document.createElement("h3"); mapHeading.textContent = "Hospital and health facility map";
-        const mapFrame = document.createElement("iframe"); mapFrame.className = "hospital-map"; mapFrame.title = "Map showing selected hospital";
-        mapFrame.loading = "eager"; mapFrame.referrerPolicy = "no-referrer";
-        mapFrame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
-        const showOnMap = hospital => {
-            const lat = Number(hospital.latitude), lon = Number(hospital.longitude);
-            if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-            const delta = 0.015;
-            const bbox = `${lon - delta}%2C${lat - delta}%2C${lon + delta}%2C${lat + delta}`;
-            mapFrame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat}%2C${lon}`;
-            mapFrame.title = `Map showing ${hospital.name}`;
-        };
-        const mapAttribution = document.createElement("p"); mapAttribution.className = "hospital-map-attribution";
-        mapAttribution.textContent = "Map data © OpenStreetMap contributors";
-        results.append(mapHeading, mapFrame, mapAttribution);
-        for (const hospital of data.hospitals) {
-            const card = document.createElement("article"), name = document.createElement("h3"), type = document.createElement("p"), address = document.createElement("p");
-            name.textContent = hospital.name; type.textContent = hospital.facilityType || "Hospital"; type.className = "hospital-facility-type"; address.textContent = hospital.address; card.append(name, type, address);
-            if (Number.isFinite(hospital.distanceKm)) { const distance = document.createElement("p"); distance.textContent = `${hospital.distanceKm.toFixed(1)} km away (approximate)`; card.append(distance); }
-            if (hospital.phone) { const call = document.createElement("a"); call.href = `tel:${hospital.phone.replace(/[^+\d]/g, "")}`; call.textContent = `Call ${hospital.phone}`; card.append(call); }
-            const directions = document.createElement("a");
-            const mapsUrl = hospital.mapsUrl;
-            let safeMapsUrl = ""; try { const parsed = new URL(mapsUrl); if (parsed.protocol === "https:" && /(^|\.)(google\.com|openstreetmap\.org)$/.test(parsed.hostname)) safeMapsUrl = parsed.href; } catch {}
-            directions.href = safeMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${hospital.name} ${hospital.address}`)}`; directions.target = "_blank"; directions.rel = "noopener noreferrer"; directions.textContent = "Directions";
-            const mapButton = document.createElement("button"); mapButton.type = "button"; mapButton.className = "secondary-btn"; mapButton.textContent = "Show on map"; mapButton.setAttribute("aria-label", `Show ${hospital.name} on the map`); mapButton.addEventListener("click", () => showOnMap(hospital));
-            card.append(directions, mapButton); results.append(card);
-            if (hospital === data.hospitals[0]) showOnMap(hospital);
+        const signal = AbortSignal.any([hospitalSearchAbort.signal, AbortSignal.timeout(35000)]);
+        const response = await authFetch(`${API_BASE}/locations/hospitals`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal, timeout: 35000
+        });
+        const data = await response.json().catch(() => ({}));
+        if (run !== hospitalSearchRun) return;
+        if (!response.ok) throw new Error(data.message || "Hospital search is unavailable.");
+        if (!Array.isArray(data.hospitals) || !data.hospitals.length) {
+            status.textContent = "No mapped hospitals were found near this place. Try another location.";
+            externalLink(); return;
         }
+        const rendered = renderHospitalResults(results, data.hospitals, data.searchLocation);
+        status.textContent = `${rendered.count} results found. Showing the first ${rendered.visibleCount()}; choose Show More for additional listings.`;
     } catch (error) {
-        status.textContent = "The in-app hospital directory could not be reached. Showing map results for the location instead.";
-        appendMapsFallback();
+        if (run !== hospitalSearchRun || hospitalSearchAbort.signal.aborted) return;
+        status.textContent = error.name === "TimeoutError" ? "Hospital search took too long. Please retry or try another location." : (error.message || "Hospital search is unavailable.");
+        const retry = document.createElement("button"); retry.type = "button"; retry.className = "secondary-btn";
+        retry.textContent = "Retry hospital search"; retry.addEventListener("click", () => sendCaregiverHospitalSearch(payload, fallbackSearchText));
+        results.append(retry); externalLink();
+    } finally {
+        // BATCH2: re-enable search button after search completes or fails
+        const _hsBtnF = document.getElementById("hospital-search-btn");
+        if (_hsBtnF && _hsBtnF.dataset.batch2Disabled) { _hsBtnF.disabled = false; delete _hsBtnF.dataset.batch2Disabled; }
     }
 }
 
@@ -927,31 +939,49 @@ document.addEventListener("DOMContentLoaded", () => {
         try { const response = await authFetch(`${API_BASE}/caregiver/chat-alerts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ relationshipId, message, requestId: crypto.randomUUID() }) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "Update was not accepted by the notification provider."); document.getElementById("caregiver-update-message").value = ""; status.textContent = "The provider accepted the patient-approved update."; }
         catch (error) { status.textContent = error.message; }
     });
-    document.getElementById("hospital-search-btn")?.addEventListener("click", () => sendCaregiverHospitalSearch({ query: document.getElementById("hospital-query").value.trim() }));
+    let selectedHospitalPlace = null;
+    const submitHospitalSearch = () => {
+        const query = document.getElementById("hospital-query")?.value.trim() || "";
+        const selected = selectedHospitalPlace?.label === query ? selectedHospitalPlace : null;
+        if (!selected && query.length < 2) {
+            hospitalSearchRun++;
+            hospitalSearchAbort?.abort();
+            clearHospitalMap();
+            document.getElementById("hospital-results").replaceChildren();
+            document.getElementById("hospital-status").textContent = "Enter at least two characters to search for a place.";
+            return;
+        }
+        const payload = selected?.placeId ? { placeId: selected.placeId }
+            : selected && Number.isFinite(selected.latitude) && Number.isFinite(selected.longitude)
+                ? { latitude: selected.latitude, longitude: selected.longitude } : { query };
+        sendCaregiverHospitalSearch(payload, query);
+    };
+    document.getElementById("hospital-search-btn")?.addEventListener("click", submitHospitalSearch);
     const hospitalInput = document.getElementById("hospital-query"), suggestionList = document.getElementById("hospital-suggestions");
     if (hospitalInput && suggestionList) {
         let suggestionTimer = 0, suggestionRequest = 0, suggestionAbort = null;
-        const suggestionCache = new Map();
         const hideSuggestions = () => { suggestionList.replaceChildren(); suggestionList.hidden = true; hospitalInput.setAttribute("aria-expanded", "false"); };
         const choosePlace = place => {
+            selectedHospitalPlace = place;
             hospitalInput.value = place.label; hideSuggestions();
-            sendCaregiverHospitalSearch({ latitude: place.latitude, longitude: place.longitude }, place.label);
+            submitHospitalSearch();
         };
         const autocompleteContainer = hospitalInput.closest(".hospital-autocomplete");
         const loadSuggestions = async () => {
             const query = hospitalInput.value.trim(), requestId = ++suggestionRequest;
             if (query.length < 3) { hideSuggestions(); return; }
-            if (suggestionCache.has(query.toLocaleLowerCase())) { render(suggestionCache.get(query.toLocaleLowerCase())); return; }
             suggestionAbort?.abort(); suggestionAbort = new AbortController();
+            const controller = suggestionAbort;
+            document.getElementById("hospital-status").textContent = "Finding place suggestions…";
             try {
-                const suggestions = await fetchPlaceSuggestions(query, () => authFetch(`${API_BASE}/locations/suggestions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }), signal: suggestionAbort.signal }), suggestionAbort.signal);
+                const suggestions = await fetchPlaceSuggestions(query, () => authFetch(`${API_BASE}/locations/suggestions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }), signal: controller.signal }), controller.signal);
                 if (requestId !== suggestionRequest || query !== hospitalInput.value.trim()) return;
-                suggestionCache.set(query.toLocaleLowerCase(), suggestions);
+                document.getElementById("hospital-status").textContent = suggestions.length ? "Choose a place or press Search for the typed location." : "No suggestions found. Press Search to look up the place you typed.";
                 render(suggestions);
             } catch (error) {
                 if (error.name !== "AbortError" && requestId === suggestionRequest) {
                     hideSuggestions();
-                    document.getElementById("hospital-status").textContent = "Place suggestions are unavailable. Press Search to open map results for the location you typed.";
+                    document.getElementById("hospital-status").textContent = error.message || "Place suggestions are unavailable. Press Search to look up the location you typed.";
                 }
             }
         };
@@ -968,14 +998,22 @@ document.addEventListener("DOMContentLoaded", () => {
             suggestionList.hidden = suggestionList.childElementCount === 0;
             hospitalInput.setAttribute("aria-expanded", String(!suggestionList.hidden));
         };
-        hospitalInput.addEventListener("input", () => { window.clearTimeout(suggestionTimer); suggestionRequest++; suggestionAbort?.abort(); suggestionTimer = window.setTimeout(loadSuggestions, 650); });
+        hospitalInput.addEventListener("input", () => {
+            selectedHospitalPlace = null; hideSuggestions();
+            window.clearTimeout(suggestionTimer); suggestionRequest++; suggestionAbort?.abort();
+            if (hospitalInput.value.trim().length < 3) {
+                document.getElementById("hospital-status").textContent = "";
+                return;
+            }
+            suggestionTimer = window.setTimeout(loadSuggestions, 400);
+        });
         hospitalInput.addEventListener("keydown", event => {
             if (event.key === "Escape") { hideSuggestions(); return; }
             if (event.key === "ArrowDown" && !suggestionList.hidden) { event.preventDefault(); suggestionList.querySelector('[role="option"]')?.focus(); return; }
             if (event.key === "Enter") {
                 event.preventDefault();
                 const focused = suggestionList.querySelector('[role="option"]:focus');
-                if (focused) focused.click(); else { hideSuggestions(); sendCaregiverHospitalSearch({ query: hospitalInput.value.trim() }); }
+                if (focused) focused.click(); else { hideSuggestions(); submitHospitalSearch(); }
             }
         });
         autocompleteContainer?.addEventListener("focusout", event => {
@@ -1766,6 +1804,25 @@ function setupLegalModals() {
                     document.body.style.overflow = "";
                 }
             });
+        }
+    });
+    // BATCH2: Global Escape key — close any open standard modal
+    document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        // Check prescription modal first (highest z-index)
+        const prxOverlay = document.getElementById("prx-modal-overlay");
+        if (prxOverlay && prxOverlay.style.display !== "none" && prxOverlay.classList.contains("prx-modal-open")) {
+            if (typeof closePrescriptionModal === "function") closePrescriptionModal();
+            return;
+        }
+        // Close topmost open .modal
+        const openModals = Array.from(document.querySelectorAll(".modal.modal-open"));
+        if (openModals.length > 0) {
+            const top = openModals[openModals.length - 1];
+            // Never Escape-close destructive confirmation dialogs
+            if (top.id !== "modal-delete-conversation") {
+                if (typeof closeModal === "function") closeModal(top);
+            }
         }
     });
 }
@@ -2700,7 +2757,13 @@ async function renderDashboard() {
     // dateElem is already set by updateGreeting(); do not overwrite it here.
 
     try {
-        console.log(`[FEAT-001 DEBUG] Starting Promise.allSettled for logs and medications...`);
+        // BATCH2: Show table skeleton while fetching
+        if (tbody && scheduleTable) {
+            scheduleTable.style.display = "";
+            tbody.innerHTML = [1,2,3].map(() => <tr class="schedule-skeleton"><td><span style="width:70%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:40%"></span></td><td><span style="width:30%"></span></td></tr>).join("");
+            noMedsMsg.style.display = "none";
+        }
+                console.log(`[FEAT-001 DEBUG] Starting Promise.allSettled for logs and medications...`);
         const [logsRes, medsRes] = await Promise.allSettled([
             fetchJsonCached(`${API_BASE}/logs/today/${dashboardOwnerId}?date=${encodeURIComponent(todayStr)}`, 10000),
             fetchJsonCached(`${medsUrl}?date=${encodeURIComponent(todayStr)}`, 30000)
@@ -3169,6 +3232,9 @@ async function renderHistory() {
     if (!tbody || !empty) return;
 
     tbody.innerHTML = "";
+    // BATCH2: skeleton while fetching
+    empty.style.display = "none";
+    tbody.innerHTML = [1,2,3,4].map(() => `<tr class="schedule-skeleton"><td><span style="width:65%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:35%"></span></td><td><span style="width:40%"></span></td></tr>`).join("");
 
     try {
         const [res, historyStats] = await Promise.all([
@@ -3625,6 +3691,10 @@ async function renderReports(preloadedHistory) {
                 dashEmpty.style.display = hasData ? "none" : "block";
                 if (!hasData) dashEmpty.textContent = "Chart will appear after you mark some doses as taken.";
             }
+            const isDark = document.body.classList.contains("dark-mode");
+            const _chartTickColor = isDark ? "#a8a8a8" : "#8c8278";
+            const _chartGridColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)";
+            const _chartLegendColor = isDark ? "#a8a8a8" : "#4a4540";
             if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
             const _existingDash = Chart.getChart(dashCtx);
             if (_existingDash) _existingDash.destroy();
@@ -3671,6 +3741,10 @@ async function renderReports(preloadedHistory) {
         // ── Reports page chart ─────────────────────────────────────────────
         if (rptCtx && reportsIsVisible) {
             if (rptEmpty) rptEmpty.style.display = hasData ? "none" : "flex";
+            const _rptDark = document.body.classList.contains("dark-mode");
+            const _rptTickColor = _rptDark ? "#a8a8a8" : "#8c8278";
+            const _rptGridColor = _rptDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)";
+            const _rptLegendColor = _rptDark ? "#a8a8a8" : "#4a4540";
             const existing = Chart.getChart(rptCtx);
             if (existing) existing.destroy();
             new Chart(rptCtx, {
@@ -3703,7 +3777,7 @@ async function renderReports(preloadedHistory) {
                     maintainAspectRatio: false,
                     animation: false,
                     plugins: {
-                        legend: { display: true, position: "top", labels: { boxWidth: 12, font: { size: 11 }, color: "#4a4540" } },
+                        legend: { display: true, position: "top", labels: { boxWidth: 12, font: { size: 11 }, color: _rptLegendColor } },
                         tooltip: {
                             callbacks: {
                                 label: (ctx) => ` ${ctx.parsed.y} dose(s) ${ctx.dataset.label.toLowerCase()}`,
@@ -3711,8 +3785,8 @@ async function renderReports(preloadedHistory) {
                         },
                     },
                     scales: {
-                        x: { grid: { display: false }, ticks: { color: "#8c8278", maxTicksLimit: 10 } },
-                        y: { beginAtZero: true, ticks: { precision: 0, color: "#8c8278" }, grid: { color: "rgba(0,0,0,0.05)" } },
+                        x: { grid: { display: false }, ticks: { color: _rptTickColor, maxTicksLimit: 10 } },
+                        y: { beginAtZero: true, ticks: { precision: 0, color: _rptTickColor }, grid: { color: _rptGridColor } },
                     },
                 },
             });
@@ -8823,6 +8897,8 @@ function setupPrescriptionUpload() {
         document.body.style.overflow = "hidden";
         _prxModal.style.display = "flex";
         requestAnimationFrame(() => _prxModal.classList.add("prx-modal-open"));
+        // BATCH2: backdrop click closes prescription modal
+        _prxModal.onclick = (ev) => { if (ev.target === _prxModal) closePrescriptionModal(); };
 
         showToast(`${currentExtractedMeds.length} medicines detected from prescription`, "info");
     }
@@ -10716,6 +10792,7 @@ function renderNotificationPanel() {
         const icon = NOTIF_ICONS[item.type] || NOTIF_ICONS.info;
         const div  = document.createElement("div");
         div.className = `notif-item${item.unread ? " notif-item-unread" : ""}`;
+        div.setAttribute("tabindex", "0"); div.setAttribute("role", "button");
         div.dataset.id = item.id;
         div.innerHTML = `
             <div class="notif-item-icon ${icon.color}">${icon.iconSvg}</div>
@@ -10726,13 +10803,9 @@ function renderNotificationPanel() {
             </div>
             ${item.unread ? '<span class="notif-item-dot"></span>' : ""}
         `;
-        div.addEventListener("click", () => {
-            item.unread = false;
-            div.classList.remove("notif-item-unread");
-            div.querySelector(".notif-item-dot")?.remove();
-            saveNotifStore(currentUser?.id);
-            refreshNotifBadge();
-        });
+        const markRead = () => { item.unread = false; div.classList.remove("notif-item-unread"); div.querySelector(".notif-item-dot")?.remove(); saveNotifStore(currentUser?.id); refreshNotifBadge(); };
+        div.addEventListener("click", markRead);
+        div.addEventListener("keydown", (ke) => { if (ke.key === "Enter" || ke.key === " ") { ke.preventDefault(); markRead(); } });
         list.appendChild(div);
     });
 }

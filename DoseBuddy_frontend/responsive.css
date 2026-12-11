@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    DoseBuddy — Full Responsive Stylesheet
    Breakpoints: 320 | 375 | 425 | 480 | 640 | 768 | 1024
    ============================================================ */
@@ -35,6 +35,8 @@ img, canvas, svg, video { max-width: 100%; }
 .doctor-preview-chart-bar { display:block; width:9px; background:var(--primary,#397f78); border-radius:4px 4px 0 0; }
 .doctor-preview-chart-item small { color:var(--text-muted,#64748b); font-size:.58rem; }
 body.dark-mode .doctor-report-builder { color-scheme:dark; }
+body.dark-mode .doctor-report-controls select,
+body.dark-mode .doctor-report-controls input { color:var(--text-primary); background:var(--surface); border-color:var(--border); }
 @media (max-width:768px) { .doctor-report-builder { padding:var(--space-3); } .doctor-report-controls { align-items:stretch; flex-direction:column; } .doctor-report-controls>* { width:100%; } .doctor-report-custom-range { display:grid; grid-template-columns:1fr 1fr; } .doctor-report-custom-range label { grid-column:span 2; } .doctor-report-preview { padding:var(--space-2); } }
 
 /* ── Typography scale ────────────────────────────────────── */
