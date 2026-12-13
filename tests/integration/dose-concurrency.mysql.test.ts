@@ -16,26 +16,26 @@ test("two-connection TAKEN versus MISSED race", { skip: !url }, async () => {
   const cron = await createConnection(mysqlConfig!);
   try {
     await setup.query("DROP TABLE IF EXISTS dose_occurrence_race_test");
-    await setup.query("CREATE TABLE dose_occurrence_race_test (id BIGINT PRIMARY KEY, state ENUM('PENDING','TAKEN','MISSED') NOT NULL) ENGINE=InnoDB");
-    await setup.query("INSERT INTO dose_occurrence_race_test (id,state) VALUES (1,'PENDING')");
+    await setup.query("CREATE TABLE dose_occurrence_race_test (id BIGINT PRIMARY KEY, state ENUM('PENDING','TAKEN','MISSED') NOT NULL, scheduled_at_utc DATETIME(3) NOT NULL) ENGINE=InnoDB");
+    await setup.query("INSERT INTO dose_occurrence_race_test (id,state,scheduled_at_utc) VALUES (1,'PENDING',UTC_TIMESTAMP(3)-INTERVAL 30 MINUTE)");
 
     await taken.beginTransaction();
-    const [takenResult]: any = await taken.query("UPDATE dose_occurrence_race_test SET state='TAKEN' WHERE id=1 AND state IN ('PENDING','MISSED')");
-    const missedBlocked = cron.query("UPDATE dose_occurrence_race_test SET state='MISSED' WHERE id=1 AND state='PENDING'");
+    const [takenResult]: any = await taken.query("UPDATE dose_occurrence_race_test SET state='TAKEN' WHERE id=1 AND state='PENDING' AND DATE_ADD(scheduled_at_utc,INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)");
+    const missedBlocked = cron.query("UPDATE dose_occurrence_race_test SET state='MISSED' WHERE id=1 AND state='PENDING' AND DATE_ADD(scheduled_at_utc,INTERVAL 60 MINUTE)<=UTC_TIMESTAMP(3)");
     await taken.commit();
     const [missedResult]: any = await missedBlocked;
     assert.equal(takenResult.affectedRows, 1);
     assert.equal(missedResult.affectedRows, 0);
     assert.equal((await setup.query<any[]>("SELECT state FROM dose_occurrence_race_test WHERE id=1"))[0][0].state, "TAKEN");
 
-    await setup.query("UPDATE dose_occurrence_race_test SET state='PENDING' WHERE id=1");
+    await setup.query("UPDATE dose_occurrence_race_test SET state='PENDING',scheduled_at_utc=UTC_TIMESTAMP(3)-INTERVAL 60 MINUTE WHERE id=1");
     await cron.beginTransaction();
-    const [cronResult]: any = await cron.query("UPDATE dose_occurrence_race_test SET state='MISSED' WHERE id=1 AND state='PENDING'");
+    const [cronResult]: any = await cron.query("UPDATE dose_occurrence_race_test SET state='MISSED' WHERE id=1 AND state='PENDING' AND DATE_ADD(scheduled_at_utc,INTERVAL 60 MINUTE)<=UTC_TIMESTAMP(3)");
     await cron.commit();
-    const [correctResult]: any = await taken.query("UPDATE dose_occurrence_race_test SET state='TAKEN' WHERE id=1 AND state IN ('PENDING','MISSED')");
+    const [correctResult]: any = await taken.query("UPDATE dose_occurrence_race_test SET state='TAKEN' WHERE id=1 AND state='PENDING' AND DATE_ADD(scheduled_at_utc,INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)");
     assert.equal(cronResult.affectedRows, 1);
-    assert.equal(correctResult.affectedRows, 1);
-    assert.equal((await setup.query<any[]>("SELECT state FROM dose_occurrence_race_test WHERE id=1"))[0][0].state, "TAKEN");
+    assert.equal(correctResult.affectedRows, 0);
+    assert.equal((await setup.query<any[]>("SELECT state FROM dose_occurrence_race_test WHERE id=1"))[0][0].state, "MISSED");
   } finally {
     await setup.query("DROP TABLE IF EXISTS dose_occurrence_race_test");
     await Promise.all([setup.end(), taken.end(), cron.end()]);

@@ -171,7 +171,7 @@ test("scheduled handler still processes persisted missed occurrences when due di
   }
 });
 
-test("one-minute missed selection preserves TAKEN occurrences", async () => {
+test("one-hour missed selection preserves TAKEN occurrences", async () => {
   const queries: Array<[string, unknown[]]> = [];
   const db: any = {
     query: async (sql: string, values: unknown[] = []) => {
@@ -192,7 +192,7 @@ test("one-minute missed selection preserves TAKEN occurrences", async () => {
   let sends = 0;
   mutableWorker.sendDoseNotification = async () => { sends++; };
   try {
-    await mutableWorker.processMissedDoses({ TEST_DB_FACTORY: async () => db } as any, new Date("2026-01-01T10:01:00Z"));
+    await mutableWorker.processMissedDoses({ TEST_DB_FACTORY: async () => db } as any, new Date("2026-01-01T11:00:00Z"));
     assert.equal(queries[0][1][0], "2026-01-01 10:00:00.000");
     assert.equal(sends, 0);
   } finally {
@@ -219,7 +219,7 @@ test("missed-dose processing dispatches one MISSED push only after the atomic tr
         state = "MISSED";
         return [{ affectedRows: 1 }, undefined];
       }
-      if (sql.includes("SELECT id FROM intake_logs")) return [[], undefined];
+      if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("INSERT INTO intake_logs")) return [{ insertId: 11 }, undefined];
       if (sql.startsWith("INSERT INTO activities")) return [{ affectedRows: 1 }, undefined];
       if (sql.includes("FROM push_delivery_attempts")) return [[], undefined];
@@ -240,7 +240,7 @@ test("missed-dose processing dispatches one MISSED push only after the atomic tr
   };
   try {
     const env = { TEST_DB_FACTORY: async () => db } as any;
-    const now = new Date("2026-01-01T10:01:00Z");
+    const now = new Date("2026-01-01T11:00:00Z");
     await worker.processMissedDoses(env, now);
     await worker.processMissedDoses(env, now);
     assert.equal(sends, 1, "duplicate scheduler runs must not repeat the missed push");
@@ -273,7 +273,7 @@ test("scheduler reconciles a committed MISSED occurrence when first dispatch nev
         state = "MISSED";
         return [{ affectedRows: 1 }, undefined];
       }
-      if (sql.includes("SELECT id FROM intake_logs")) return [[], undefined];
+      if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("INSERT INTO intake_logs")) return [{ insertId: 17 }, undefined];
       if (sql.startsWith("INSERT INTO activities")) return [{ affectedRows: 1 }, undefined];
       if (sql.includes("FROM push_delivery_attempts")) return [[], undefined];
@@ -292,10 +292,10 @@ test("scheduler reconciles a committed MISSED occurrence when first dispatch nev
   };
   try {
     const env = { TEST_DB_FACTORY: async () => db } as any;
-    await worker.processMissedDoses(env, new Date("2026-01-01T10:01:00Z"));
+    await worker.processMissedDoses(env, new Date("2026-01-01T11:00:00Z"));
     assert.equal(state, "MISSED");
     assert.equal(dispatchCalls, 2, "reconciliation should retry work that has no ledger claim");
-    await worker.processMissedDoses(env, new Date("2026-01-01T10:02:00Z"));
+    await worker.processMissedDoses(env, new Date("2026-01-01T11:01:00Z"));
     assert.equal(dispatchCalls, 2, "a created ledger claim prevents duplicate reconciliation");
   } finally { mutableWorker.sendDoseNotification = originalSend; }
 });

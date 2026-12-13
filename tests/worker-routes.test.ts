@@ -71,6 +71,7 @@ class RouteDbAdapter {
     if (statement.includes("FROM intake_logs l JOIN medications m")) {
       return [[{ id: 4, date: "2026-10-13", time: "09:00", medicationId: 7, medicineName: this.medication.name, dosage: this.medication.dosage, status: "MISSED" }], undefined];
     }
+    if (statement.includes("FROM intake_logs WHERE marker_user_id=?") && statement.includes("FOR UPDATE")) return [[], undefined];
     if (statement.startsWith("INSERT INTO medications")) return [{ insertId: 8, affectedRows: 1 }, undefined];
     if (statement.startsWith("INSERT INTO dose_occurrences")) return [{ insertId: 9, affectedRows: 1 }, undefined];
     if (statement.startsWith("UPDATE dose_occurrences")) return [{ affectedRows: 1 }, undefined];
@@ -339,7 +340,8 @@ test("health report uses the persisted timezone for date boundaries and calculat
   }
 });
 
-test("medication, push, and TAKEN routes execute through the database adapter", async () => {
+test("medication, push, and TAKEN routes execute through the database adapter", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T09:30:00Z") });
   const db = new RouteDbAdapter();
   const { accessToken } = await login(db);
 
@@ -368,7 +370,8 @@ test("medication, push, and TAKEN routes execute through the database adapter", 
   assert.equal(remove.status, 204);
 });
 
-test("Mark as Taken reports database persistence failures as server errors", async () => {
+test("Mark as Taken reports database persistence failures as server errors", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T09:30:00Z") });
   const db = new RouteDbAdapter();
   db.failIntakeLogInsert = Object.assign(new Error("Unknown column 'occurrence_id' in 'field list'"), { code: "ER_BAD_FIELD_ERROR", errno: 1054 });
   const { accessToken } = await login(db);
@@ -431,7 +434,8 @@ test("background push test submits through VAPID and records provider acceptance
   }
 });
 
-test("today logs return a saved TAKEN dose for legacy schema without time_zone or medications.active", async () => {
+test("today logs return a saved TAKEN dose for legacy schema without time_zone or medications.active", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T08:30:00Z") });
   class LegacyDoseDb extends RouteDbAdapter {
     savedLog: any = null;
 
@@ -643,7 +647,7 @@ test("missed batch commits one transition and shares dispatch with duplicate Cro
     const first = await worker.fetch(request(), envWithDb);
     assert.equal(first.status, 200);
     assert.deepEqual(await first.json(), { created: 1 });
-    await worker.processMissedDoses(envWithDb, new Date("2026-01-01T02:31:00Z"));
+    await worker.processMissedDoses(envWithDb, new Date("2026-01-01T03:30:00Z"));
     const duplicate = await worker.fetch(request(), envWithDb);
     assert.equal(duplicate.status, 200);
     assert.deepEqual(await duplicate.json(), { created: 0 });
@@ -696,7 +700,7 @@ test("concurrent missed batch and Cron race produce one committed transition and
     const batch = worker.fetch(authorized("/api/logs/mark-missed-batch", accessToken, "POST", [
       { medicationId: 7, date: "2026-01-01", time: "08:00" }
     ]), envWithDb);
-    const cron = worker.processMissedDoses(envWithDb, new Date("2026-01-01T08:01:00Z"));
+    const cron = worker.processMissedDoses(envWithDb, new Date("2026-01-01T09:00:00Z"));
     const [response] = await Promise.all([batch, cron]);
     assert.equal(response.status, 200);
     assert.equal(occurrenceState, "MISSED");
@@ -1791,9 +1795,10 @@ test("ai chat personal-phrase MEDICINE_INFO returns QUESTION/MEDICINE_SELECTION 
   }
 });
 
-test("mark dose as TAKEN correctly updates an existing intake log row (e.g. MISSED to TAKEN) with exact parameter binding", async () => {
+test("mark dose as TAKEN updates a pending intake log with exact parameter binding", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:20:00Z") });
   class StrictExistingLogDb extends RouteDbAdapter {
-    existingLog = { id: 42, marker_user_id: 1, medication_id: 7, date: "2026-10-31", time: "20:53:00", status: "MISSED" };
+    existingLog = { id: 42, marker_user_id: 1, medication_id: 7, date: "2026-10-31", time: "20:53:00", status: "PENDING" };
     updatedStatus: string | null = null;
     updatedValues: unknown[] | null = null;
 
@@ -1815,13 +1820,13 @@ test("mark dose as TAKEN correctly updates an existing intake log row (e.g. MISS
       if (statement.startsWith("UPDATE intake_logs")) {
         this.calls.push([statement, values]);
         this.updatedValues = values;
-        this.updatedStatus = String(values[1]); // row.status
+        this.updatedStatus = String(values[3]); // row.status follows taken_time and missed_time
         return [{ affectedRows: 1 }, undefined];
       }
 
       if (statement.includes("FROM dose_occurrences WHERE medication_id=?")) {
         this.calls.push([statement, values]);
-        return [[{ id: 101, state: "MISSED" }], undefined];
+        return [[{ id: 101, state: "PENDING" }], undefined];
       }
 
       return super.query(statement, values);
@@ -1845,7 +1850,8 @@ test("mark dose as TAKEN correctly updates an existing intake log row (e.g. MISS
   assert.ok(db.calls.some(([sql]) => sql.startsWith("UPDATE intake_logs") && sql.includes("occurrence_id=?")));
 });
 
-test("mark dose as SKIPPED correctly updates an existing intake log without setting missed_time", async () => {
+test("mark dose as SKIPPED correctly updates an existing intake log without setting missed_time", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:20:00Z") });
   class StrictSkipDb extends RouteDbAdapter {
     existingLog = { id: 43, marker_user_id: 1, medication_id: 7, date: "2026-10-31", time: "20:53:00", status: "PENDING" };
     updatedValues: unknown[] | null = null;
@@ -1889,9 +1895,10 @@ test("mark dose as SKIPPED correctly updates an existing intake log without sett
   assert.equal(body.logId, 43);
 });
 
-test("mark dose updates legacy intake_logs when occurrence_id column is missing", async () => {
+test("mark dose updates legacy pending intake_logs when occurrence_id column is missing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:20:00Z") });
   class MissingOccurrenceColumnDb extends RouteDbAdapter {
-    existingLog = { id: 44, marker_user_id: 1, medication_id: 7, date: "2026-10-31", time: "20:53:00", status: "MISSED" };
+    existingLog = { id: 44, marker_user_id: 1, medication_id: 7, date: "2026-10-31", time: "20:53:00", status: "PENDING" };
     fallbackUpdateCalled = false;
 
     async query(statement: string, values: unknown[] = []): Promise<any> {
@@ -1937,4 +1944,97 @@ test("mark dose updates legacy intake_logs when occurrence_id column is missing"
   assert.equal(body.success, true);
   assert.equal(body.logId, 44);
   assert.equal(db.fallbackUpdateCalled, true);
+});
+
+test("direct mark API enforces the individual one-hour deadline at the exact boundary", async (t) => {
+  for (const [now, expected] of [
+    ["2026-06-01T08:59:59Z", 409],
+    ["2026-06-01T09:00:00Z", 200],
+    ["2026-06-01T09:30:00Z", 200],
+    ["2026-06-01T09:59:59Z", 200],
+    ["2026-06-01T10:00:00Z", 409],
+    ["2026-06-01T12:00:00Z", 409]
+  ] as const) {
+    await t.test(now, async (caseContext) => {
+      caseContext.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
+      const db = new RouteDbAdapter();
+      const { accessToken } = await login(db);
+      const response = await worker.fetch(authorized("/api/logs/mark", accessToken, "POST", {
+        medicationId: 7, date: "2026-06-01", time: "09:00", status: "TAKEN"
+      }), env(db));
+      assert.equal(response.status, expected);
+      assert.equal(db.calls.some(([sql]) => sql.startsWith("INSERT INTO intake_logs")), expected === 200);
+      if (expected === 409) assert.equal((await response.json() as any).code,
+        now < "2026-06-01T09:00:00Z" ? "DOSE_NOT_DUE" : "DOSE_DEADLINE_PASSED");
+    });
+  }
+});
+
+test("a recorded MISSED dose rejects a direct TAKEN request without writing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T09:30:00Z") });
+  class MissedDb extends RouteDbAdapter {
+    async query(statement: string, values: unknown[] = []): Promise<any> {
+      if (statement.includes("FROM intake_logs WHERE marker_user_id=?") && statement.includes("FOR UPDATE")) {
+        this.calls.push([statement, values]);
+        return [[{ id: 12, status: "MISSED" }], undefined];
+      }
+      return super.query(statement, values);
+    }
+  }
+  const db = new MissedDb();
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/logs/mark", accessToken, "POST", {
+    medicationId: 7, date: "2026-06-01", time: "09:00", status: "TAKEN"
+  }), env(db));
+  assert.equal(response.status, 409);
+  assert.equal(db.commits, 0);
+  assert.equal(db.calls.some(([sql]) => sql.startsWith("UPDATE intake_logs") || sql.startsWith("INSERT INTO intake_logs")), false);
+});
+
+test("today read persists the expired morning dose once while leaving tonight pending", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T10:00:00Z") });
+  class TodayDb extends RouteDbAdapter {
+    missed = false;
+    logWritten = false;
+    async query(statement: string, values: unknown[] = []): Promise<any> {
+      if (statement.includes("SELECT m.id AS med_id") && statement.includes("FROM medications m JOIN medication_times")) {
+        return [["09:00:00", "21:00:00"].map(time_of_day => ({ med_id: 7, med_name: "Current med", dosage: "5mg", time_of_day })), undefined];
+      }
+      if (statement.includes("FROM intake_logs WHERE marker_user_id=?") && statement.includes("FOR UPDATE")) {
+        return [this.logWritten ? [{ id: 11, status: "MISSED" }] : [], undefined];
+      }
+      if (statement.startsWith("UPDATE dose_occurrences SET state='MISSED'")) {
+        if (this.missed) return [{ affectedRows: 0 }, undefined];
+        this.missed = true;
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (statement.startsWith("INSERT INTO intake_logs")) {
+        this.calls.push([statement, values]);
+        this.logWritten = true;
+        return [{ insertId: 11, affectedRows: 1 }, undefined];
+      }
+      if (statement.startsWith("SELECT id, medication_id, DATE_FORMAT(date")) {
+        return [this.logWritten ? [{ id: 11, medication_id: 7, date: "2026-06-01", time: "09:00", status: "MISSED" }] : [], undefined];
+      }
+      if (statement.includes("FROM dose_occurrences WHERE user_id=? AND local_date=?")) {
+        return [this.missed ? [{ occurrence_id: 9, medication_id: 7, local_time: "09:00", state: "MISSED", snooze_until: null }] : [], undefined];
+      }
+      return super.query(statement, values);
+    }
+  }
+  const db = new TodayDb();
+  const { accessToken } = await login(db);
+  const mutableWorker: any = worker;
+  const originalSend = mutableWorker.sendDoseNotification;
+  let sends = 0;
+  mutableWorker.sendDoseNotification = async () => { assert.ok(db.commits > 0); sends++; };
+  try {
+    const request = () => worker.fetch(authorized("/api/logs/today/1?date=2026-06-01", accessToken), env(db));
+    const first = await request();
+    assert.equal(first.status, 200);
+    assert.deepEqual((await first.json() as any[]).map(row => row.status), ["MISSED", "PENDING"]);
+    assert.equal((await request()).status, 200);
+    assert.equal(sends, 1);
+    assert.equal(db.calls.filter(([sql]) => sql.startsWith("INSERT INTO activities") && sql.includes("DOSE_MISSED")).length, 1);
+  } finally { mutableWorker.sendDoseNotification = originalSend; }
 });

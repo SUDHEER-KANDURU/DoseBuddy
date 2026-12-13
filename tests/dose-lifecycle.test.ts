@@ -98,7 +98,7 @@ test("T1 - markOccurrenceSkipped on PENDING occurrence returns true", async () =
 // ---------------------------------------------------------------------------
 // T2: markOccurrenceTaken targets TAKEN state with correct predicate
 // ---------------------------------------------------------------------------
-test("T2 - markOccurrenceTaken works and uses state IN PENDING/MISSED predicate", async () => {
+test("T2 - markOccurrenceTaken accepts only PENDING before the UTC deadline", async () => {
   const sqls: string[] = [];
   const db = makeDb({
     query: async (sql: string) => { sqls.push(sql); return [{ affectedRows: 1 }, undefined]; },
@@ -106,7 +106,7 @@ test("T2 - markOccurrenceTaken works and uses state IN PENDING/MISSED predicate"
   const result = await markOccurrenceTaken(db, 7);
   assert.equal(result, true);
   assert.ok(sqls.some(s => s.includes("state='TAKEN'")), "must set state=TAKEN");
-  assert.ok(sqls.some(s => s.includes("state IN ('PENDING','MISSED')")), "predicate must accept PENDING or MISSED");
+  assert.ok(sqls.some(s => s.includes("state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP(3) AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)")));
 });
 
 // ---------------------------------------------------------------------------
@@ -145,9 +145,24 @@ test("T4 - snooze SQL sets snooze_until without touching state", async () => {
 
   const snoozeSql = sqls.find(s => s.includes("snooze_until") && s.includes("UPDATE dose_occurrences"));
   if (snoozeSql) {
-    assert.ok(!snoozeSql.includes("state="), "snooze UPDATE must NOT change state column");
+    assert.ok(!snoozeSql.slice(0, snoozeSql.indexOf(" WHERE ")).includes("state="), "snooze UPDATE must NOT change state column");
     assert.ok(snoozeSql.includes("snooze_until=?"), "snooze UPDATE must set snooze_until");
   }
+});
+
+test("snooze cannot extend a pending dose beyond its database deadline", async () => {
+  const sqls: string[] = [];
+  const db = makeWorkerDb(1, "patient", "patient@test.com", null, (sql) => {
+    sqls.push(sql);
+    if (sql.includes("SELECT id, user_id, medication_id, state, snooze_until FROM dose_occurrences")) {
+      return [[{ id: 5, user_id: 1, medication_id: 2, state: "PENDING", snooze_until: null }], undefined];
+    }
+    if (sql.startsWith("UPDATE dose_occurrences SET snooze_until")) return [{ affectedRows: 0 }, undefined];
+    return null;
+  });
+  const response = await workerPost("/api/doses/5/snooze", { minutes: 15 }, db);
+  assert.equal(response.status, 409);
+  assert.ok(sqls.some(sql => sql.includes("DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)")));
 });
 
 // ---------------------------------------------------------------------------
@@ -174,8 +189,8 @@ test("T7 - concurrent TAKEN and SKIPPED: only one succeeds", async () => {
     state: "PENDING" | "TAKEN" | "SKIPPED" = "PENDING";
 
     async query(statement: string): Promise<[{ affectedRows: number }, undefined]> {
-      if (statement.includes("state='TAKEN'") && statement.includes("state IN")) {
-        if (this.state !== "PENDING" && this.state !== "MISSED") return [{ affectedRows: 0 }, undefined];
+      if (statement.includes("state='TAKEN'") && statement.includes("state='PENDING'")) {
+        if (this.state !== "PENDING") return [{ affectedRows: 0 }, undefined];
         this.state = "TAKEN";
         return [{ affectedRows: 1 }, undefined];
       }
@@ -194,12 +209,12 @@ test("T7 - concurrent TAKEN and SKIPPED: only one succeeds", async () => {
   assert.equal(await markOccurrenceSkipped(db1 as any, 1), false);
   assert.equal(db1.state, "TAKEN");
 
-  // SKIPPED wins: subsequent TAKEN returns false because SKIPPED not in ('PENDING','MISSED')
+  // SKIPPED wins: subsequent TAKEN returns false because it is no longer PENDING.
   const db2 = new ConcurrentAdapter();
   assert.equal(await markOccurrenceSkipped(db2 as any, 1), true);
   assert.equal(db2.state, "SKIPPED");
   assert.equal(await markOccurrenceTaken(db2 as any, 1), false,
-    "TAKEN cannot overwrite SKIPPED - state IN (PENDING,MISSED) excludes SKIPPED");
+    "TAKEN cannot overwrite SKIPPED");
   assert.equal(db2.state, "SKIPPED");
 });
 

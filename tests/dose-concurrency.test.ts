@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { markOccurrenceMissed, markOccurrenceTaken, transact, upsertOccurrence } from "../cloudflare-worker/dose-occurrences.ts";
+import { markOccurrenceMissed, markOccurrenceTaken, preserveLegacySkippedOccurrence, preserveLegacyTakenOccurrence, transact, upsertOccurrence } from "../cloudflare-worker/dose-occurrences.ts";
 
 test("occurrence upsert has a versioned identity", async () => {
   const calls: any[] = [];
@@ -30,26 +30,26 @@ test("occurrence lookup reuses an existing natural identity without requiring it
   assert.equal(calls.some(sql => sql.startsWith("INSERT INTO dose_occurrences")), false);
 });
 
-test("missed is conditional on PENDING while taken can correct MISSED", async () => {
+test("missed and taken both require PENDING; taken has an atomic UTC deadline", async () => {
   const sql: string[] = [];
   const db: any = { query: async (statement: string) => { sql.push(statement); return [{ affectedRows: 1 }, undefined]; } };
   assert.equal(await markOccurrenceMissed(db, 1), true);
   assert.equal(await markOccurrenceTaken(db, 1), true);
   assert.match(sql[0], /state='PENDING'/);
-  assert.match(sql[1], /state IN \('PENDING','MISSED'\)/);
+  assert.match(sql[1], /state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP\(3\) AND DATE_ADD\(scheduled_at_utc, INTERVAL 60 MINUTE\)>UTC_TIMESTAMP\(3\)/);
   assert.doesNotMatch(sql[0], /TAKEN/);
 });
 
 test("legacy occurrence table falls back only when optional state timestamps are missing", async () => {
   const statements: string[] = [];
-  const missingColumns = new Set(["taken_at", "missed_at"]);
-  let state: "PENDING" | "MISSED" | "TAKEN" = "MISSED";
+  const missingColumns = new Set(["taken_at"]);
+  let state: "PENDING" | "MISSED" | "TAKEN" = "PENDING";
   const db: any = {
     query: async (statement: string) => {
       statements.push(statement);
       const missing = [...missingColumns].find(column => statement.includes(`${column}=`));
       if (missing) throw Object.assign(new Error(`Unknown column '${missing}' in 'field list'`), { code: "ER_BAD_FIELD_ERROR" });
-      if (statement.includes("state='TAKEN'") && statement.includes("state IN")) {
+      if (statement.includes("state='TAKEN'") && statement.includes("state='PENDING'")) {
         state = "TAKEN";
         return [{ affectedRows: 1 }, undefined];
       }
@@ -58,13 +58,22 @@ test("legacy occurrence table falls back only when optional state timestamps are
   };
   assert.equal(await markOccurrenceTaken(db, 8), true);
   assert.equal(state, "TAKEN");
-  assert.equal(statements.length, 3, "only absent timestamp columns are removed before retry");
+  assert.equal(statements.length, 2, "only absent timestamp columns are removed before retry");
   assert.match(statements.at(-1)!, /SET state='TAKEN',updated_at=NOW\(3\) WHERE/);
 
   const unrelated: any = {
     query: async () => { throw Object.assign(new Error("Lost connection"), { code: "PROTOCOL_CONNECTION_LOST" }); }
   };
   await assert.rejects(markOccurrenceTaken(unrelated, 8), /Lost connection/);
+});
+
+test("legacy completed intake rows reconcile only a pending occurrence", async () => {
+  const sqls: string[] = [];
+  const db: any = { query: async (sql: string) => { sqls.push(sql); return [{ affectedRows: 1 }, undefined]; } };
+  assert.equal(await preserveLegacyTakenOccurrence(db, 1), true);
+  assert.equal(await preserveLegacySkippedOccurrence(db, 2), true);
+  assert.ok(sqls.every(sql => sql.includes("state='PENDING'")));
+  assert.ok(sqls.some(sql => sql.includes("state='SKIPPED'")));
 });
 
 test("transaction commits or rolls back atomically", async () => {
@@ -86,8 +95,8 @@ class AtomicOccurrenceAdapter {
       this.state = "MISSED";
       return [{ affectedRows: 1 }, undefined];
     }
-    if (statement.includes("state='TAKEN'") && statement.includes("state IN")) {
-      if (this.state === "TAKEN") return [{ affectedRows: 0 }, undefined];
+    if (statement.includes("state='TAKEN'") && statement.includes("state='PENDING'")) {
+      if (this.state !== "PENDING") return [{ affectedRows: 0 }, undefined];
       this.state = "TAKEN";
       return [{ affectedRows: 1 }, undefined];
     }
@@ -95,7 +104,7 @@ class AtomicOccurrenceAdapter {
   }
 }
 
-test("TAKEN remains terminal in both Cron race orders", async () => {
+test("the first terminal transition wins in both Cron race orders", async () => {
   const takenFirst = new AtomicOccurrenceAdapter();
   assert.equal(await markOccurrenceTaken(takenFirst as any, 1), true);
   assert.equal(await markOccurrenceMissed(takenFirst as any, 1), false);
@@ -103,9 +112,9 @@ test("TAKEN remains terminal in both Cron race orders", async () => {
 
   const cronFirst = new AtomicOccurrenceAdapter();
   assert.equal(await markOccurrenceMissed(cronFirst as any, 1), true);
-  assert.equal(await markOccurrenceTaken(cronFirst as any, 1), true);
+  assert.equal(await markOccurrenceTaken(cronFirst as any, 1), false);
   assert.equal(await markOccurrenceMissed(cronFirst as any, 1), false);
-  assert.equal(cronFirst.state, "TAKEN");
+  assert.equal(cronFirst.state, "MISSED");
 });
 
 test("duplicate Cron transitions produce one MISSED winner", async () => {

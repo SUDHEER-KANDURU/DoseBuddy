@@ -186,7 +186,7 @@ export function dueOccurrencesAtInstant<T extends ScheduledDoseRow>(rows: T[], i
 export function occurrencesThroughInstant<T extends ScheduledDoseRow>(
   rows: T[],
   instant: Date,
-  graceMs = 60_000
+  graceMs = DOSE_GRACE_MS
 ): Array<ReconciledDose<T>> {
   const result: Array<ReconciledDose<T>> = [];
   const localDatesByZone = new Map<string, string>();
@@ -219,6 +219,13 @@ export function occurrencesThroughInstant<T extends ScheduledDoseRow>(
     }
   }
   return result.sort((a, b) => a.scheduledAtUtc.getTime() - b.scheduledAtUtc.getTime());
+}
+
+/** A dose becomes missed at this exact elapsed time after its resolved UTC slot. */
+export const DOSE_GRACE_MS = 60 * 60_000;
+
+export function doseDeadlineReached(scheduledAtUtc: Date, nowMs = Date.now()): boolean {
+  return nowMs >= scheduledAtUtc.getTime() + DOSE_GRACE_MS;
 }
 
 export function addLocalDays(date: string, days: number): string {

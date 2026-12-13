@@ -120,7 +120,9 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     const [[legacyMedicationId]]: any = await db.query("SELECT id FROM medications WHERE name='Example (generic)' ORDER BY id DESC LIMIT 1");
     const legacyMedId = Number(legacyMedicationId.id);
     const legacyNow = new Date();
-    const legacySlot = zonedParts(new Date(legacyNow.getTime() - 30 * 60_000), "Asia/Kolkata");
+    // This fixture has no users.time_zone column, so the Worker explicitly
+    // interprets scheduled wall time as UTC. Keep the test slot in that zone.
+    const legacySlot = zonedParts(new Date(legacyNow.getTime() - 30 * 60_000), "UTC");
     await db.query("INSERT INTO medication_times (medication_id,time_of_day) VALUES (?,?)", [legacyMedId, `${legacySlot.time}:00`]);
     const markLegacy = () => worker.fetch(new Request("https://dosebuddy.test/api/logs/mark", {
       method: "POST",
@@ -140,7 +142,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     assert.equal(legacyReload.status, 200);
     const legacyDoses = await legacyReload.json() as any[];
     assert.equal(legacyDoses.find((dose: any) => Number(dose.medicationId) === legacyMedId && dose.time === legacySlot.time)?.status, "TAKEN");
-    assert.equal((await markLegacy()).status, 200);
+    assert.equal((await markLegacy()).status, 409, "a completed dose is terminal even on the legacy schema");
     const [legacyDuplicateCount]: any = await db.query("SELECT COUNT(*) AS count FROM intake_logs WHERE marker_user_id=1 AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=?", [legacyMedId, legacySlot.date, legacySlot.time]);
     assert.equal(Number(legacyDuplicateCount[0].count), 1, "repeated legacy mark requests must reuse one intake row");
     const [legacyOccurrenceCount]: any = await db.query("SELECT COUNT(*) AS count FROM dose_occurrences WHERE medication_id=? AND schedule_version=1 AND local_date=? AND TIME_FORMAT(local_time,'%H:%i')=?", [legacyMedId, legacySlot.date, legacySlot.time]);
@@ -222,11 +224,11 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     assert.equal(missed[0].state, "MISSED");
     assert.equal(missed[0].taken_at, null);
     assert.notEqual(missed[0].missed_at, null);
-    assert.equal(await markOccurrenceTaken(db as any, inserted.insertId), true);
+    assert.equal(await markOccurrenceTaken(db as any, inserted.insertId), false, "MISSED is terminal");
     const [taken]: any = await db.query("SELECT state,taken_at,missed_at FROM dose_occurrences WHERE id=?", [inserted.insertId]);
-    assert.equal(taken[0].state, "TAKEN");
-    assert.notEqual(taken[0].taken_at, null);
-    assert.equal(taken[0].missed_at, null);
+    assert.equal(taken[0].state, "MISSED");
+    assert.equal(taken[0].taken_at, null);
+    assert.notEqual(taken[0].missed_at, null);
     const [constraints]: any = await db.query("SELECT TABLE_NAME AS table_name,CONSTRAINT_NAME AS constraint_name FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND TABLE_NAME IN ('push_subscriptions','dose_occurrences','push_delivery_attempts','intake_logs')");
     const names = new Set(constraints.map((row: any) => `${row.table_name}.${row.constraint_name}`));
     for (const key of [
@@ -245,9 +247,8 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     const [occurrenceIndexes]: any = await db.query("SELECT NON_UNIQUE AS non_unique FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='dose_occurrences' AND index_name='uq_dose_occurrence_schedule'");
     assert.ok(occurrenceIndexes.length > 0 && occurrenceIndexes.every((row: any) => Number(row.non_unique) === 0), "dose occurrence schedule identity must be unique");
 
-    // Verify the modern MISSED -> late TAKEN correction through the Worker,
-    // the persisted occurrence + intake row, duplicate request handling, and
-    // the same dashboard response used after a refresh.
+    // Verify a terminal MISSED occurrence cannot be corrected to TAKEN by a
+    // direct Worker request, including a repeated request after refresh.
     const correctionSlot = zonedParts(new Date(Date.now() - 20 * 60_000), expectedTimeZone!);
     const correctionAt = resolveLocalOccurrence(correctionSlot.date, correctionSlot.time, expectedTimeZone!);
     await db.query("INSERT INTO medication_times (medication_id,time_of_day) VALUES (?,?)", [legacyMedId, `${correctionSlot.time}:00`]);
@@ -261,21 +262,20 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
       body: JSON.stringify({ userId: 999, medicationId: legacyMedId, date: correctionSlot.date, time: correctionSlot.time, status: "TAKEN" })
     }), workerEnv as any);
     const lateMark = await markLateTaken();
-    assert.equal(lateMark.status, 200);
-    assert.equal((await lateMark.json() as any).success, true);
+    assert.equal(lateMark.status, 409);
     const [corrected]: any = await db.query("SELECT state,taken_at,missed_at FROM dose_occurrences WHERE id=?", [correctionOccurrence.insertId]);
-    assert.equal(corrected[0].state, "TAKEN");
-    assert.notEqual(corrected[0].taken_at, null);
-    assert.equal(corrected[0].missed_at, null);
-    assert.equal((await markLateTaken()).status, 200);
+    assert.equal(corrected[0].state, "MISSED");
+    assert.equal(corrected[0].taken_at, null);
+    assert.notEqual(corrected[0].missed_at, null);
+    assert.equal((await markLateTaken()).status, 409);
     const [correctionLogs]: any = await db.query("SELECT status,occurrence_id FROM intake_logs WHERE occurrence_id=?", [correctionOccurrence.insertId]);
-    assert.deepEqual(correctionLogs, [{ status: "TAKEN", occurrence_id: correctionOccurrence.insertId }]);
+    assert.deepEqual(correctionLogs, [], "rejected update must not write an intake row");
     const modernReload = await worker.fetch(new Request(`https://dosebuddy.test/api/logs/today/1?date=${correctionSlot.date}`, {
       headers: { authorization: `Bearer ${accessToken}` }
     }), workerEnv as any);
     assert.equal(modernReload.status, 200);
     const modernDoses = await modernReload.json() as any[];
-    assert.equal(modernDoses.find((dose: any) => Number(dose.medicationId) === legacyMedId && dose.time === correctionSlot.time)?.status, "TAKEN");
+    assert.equal(modernDoses.find((dose: any) => Number(dose.medicationId) === legacyMedId && dose.time === correctionSlot.time)?.status, "MISSED");
 
     // Exercise the production scheduler and real Web Push crypto against MySQL.
     // The provider is intercepted locally, so this proves transition/ledger and
@@ -283,7 +283,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     const push = await webPushFixture();
     await db.query("UPDATE push_subscriptions SET endpoint=?,subscription_data=?,active=1 WHERE id=1", [push.subscription.endpoint, JSON.stringify(push.subscription)]);
     const schedulerNow = new Date();
-    const localSlot = zonedParts(new Date(schedulerNow.getTime() - 3 * 60_000), expectedTimeZone!);
+    const localSlot = zonedParts(new Date(schedulerNow.getTime() - 63 * 60_000), expectedTimeZone!);
     const scheduledAt = resolveLocalOccurrence(localSlot.date, localSlot.time, expectedTimeZone!);
     await db.query("INSERT INTO medication_times (medication_id,time_of_day) VALUES (1,?)", [`${localSlot.time}:00`]);
     const [scheduledOccurrence]: any = await db.query(
@@ -292,16 +292,29 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     );
     const schedulerEnv = { ...workerEnv, ...push.env } as any;
     const originalFetch = globalThis.fetch;
+    const mutableWorker: any = worker;
+    const originalSendDoseNotification = mutableWorker.sendDoseNotification;
+    let dispatchingOccurrenceId: number | null = null;
+    mutableWorker.sendDoseNotification = async function (sendEnv: any, sendDb: any, dose: any) {
+      dispatchingOccurrenceId = Number(dose.occurrence_id);
+      try { return await originalSendDoseNotification.call(this, sendEnv, sendDb, dose); }
+      finally { dispatchingOccurrenceId = null; }
+    };
     const providerResponses = [503, 201];
-    let providerCalls = 0;
+    let targetProviderCalls = 0;
     globalThis.fetch = async () => {
+      if (dispatchingOccurrenceId !== Number(scheduledOccurrence.insertId)) {
+        // Today's-data reconciliation may have queued other missed doses. Their
+        // recovery is valid, but must not count as a retry of this test dose.
+        return new Response(null, { status: 201 });
+      }
       const checkDb = await createConnection(mysqlConfig!);
       try {
         const [committed]: any = await checkDb.query("SELECT state FROM dose_occurrences WHERE id=?", [scheduledOccurrence.insertId]);
         assert.equal(committed[0]?.state, "MISSED", "provider dispatch must occur after the MISSED commit");
       } finally { await checkDb.end(); }
-      const status = providerResponses[Math.min(providerCalls, providerResponses.length - 1)];
-      providerCalls++;
+      const status = providerResponses[Math.min(targetProviderCalls, providerResponses.length - 1)];
+      targetProviderCalls++;
       return new Response(null, { status });
     };
     try {
@@ -313,8 +326,11 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
       await worker.processMissedDoses(schedulerEnv, new Date(schedulerNow.getTime() + 120_000));
       const [finalAttempts]: any = await db.query("SELECT outcome,provider_status,retry_count FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='MISSED'", [scheduledOccurrence.insertId]);
       assert.deepEqual(finalAttempts, [{ outcome: "SENT", provider_status: 201, retry_count: 1 }]);
-      assert.equal(providerCalls, 2, "retry must reuse the logical ledger entry and duplicate scheduler runs must not dispatch again");
-    } finally { globalThis.fetch = originalFetch; }
+      assert.equal(targetProviderCalls, 2, "retry must reuse the logical ledger entry and duplicate scheduler runs must not dispatch this dose again");
+    } finally {
+      globalThis.fetch = originalFetch;
+      mutableWorker.sendDoseNotification = originalSendDoseNotification;
+    }
 
     // Exercise the actual SQL boundary using the disposable database, not a mock.
     const event = {occurrenceId:Number(scheduledOccurrence.insertId), medicationId:1, userId:1, scheduleVersion:1,

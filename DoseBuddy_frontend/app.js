@@ -543,7 +543,7 @@ function logActivity(type, message, meta) {
 let _isLogMissedDoseInFlight = false;
 
 async function logMissedDoseActivities(meds, todayStr) {
-    if (!currentUser || !Array.isArray(meds) || _isLogMissedDoseInFlight) return;
+    if (!currentUser || currentUser.role === "CAREGIVER" || !Array.isArray(meds) || _isLogMissedDoseInFlight) return;
     const now = new Date();
     const nowMs = now.getTime();
 
@@ -562,25 +562,12 @@ async function logMissedDoseActivities(meds, todayStr) {
             const [h, m] = timeStr.split(":").map(Number);
             if (isNaN(h) || isNaN(m)) return;
 
-            const scheduledDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
-            const diffMinutes = (nowMs - scheduledDate.getTime()) / 60000;
+            const scheduledAt = reminderInstant(todayStr, timeStr);
+            const diffMinutes = (nowMs - scheduledAt) / 60000;
 
-            if (diffMinutes > 5) {
+            if (diffMinutes >= 60) {
                 const status = getDoseStatus(currentUser.id, med.id, todayStr, timeStr);
                 if (status !== "TAKEN" && status !== "MISSED" && status !== "SKIPPED") {
-                    // Check if dose is currently snoozed
-                    const doseLog = Array.isArray(logs) ? logs.find(l =>
-                        (l.medicationId === med.id || l.medId === med.id) &&
-                        l.date === todayStr &&
-                        (l.time || "").substring(0, 5) === timeStr
-                    ) : null;
-                    if (doseLog?.snooze_until) {
-                        const snoozeDate = new Date(doseLog.snooze_until);
-                        if (!isNaN(snoozeDate.getTime()) && snoozeDate.getTime() > nowMs) {
-                            return; // Currently snoozed — do not mark missed!
-                        }
-                    }
-
                     missedEntries.push({
                         userId: currentUser.id,
                         medicationId: med.id,
@@ -2829,7 +2816,6 @@ async function renderDashboard() {
         // Clear inline display style so CSS stylesheet rules (table on desktop, cards on mobile) apply
         scheduleTable.style.display = "";
 
-        const nowMinutes = today.getHours() * 60 + today.getMinutes();
         let totalDoses = 0;
         let takenDoses = 0;
         let missedDoses = 0;
@@ -2858,12 +2844,15 @@ async function renderDashboard() {
                 const rawTime = typeof timeObj === "string" ? timeObj : (timeObj.timeOfDay || timeObj.time || "");
                 const displayTime = rawTime.substring(0, 5);
                 if (!displayTime) return;
-                const doseStatus = getDoseStatus(
+                const recordedStatus = getDoseStatus(
                     currentUser.id,
                     med.id,
                     todayStr,
                     displayTime
                 );
+                // Hide actions at the deadline even if this tab has stale data.
+                // The batch endpoint or Cron persists the same transition.
+                const doseStatus = doseStatusAtDeadline(recordedStatus, todayStr, displayTime);
                 if (doseStatus === "TAKEN")  takenDoses++;
                 if (doseStatus === "MISSED") missedDoses++;
                 if (doseStatus === "SKIPPED") skippedDoses++;
@@ -2885,9 +2874,7 @@ async function renderDashboard() {
                 const statusCell = document.createElement("td");
                 const statusSpan = document.createElement("span");
                 statusSpan.classList.add("status-pill");
-                const [h, m] = displayTime.split(":").map(Number);
-                const timeMinutes = h * 60 + m;
-                const diff = timeMinutes - nowMinutes;
+                const diff = (reminderInstant(todayStr, displayTime) - Date.now()) / 60000;
                 if (doseStatus === "TAKEN") {
                     statusSpan.classList.add("status-taken");
                     statusSpan.textContent = "Taken";
@@ -2942,22 +2929,18 @@ async function renderDashboard() {
                     skippedBtn.disabled = true;
                     actionWrapper.appendChild(skippedBtn);
                 } else if (doseStatus === "MISSED") {
-                    // A MISSED dose can still be corrected late; the Worker serializes this.
-                    const lateBtn = document.createElement("button");
-                    lateBtn.textContent = "Mark taken late";
-                    lateBtn.className = "action-btn action-btn-take";
-                    lateBtn.addEventListener("click", async (event) => {
-                        lockGroup();
-                        const saved = await markDoseTaken(currentUser.id, med.id, todayStr, displayTime, med.name, event.currentTarget);
-                        if (saved) renderDashboard().catch((err) => console.warn("Dashboard refresh after dose update failed:", err));
-                    });
-                    actionWrapper.appendChild(lateBtn);
+                    const missedBtn = document.createElement("button");
+                    missedBtn.textContent = "Missed";
+                    missedBtn.className = "action-btn action-btn-disabled";
+                    missedBtn.disabled = true;
+                    actionWrapper.appendChild(missedBtn);
                 } else {
                     // PENDING: Mark taken + Skip + Snooze (snooze hidden when occurrence_id is null/legacy).
                     const takeBtn = document.createElement("button");
-                    takeBtn.textContent = "Mark taken";
-                    takeBtn.className = "action-btn action-btn-take";
-                    takeBtn.addEventListener("click", async (event) => {
+                    takeBtn.textContent = diff > 0 ? "Upcoming" : "Mark taken";
+                    takeBtn.className = diff > 0 ? "action-btn action-btn-disabled" : "action-btn action-btn-take";
+                    takeBtn.disabled = diff > 0;
+                    if (diff <= 0) takeBtn.addEventListener("click", async (event) => {
                         lockGroup();
                         const saved = await markDoseTaken(currentUser.id, med.id, todayStr, displayTime, med.name, event.currentTarget);
                         if (saved) renderDashboard().catch((err) => console.warn("Dashboard refresh after dose update failed:", err));
@@ -3347,9 +3330,8 @@ function getDoseStatus(userId, medId, dateStr, timeStr) {
             l.date === dateStr &&
             l.time === timeStr
     );
-    // Older schemas may contain duplicate rows for one local dose. A late
-    // TAKEN correction must win over an earlier MISSED row regardless of API
-    // ordering.
+    // Older schemas may contain duplicate rows for one local dose. Prefer an
+    // existing completed state; new requests cannot correct MISSED to TAKEN.
     const statuses = entries.map(entry => (entry.status || "").toUpperCase());
     if (statuses.includes("TAKEN")) return "TAKEN";
     if (statuses.includes("SKIPPED")) return "SKIPPED";
@@ -3394,6 +3376,10 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
                 if (typeof body.message === "string" && body.message) message = body.message;
             } catch { /* keep the safe generic message for non-JSON errors */ }
             showToast(message, "error", 6000);
+            if (res.status === 409) {
+                invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/");
+                renderDashboard().catch((err) => console.warn("Dashboard refresh after deadline conflict failed:", err));
+            }
             return false;
         } else {
             invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
@@ -3433,11 +3419,12 @@ async function markDoseSkipped(userId, medId, dateStr, timeStr, medName = "", ta
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         });
-        // 409 (already terminal) is idempotent — treat as success.
+        // A terminal dose or expired deadline is a conflict, not a successful skip.
         if (res.status === 409) {
             invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
             renderDashboard().catch((err) => console.warn("Dashboard refresh after skip failed:", err));
-            return true;
+            showToast("This dose is already final or its one-hour deadline has passed.", "error", 6000);
+            return false;
         }
         if (!res.ok) {
             const detail = await res.text().catch(() => "");
@@ -3516,14 +3503,14 @@ async function snoozeDose(occurrenceId, minutes) {
 const _inFlightMissedKeys = new Set();
 
 async function markDoseMissed(userId, medId, dateStr, timeStr) {
-    if (!userId || !medId || !dateStr || !timeStr) return;
+    if (!userId || !medId || !dateStr || !timeStr) return false;
     const cleanTime = String(timeStr).substring(0, 5);
     const reqKey = `${userId}_${medId}_${dateStr}_${cleanTime}`;
-    if (_inFlightMissedKeys.has(reqKey)) return;
+    if (_inFlightMissedKeys.has(reqKey)) return false;
 
     const currentStatus = getDoseStatus(userId, medId, dateStr, cleanTime);
     if (currentStatus === "TAKEN" || currentStatus === "SKIPPED" || currentStatus === "MISSED") {
-        return;
+        return false;
     }
 
     _inFlightMissedKeys.add(reqKey);
@@ -3534,6 +3521,8 @@ async function markDoseMissed(userId, medId, dateStr, timeStr) {
             body: JSON.stringify([{ userId, medicationId: medId, date: dateStr, time: timeStr }]),
         });
         if (res.ok) {
+            const result = await res.json().catch(() => ({}));
+            if (!(Number(result.created) >= 1)) return false;
             const doseLog = Array.isArray(logs) ? logs.find(l =>
                 (l.medicationId === medId || l.medId === medId) &&
                 l.date === dateStr &&
@@ -3543,11 +3532,14 @@ async function markDoseMissed(userId, medId, dateStr, timeStr) {
                 doseLog.status = "MISSED";
             }
             invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
+            return true;
         } else {
             console.warn("[DoseBuddy] markDoseMissed response:", res.status);
+            return false;
         }
     } catch (err) {
         console.error("markDoseMissed error:", err);
+        return false;
     } finally {
         _inFlightMissedKeys.delete(reqKey);
     }
@@ -5310,7 +5302,7 @@ function _updateDashboardStatusCell(medId, timeStr, newStatus) {
             if (newStatus === "MISSED") {
                 pill.className = "status-pill status-missed";
                 pill.textContent = "Missed";
-                // Also disable the Mark taken button and show Missed button
+                // Remove all dose-state controls at the terminal deadline.
                 const actionCell = tr.querySelector("td:nth-child(6)");
                 if (actionCell) {
                     const takeBtn = actionCell.querySelector(".action-btn-take");
@@ -5319,6 +5311,7 @@ function _updateDashboardStatusCell(medId, timeStr, newStatus) {
                         takeBtn.className = "action-btn action-btn-disabled";
                         takeBtn.disabled = true;
                     }
+                    actionCell.querySelectorAll(".action-btn-skip, .snooze-select").forEach(control => control.remove());
                 }
                 // Update the left accent stripe color
                 tr.style.setProperty("--row-accent", "var(--danger, #dc2626)");
@@ -5347,7 +5340,14 @@ function _updateDashboardStatusCell(medId, timeStr, newStatus) {
 //              the tab was hidden/backgrounded.
 //
 // Grace period before a dose is considered missed:
-const MISSED_GRACE_MIN = 1;   // minutes - changed to 1 minute grace period
+const MISSED_GRACE_MIN = 60;  // one-hour deadline for each scheduled occurrence
+
+function doseStatusAtDeadline(recordedStatus, date, time, nowMs = Date.now()) {
+    if (recordedStatus !== "PENDING") return recordedStatus;
+    const scheduledAt = reminderInstant(date, time);
+    return Number.isFinite(scheduledAt) && nowMs >= scheduledAt + MISSED_GRACE_MIN * 60_000
+        ? "MISSED" : recordedStatus;
+}
 
 // Per-dose timer registry — keyed by "medId-date-time"
 // Value: { reminderId, missedId } — TimeoutID values
@@ -5508,10 +5508,11 @@ function scheduleMedicineReminders() {
                 reminderId = setTimeout(() => {
                     console.log(`[FEAT-001 Scheduler] ⏰ REMINDER FIRED — med="${capturedMed.name}" scheduled=${capturedTime} actual=${new Date().toLocaleTimeString()}`);
                     triggerDoseNotification(capturedMed, capturedDate, capturedTime);
+                    renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] due action refresh failed:", err));
                 }, reminderDelay);
                 scheduled++;
                 console.log(`[FEAT-001 Scheduler] ✓ Scheduled reminder timer ${reminderId} for ${med.name} at ${timeStr} (in ${Math.round(reminderDelay/1000)}s)`);
-            } else if (reminderDelay > -MISSED_GRACE_MIN * 60 * 1000) {
+            } else if (reminderDelay > -60_000) {
                 // Dose time just passed (within grace window) and we missed the
                 // exact timeout (page load, tab was hidden). Fire now as a catch-up.
                 console.log(`[FEAT-001 Scheduler] ⚡ REMINDER CATCH-UP — med="${med.name}" time=${timeStr} delta=${Math.round(-reminderDelay/1000)}s late`);
@@ -5604,7 +5605,12 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
     console.log(`[DoseBuddy Scheduler] Processing missed dose for med="${med.name}" time=${timeStr}`);
 
     // Mark on server + update in memory
-    markDoseMissed(currentUser.id, med.id, dateStr, timeStr).then(() => {
+    markDoseMissed(currentUser.id, med.id, dateStr, timeStr).then(created => {
+        if (!created) {
+            firedMissedAlertKeys.delete(missedKey);
+            renderDashboard().catch(e => console.warn("[DoseBuddy Scheduler] missed status refresh:", e));
+            return;
+        }
         console.log(`[DoseBuddy Scheduler] markDoseMissed succeeded for med="${med.name}"`);
         invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
 
@@ -5675,14 +5681,25 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
 // 1. Catch missed doses (PENDING -> MISSED after grace period)
 // 2. Catch dose-time reminders if the primary scheduler fails (backup within 1min of dose time)
 // Checks every 15s for better responsiveness based on user feedback.
+let _dayRefreshPending = false;
+let _lastDayRefreshAt = 0;
 function checkReminders() {
     if (!currentUser) return;
+    if (currentUser.role === "CAREGIVER") return;
     if (!medsCache || medsCache.length === 0) return;
 
     const now      = new Date();
     const todayStr = reminderLocalParts(now, reminderZone()).date;
 
-    if (medsCacheDate && medsCacheDate !== todayStr) return;
+    if (medsCacheDate && medsCacheDate !== todayStr) {
+        if (!_dayRefreshPending && Date.now() - _lastDayRefreshAt >= 60_000) {
+            _dayRefreshPending = true;
+            _lastDayRefreshAt = Date.now();
+            renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] local-day refresh failed:", err))
+                .finally(() => { _dayRefreshPending = false; });
+        }
+        return;
+    }
 
     const nowMs      = now.getTime();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -5732,34 +5749,21 @@ function checkReminders() {
                 console.log(`[DoseBuddy CheckReminders] ${med.name} status: ${status}`);
 
                 if (status === "PENDING") {
-                    // Check if dose is currently snoozed
-                    const doseLog = Array.isArray(logs) ? logs.find(l =>
-                        (l.medicationId === med.id || l.medId === med.id) &&
-                        l.date === todayStr &&
-                        (l.time || "").substring(0, 5) === displayTime
-                    ) : null;
-                    if (doseLog?.snooze_until) {
-                        const snoozeDate = new Date(doseLog.snooze_until);
-                        if (!isNaN(snoozeDate.getTime()) && snoozeDate.getTime() > nowMs) {
-                            continue; // Currently snoozed — do not mark missed!
-                        }
-                    }
-
                     const missedKey = doseEventId("MISSED", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), todayStr, displayTime.slice(0, 5));
                     if (!firedMissedAlertKeys.has(missedKey)) {
                         firedMissedAlertKeys.add(missedKey);
 
                         console.log(`[DoseBuddy CheckReminders] PROCESSING MISSED: ${med.name} (${diff.toFixed(1)} min late)`);
 
-                        // Play the single reminder asset whenever a tab is open; the
-                        // shared player honors the sound-alerts preference and no-ops
-                        // silently if autoplay is blocked.
-                        console.log(`[DoseBuddy CheckReminders] Playing missed dose sound for ${med.name}`);
-                        playMissedDoseAlert();
-
                         // Mark as missed immediately
-                        markDoseMissed(currentUser.id, med.id, todayStr, displayTime).then(() => {
+                        markDoseMissed(currentUser.id, med.id, todayStr, displayTime).then(created => {
+                            if (!created) {
+                                firedMissedAlertKeys.delete(missedKey);
+                                renderDashboard().catch(err => console.warn("[DoseBuddy CheckReminders] missed status refresh:", err));
+                                return;
+                            }
                             console.log(`[DoseBuddy CheckReminders] Server marked ${med.name} as MISSED`);
+                            playMissedDoseAlert();
 
                             // Update local logs array
                             const existing = logs.find(l =>
@@ -5826,6 +5830,7 @@ function checkReminders() {
     document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible" && currentUser && medsCache.length > 0) {
             console.log("[DoseBuddy Scheduler] Tab became visible — reconciling reminders.");
+            renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] visibility refresh failed:", err));
             checkReminders();
         }
     });

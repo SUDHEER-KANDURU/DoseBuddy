@@ -34,6 +34,7 @@ class DeleteDbAdapter {
     if (statement.includes("SELECT m.* FROM medications m JOIN medication_times")) {
       return [[this.medication ? { ...this.medication } : undefined], undefined];
     }
+    if (statement.includes("FROM intake_logs WHERE marker_user_id=?") && statement.includes("FOR UPDATE")) return [[], undefined];
     return [{ affectedRows: 1, insertId: 1 }, undefined];
   }
   async beginTransaction() { this.began++; }
@@ -227,7 +228,8 @@ function mark(token: string, body: unknown) {
 }
 const MARK_BODY = { medicationId: 7, date: "2026-06-01", time: "08:00", status: "TAKEN" };
 
-test("Mark as Taken on the modern schema records the occurrence and intake log", async () => {
+test("Mark as Taken on the modern schema records the occurrence and intake log", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T08:30:00Z") });
   const db = new DeleteDbAdapter();
   const token = await login(db);
   const res = await worker.fetch(mark(token, MARK_BODY), env(db));
@@ -238,7 +240,8 @@ test("Mark as Taken on the modern schema records the occurrence and intake log",
   assert.equal(db.commits, 1);
 });
 
-test("Mark as Taken falls back to intake_logs when dose_occurrences is missing (was silent fail)", async () => {
+test("Mark as Taken falls back to intake_logs when dose_occurrences is missing (was silent fail)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T08:30:00Z") });
   class LegacyNoOccurrences extends DeleteDbAdapter {
     intakeInsert: unknown[] | null = null;
     async query(statement: string, values: unknown[] = []): Promise<any> {
@@ -263,7 +266,8 @@ test("Mark as Taken falls back to intake_logs when dose_occurrences is missing (
   assert.equal(db.intakeInsert![0], patient.id);
 });
 
-test("Mark as Taken falls back when legacy intake_logs also lacks occurrence_id", async () => {
+test("Mark as Taken falls back when legacy intake_logs also lacks occurrence_id", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T08:30:00Z") });
   class LegacyNoOccurrenceColumn extends DeleteDbAdapter {
     async query(statement: string, values: unknown[] = []): Promise<any> {
       if (statement.includes("dose_occurrences")) {
@@ -286,7 +290,8 @@ test("Mark as Taken falls back when legacy intake_logs also lacks occurrence_id"
   assert.equal(db.commits, 1);
 });
 
-test("Mark as Taken retries the medication lookup without the active column on a legacy schema", async () => {
+test("Mark as Taken retries the medication lookup without the active column on a legacy schema", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T08:30:00Z") });
   class LegacyNoActive extends DeleteDbAdapter {
     async query(statement: string, values: unknown[] = []): Promise<any> {
       if (statement.includes("SELECT m.* FROM medications m JOIN medication_times") && statement.includes("m.active=1")) {
@@ -356,7 +361,8 @@ test("Mark as Taken does NOT report success when dose_occurrences fails for an u
   assert.equal(db.calls.some(([sql]) => sql.startsWith("INSERT INTO intake_logs")), false);
 });
 
-test("Mark as Taken still records adherence when the user has no stored time zone", async () => {
+test("Mark as Taken still records adherence when the user has no stored time zone", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T08:30:00Z") });
   // Reproduces the deployed legacy schema with no users.time_zone column:
   // getUser returns a row whose time_zone is undefined/null. The mark used to
   // throw "User time zone is not configured" -> HTTP 400. It must now succeed.

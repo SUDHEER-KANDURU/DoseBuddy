@@ -64,10 +64,11 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
   const context: any = {
     Date: Clock, Intl, currentUser: {id: 1, timeZone: "Asia/Kolkata"},
     medsCache: [{id: 2, name: "test", scheduleVersion: 1, scheduleEffectiveAt: "2026-12-05T11:30:00Z", times: ["09:00", "18:00"]}],
-    _lastScheduledDate: "", _doseTimers: {}, MISSED_GRACE_MIN: 1,
+    _lastScheduledDate: "", _doseTimers: {}, MISSED_GRACE_MIN: 60,
     firedReminderKeys: new Set(), firedMissedAlertKeys: new Set(),
     _clearDoseTimers() {}, isMedicationActiveToday: () => true, getDoseStatus: () => "PENDING",
     triggerDoseNotification: () => { alerts++; }, _handleMissedDoseCheck: () => { alerts++; },
+    renderDashboard: async () => {},
     setTimeout: (callback: Function, delay: number) => { timers.push({callback, delay}); return timers.length; },
     console: {log() {}, warn() {}, error(message: string) { throw new Error(message); }}
   };
@@ -75,7 +76,21 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
 ${scheduler}
 scheduleMedicineReminders();`, context);
   assert.equal(alerts, 0, "no immediate reminder or missed alert for 9 AM");
-  assert.deepEqual(timers.map(t => t.delay), [3600000, 3660000], "only 6 PM reminder and its unchanged one-minute grace timer");
+  assert.deepEqual(timers.map(t => t.delay), [3600000, 7200000], "only 6 PM reminder and its one-hour deadline timer");
   timers[0].callback();
   assert.equal(alerts, 1);
+});
+
+test("dashboard removes late taking and treats each scheduled slot independently", async () => {
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const helper = source.slice(source.indexOf("const MISSED_GRACE_MIN = 60"), source.indexOf("// Per-dose timer registry"));
+  const statusAt = new Function("reminderInstant", `${helper}; return doseStatusAtDeadline;`)((date: string, time: string) => Date.parse(`${date}T${time}:00Z`));
+  const atTen = Date.parse("2026-06-01T10:00:00Z");
+  assert.equal(statusAt("PENDING", "2026-06-01", "09:00", atTen - 1000), "PENDING");
+  assert.equal(statusAt("PENDING", "2026-06-01", "09:00", atTen), "MISSED");
+  assert.equal(statusAt("PENDING", "2026-06-01", "21:00", atTen), "PENDING");
+  assert.equal(statusAt("TAKEN", "2026-06-01", "09:00", atTen), "TAKEN");
+  assert.equal(statusAt("SKIPPED", "2026-06-01", "09:00", atTen), "SKIPPED");
+  assert.equal(statusAt("PENDING", "2026-06-02", "09:00", atTen), "PENDING");
+  assert.doesNotMatch(source, /Mark taken late/);
 });

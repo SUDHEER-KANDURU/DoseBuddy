@@ -81,17 +81,31 @@ export async function upsertOccurrence(db: SqlConnection, occurrence: Occurrence
 }
 
 export async function markOccurrenceMissed(db: SqlConnection, occurrenceId: number): Promise<boolean> {
-  return updateOccurrenceState(db, "MISSED", occurrenceId, ["missed_at", "updated_at"], "state='PENDING'");
+  return updateOccurrenceState(db, "MISSED", occurrenceId, ["missed_at", "updated_at"],
+    "state='PENDING' AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)<=UTC_TIMESTAMP(3)");
 }
 
 export async function markOccurrenceTaken(db: SqlConnection, occurrenceId: number): Promise<boolean> {
-  return updateOccurrenceState(db, "TAKEN", occurrenceId, ["taken_at", "missed_at", "updated_at"], "state IN ('PENDING','MISSED')");
+  // The database clock and the persisted UTC occurrence time close the race
+  // between a last-second request and the automatic MISSED transition.
+  return updateOccurrenceState(db, "TAKEN", occurrenceId, ["taken_at", "updated_at"],
+    "state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP(3) AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)");
+}
+
+/** Reconcile a TAKEN intake record created before occurrence tracking existed.
+ * Never converts an already-MISSED occurrence or accepts a client action. */
+export async function preserveLegacyTakenOccurrence(db: SqlConnection, occurrenceId: number): Promise<boolean> {
+  return updateOccurrenceState(db, "TAKEN", occurrenceId, ["taken_at", "updated_at"], "state='PENDING'");
+}
+
+/** Reconcile a SKIPPED intake record written before occurrence tracking. */
+export async function preserveLegacySkippedOccurrence(db: SqlConnection, occurrenceId: number): Promise<boolean> {
+  return updateOccurrenceState(db, "SKIPPED", occurrenceId, ["skipped_at", "updated_at"], "state='PENDING'");
 }
 
 export async function markOccurrenceSkipped(db: SqlConnection, occurrenceId: number): Promise<boolean> {
-  // Predicate deliberately excludes MISSED: a patient cannot skip a dose that
-  // was already auto-missed. They must use TAKEN to correct a MISSED state.
-  return updateOccurrenceState(db, "SKIPPED", occurrenceId, ["skipped_at", "updated_at"], "state='PENDING'");
+  return updateOccurrenceState(db, "SKIPPED", occurrenceId, ["skipped_at", "updated_at"],
+    "state='PENDING' AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)");
 }
 
 function isDeadlockError(error: unknown): boolean {

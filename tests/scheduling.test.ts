@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addLocalDays, canonicalTimeZone, dueOccurrencesAtInstant, isDateInMedicationRange, occurrenceForInstant, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "../cloudflare-worker/scheduling.ts";
+import { addLocalDays, canonicalTimeZone, doseDeadlineReached, dueOccurrencesAtInstant, isDateInMedicationRange, occurrenceForInstant, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "../cloudflare-worker/scheduling.ts";
 import worker from "../cloudflare-worker/index.ts";
 import { webPushFixture } from "./web-push-fixture.ts";
 
@@ -29,6 +29,22 @@ test("22:00 local scheduling converts across UTC date boundaries", () => {
 test("DST gap shifts forward and repeated time chooses earlier instant", () => {
   assert.equal(resolveLocalOccurrence("2026-03-08", "02:30", "America/New_York").toISOString(), "2026-03-08T07:00:00.000Z");
   assert.equal(resolveLocalOccurrence("2026-11-01", "01:30", "America/New_York").toISOString(), "2026-11-01T05:30:00.000Z");
+});
+
+test("each dose has an independent one-hour deadline across midnight and DST", () => {
+  const morning = resolveLocalOccurrence("2026-12-13", "09:00", "Asia/Kolkata");
+  const evening = resolveLocalOccurrence("2026-12-13", "21:00", "Asia/Kolkata");
+  const nextDay = resolveLocalOccurrence("2026-12-14", "09:00", "Asia/Kolkata");
+  const atTen = new Date("2026-12-13T04:30:00Z").getTime();
+  assert.equal(doseDeadlineReached(morning, atTen - 1000), false);
+  assert.equal(doseDeadlineReached(morning, atTen), true);
+  assert.equal(doseDeadlineReached(evening, atTen), false);
+  assert.equal(doseDeadlineReached(nextDay, atTen), false);
+  const nearMidnight = resolveLocalOccurrence("2026-12-13", "23:30", "Asia/Kolkata");
+  assert.equal(doseDeadlineReached(nearMidnight, resolveLocalOccurrence("2026-12-14", "00:30", "Asia/Kolkata").getTime()), true);
+  const gap = resolveLocalOccurrence("2026-03-08", "02:30", "America/New_York");
+  assert.equal(doseDeadlineReached(gap, new Date("2026-03-08T07:59:59Z").getTime()), false);
+  assert.equal(doseDeadlineReached(gap, new Date("2026-03-08T08:00:00Z").getTime()), true);
 });
 
 test("production due selection dispatches DST gaps and only the earlier overlap", () => {
@@ -63,14 +79,16 @@ test("scheduler reconciliation catches a missed exact Cron minute and respects t
   assert.equal(withinGrace[0].eventType, "REMINDER");
   assert.equal(withinGrace[0].scheduledAtUtc.toISOString(), "2026-10-14T02:00:00.000Z");
 
-  const pastGrace = occurrencesThroughInstant([row], new Date("2026-10-14T02:01:00Z"));
+  assert.equal(doseDeadlineReached(withinGrace[0].scheduledAtUtc, new Date("2026-10-14T02:59:59Z").getTime()), false);
+  assert.equal(doseDeadlineReached(withinGrace[0].scheduledAtUtc, new Date("2026-10-14T03:00:00Z").getTime()), true);
+  const pastGrace = occurrencesThroughInstant([row], new Date("2026-10-14T03:00:00Z"));
   assert.equal(pastGrace.length, 1);
   assert.equal(pastGrace[0].eventType, "MISSED");
   assert.equal(pastGrace[0].localDate, "2026-10-14");
 
   const afterMidnight = occurrencesThroughInstant([{
     ...row, time_str: "23:30", start_date: "2026-10-13", end_date: "2026-10-13"
-  }], new Date("2026-10-14T00:05:00Z"));
+  }], new Date("2026-10-14T00:30:00Z"));
   assert.equal(afterMidnight.length, 1);
   assert.equal(afterMidnight[0].eventType, "MISSED");
   assert.equal(afterMidnight[0].localDate, "2026-10-13");
@@ -87,7 +105,7 @@ test("scheduled Worker creates and dispatches a MISSED occurrence after a delaye
         time_zone: "Asia/Kolkata", time_str: "07:30"
       }], undefined];
       if (sql.startsWith("INSERT INTO dose_occurrences")) return [{ insertId: 55, affectedRows: 1 }, undefined];
-      if (sql.includes("SELECT status FROM intake_logs")) return [[], undefined];
+      if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("UPDATE dose_occurrences SET state='MISSED'")) return [{ affectedRows: 1 }, undefined];
       if (sql.startsWith("INSERT INTO intake_logs")) return [{ insertId: 56, affectedRows: 1 }, undefined];
       return [{ affectedRows: 1 }, undefined];
@@ -104,7 +122,7 @@ test("scheduled Worker creates and dispatches a MISSED occurrence after a delaye
     sent.push(dose);
   };
   try {
-    await worker.processDueReminders({ TEST_DB_FACTORY: async () => db } as any, new Date("2026-10-14T02:01:00Z"));
+    await worker.processDueReminders({ TEST_DB_FACTORY: async () => db } as any, new Date("2026-10-14T03:00:00Z"));
     assert.equal(sent.length, 1);
     assert.equal(sent[0].occurrence_id, 55);
     assert.equal(sent[0].event_type, "MISSED");
@@ -126,6 +144,7 @@ test("Worker dispatch path sends a shifted spring-forward occurrence", async () 
         start_date: "2026-03-08", end_date: "2026-03-08", schedule_version: 1,
         time_zone: "America/New_York", time_str: "02:30"
       }], undefined];
+      if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("INSERT INTO dose_occurrences")) return [{ insertId: 10, affectedRows: 1 }, undefined];
       if (sql.includes("FROM push_subscriptions")) return [[{ id: 3, subscription_data: JSON.stringify(fixture.subscription) }], undefined];
       if (sql.startsWith("INSERT IGNORE")) return [{ affectedRows: 1 }, undefined];
@@ -161,6 +180,7 @@ test("due REMINDER discovered by the scheduler, accepted by the provider, finali
           start_date: "2026-10-14", end_date: "2026-10-14", schedule_version: 1,
           time_zone: "Asia/Kolkata", time_str: "07:30"
         }], undefined];
+        if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
         if (sql.startsWith("INSERT INTO dose_occurrences")) { occurrenceUpserted = true; return [{ insertId: 42, affectedRows: 1 }, undefined]; }
         if (sql.includes("FROM push_subscriptions")) return [[{ id: 7, subscription_data: JSON.stringify(fixture.subscription) }], undefined];
         if (sql.startsWith("INSERT IGNORE")) return [{ affectedRows: 1 }, undefined];
@@ -225,7 +245,8 @@ test("new or rescheduled 9 AM dose at 5 PM never backfills a reminder or missed 
   assert.deepEqual(occurrencesThroughInstant([row], new Date("2026-12-05T18:00:00Z")), []);
   const future = {...row, time_str: "18:00"};
   assert.equal(occurrencesThroughInstant([future], new Date("2026-12-05T12:30:00Z")).length, 1);
-  assert.equal(occurrencesThroughInstant([future], new Date("2026-12-05T12:31:00Z"))[0].eventType, "MISSED");
+  assert.equal(occurrencesThroughInstant([future], new Date("2026-12-05T12:59:00Z"))[0].eventType, "REMINDER");
+  assert.equal(occurrencesThroughInstant([future], new Date("2026-12-05T13:30:00Z"))[0].eventType, "MISSED");
   assert.deepEqual(occurrencesThroughInstant([{...row, schedule_effective_at: "invalid"}], new Date("2026-12-05T18:00:00Z")), []);
 });
 

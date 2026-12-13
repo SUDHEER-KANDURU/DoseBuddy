@@ -1,7 +1,7 @@
 import { createConnection } from "mysql2/promise";
 import bcrypt from "bcryptjs";
-import { addLocalDays, canonicalTimeZone, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
-import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, transact, upsertOccurrence } from "./dose-occurrences.ts";
+import { DOSE_GRACE_MS, addLocalDays, canonicalTimeZone, doseDeadlineReached, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
+import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, preserveLegacySkippedOccurrence, preserveLegacyTakenOccurrence, transact, upsertOccurrence } from "./dose-occurrences.ts";
 import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
 import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, resolveGooglePlace, searchGoogleHospitals, searchGooglePlaceSuggestions, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
@@ -300,6 +300,22 @@ function medicationColumnMissing(error: unknown) {
  * same conditional transition so they cannot race into separate alert paths.
  */
 async function recordMissedOccurrence(db: any, dose: Json): Promise<boolean> {
+  const [priorLogs] = await query<Json[]>(db,
+    "SELECT status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? FOR UPDATE",
+    [dose.user_id, dose.medication_id, dose.local_date, dose.time_str]);
+  const priorStates = new Set(priorLogs.map(row => String(row.status || "").toUpperCase()));
+  if (priorStates.has("TAKEN")) {
+    await preserveLegacyTakenOccurrence(db, Number(dose.occurrence_id));
+    return false;
+  }
+  if (priorStates.has("SKIPPED")) {
+    await preserveLegacySkippedOccurrence(db, Number(dose.occurrence_id));
+    return false;
+  }
+  if (priorStates.has("MISSED")) {
+    await markOccurrenceMissed(db, Number(dose.occurrence_id));
+    return false;
+  }
   if (!await markOccurrenceMissed(db, Number(dose.occurrence_id))) return false;
   const log = await upsertIntakeLog(db, {
     occurrenceId: dose.occurrence_id,
@@ -313,6 +329,52 @@ async function recordMissedOccurrence(db: any, dose: Json): Promise<boolean> {
   await query(db, "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,'DOSE_MISSED',?,'INTAKE_LOG',?,NOW())",
     [dose.user_id, `Missed ${dose.medication_name} (${dose.dosage}) scheduled for ${dose.time_str}`, log.insertId]);
   return true;
+}
+
+/** Reconcile only the authenticated patient's current local date before a
+ * dashboard read. Cron and the batch route use the same conditional occurrence
+ * transition, so a competing request cannot create a second MISSED event. */
+async function reconcileTodayMissedDoses(db: any, user: Json, date: string, zone: string, medicines: Json[]): Promise<Json[]> {
+  const notifications: Json[] = [];
+  for (const item of medicines) {
+    const localTime = String(item.time_of_day || "").slice(0, 5);
+    if (!/^\d{2}:\d{2}$/.test(localTime)) continue;
+    const scheduledAtUtc = resolveLocalOccurrence(date, localTime, zone);
+    if (!doseDeadlineReached(scheduledAtUtc)) continue;
+    const dose = await transact(db, async () => {
+      const med = await findActiveScheduledMedication(db, item.med_id, date, localTime);
+      if (!med || Number(med.user_id) !== Number(user.id)) return null;
+      const [existing] = await query<Json[]>(db,
+        "SELECT id,status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? FOR UPDATE",
+        [user.id, med.id, date, localTime]);
+      const priorStates = new Set(existing.map(row => String(row.status || "").toUpperCase()));
+      if (priorStates.has("TAKEN") || priorStates.has("SKIPPED")) return null;
+      let occurrenceId: number | null = null;
+      try {
+        occurrenceId = await upsertOccurrence(db, {
+          medicationId: Number(med.id), userId: Number(user.id), scheduleVersion: Number(med.schedule_version ?? 1),
+          localDate: date, localTime, scheduledAtUtc: mysqlDateTime(scheduledAtUtc)
+        });
+      } catch (error) {
+        if (!optionalTableMissing(error, "dose_occurrences")) throw error;
+      }
+      if (priorStates.has("MISSED")) {
+        if (occurrenceId !== null) await markOccurrenceMissed(db, occurrenceId);
+        return null;
+      }
+      const candidate: Json = { occurrence_id: occurrenceId, medication_id: med.id, user_id: user.id,
+        schedule_version: med.schedule_version ?? 1, local_date: date, time_str: localTime,
+        scheduled_at_utc: mysqlDateTime(scheduledAtUtc), medication_name: med.name, dosage: med.dosage };
+      if (occurrenceId !== null) return await recordMissedOccurrence(db, candidate) ? candidate : null;
+      const log = await upsertIntakeLog(db, { occurrenceId: null, userId: Number(user.id),
+        medicationId: Number(med.id), date, time: localTime, scheduledAt: mysqlDateTime(scheduledAtUtc), status: "MISSED" });
+      await query(db, "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,'DOSE_MISSED',?,'INTAKE_LOG',?,NOW())",
+        [user.id, `Missed ${med.name} (${med.dosage}) scheduled for ${localTime}`, log.insertId]);
+      return candidate;
+    });
+    if (dose?.occurrence_id) notifications.push(dose);
+  }
+  return notifications;
 }
 
 /** Writes the adherence row on both migrated and pre-notification schemas. */
@@ -333,15 +395,13 @@ async function upsertIntakeLog(db: any, row: {
     const update = async (includeOccurrenceId: boolean) => {
       const setOccurrence = includeOccurrenceId ? "occurrence_id=?," : "";
       const values = includeOccurrenceId
-        ? [row.occurrenceId, row.status, row.status, row.status, row.status, row.date, row.time, existingId]
-        : [row.status, row.status, row.status, row.status, row.date, row.time, existingId];
-      // TAKEN is always terminal and cannot be downgraded.
-      // SKIPPED is accepted only if the current status is not TAKEN.
-      // MISSED is accepted only if the current status is not TAKEN or SKIPPED.
+        ? [row.occurrenceId, row.status, row.status, row.status, row.date, row.time, existingId]
+        : [row.status, row.status, row.status, row.date, row.time, existingId];
+      // Every completed state is terminal, including an automatically missed dose.
       await query(db,
-        `UPDATE intake_logs SET ${setOccurrence}status=IF(?='TAKEN','TAKEN',IF(status IN ('TAKEN','SKIPPED'),status,?)),
-           taken_time=IF(?='TAKEN',NOW(),taken_time),
-           missed_time=IF(?='MISSED',IF(status IN ('TAKEN','SKIPPED'),NULL,NOW()),NULL),
+        `UPDATE intake_logs SET ${setOccurrence}taken_time=IF(?='TAKEN' AND status='PENDING',NOW(),taken_time),
+           missed_time=IF(?='MISSED' AND status='PENDING',NOW(),missed_time),
+           status=IF(status IN ('TAKEN','MISSED','SKIPPED'),status,?),
            scheduled_time=CONCAT(?,' ',?),updated_at=NOW() WHERE id=?`, values);
     };
     if (row.occurrenceId == null) {
@@ -368,9 +428,9 @@ async function upsertIntakeLog(db: any, row: {
       : [row.userId, row.medicationId, row.date, row.time, row.status, row.date, row.time, row.status, row.status];
     const [result] = await query<{ insertId: number }>(db,
       `INSERT INTO intake_logs (${columns}) VALUES (${valuesSql})
-       ON DUPLICATE KEY UPDATE status=IF(VALUES(status)='TAKEN','TAKEN',IF(status IN ('TAKEN','SKIPPED'),status,VALUES(status))),
-         taken_time=IF(VALUES(status)='TAKEN',NOW(),taken_time),
-         missed_time=IF(VALUES(status)='MISSED',IF(status IN ('TAKEN','SKIPPED'),NULL,NOW()),missed_time),
+       ON DUPLICATE KEY UPDATE taken_time=IF(VALUES(status)='TAKEN' AND status='PENDING',NOW(),taken_time),
+         missed_time=IF(VALUES(status)='MISSED' AND status='PENDING',NOW(),missed_time),
+         status=IF(status IN ('TAKEN','MISSED','SKIPPED'),status,VALUES(status)),
          updated_at=NOW(),id=LAST_INSERT_ID(id)`, values);
     return result;
   };
@@ -415,14 +475,14 @@ async function deleteMedicationAux(db: any, medicationId: unknown) {
 async function findActiveScheduledMedication(db: any, medicationId: unknown, date: unknown, localTime: string): Promise<Json | undefined> {
   try {
     const [rows] = await query<Json[]>(db,
-      "SELECT m.* FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.id=? AND m.active=1 AND ? BETWEEN m.start_date AND m.end_date AND TIME_FORMAT(mt.time_of_day,'%H:%i')=? LIMIT 1 FOR UPDATE",
-      [medicationId, date, localTime]);
+      "SELECT m.* FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.id=? AND m.active=1 AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?) AND TIME_FORMAT(mt.time_of_day,'%H:%i')=? LIMIT 1 FOR UPDATE",
+      [medicationId, date, date, localTime]);
     return rows[0];
   } catch (error) {
     if (!medicationColumnMissing(error)) throw error;
     const [rows] = await query<Json[]>(db,
-      "SELECT m.* FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.id=? AND ? BETWEEN m.start_date AND m.end_date AND TIME_FORMAT(mt.time_of_day,'%H:%i')=? LIMIT 1 FOR UPDATE",
-      [medicationId, date, localTime]);
+      "SELECT m.* FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.id=? AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?) AND TIME_FORMAT(mt.time_of_day,'%H:%i')=? LIMIT 1 FOR UPDATE",
+      [medicationId, date, date, localTime]);
     return rows[0];
   }
 }
@@ -4195,6 +4255,13 @@ const worker = {
               [target.id, todayStr, todayStr]
             );
           }
+          if (actor.id === target.id && targetZone && todayStr === zonedParts(Date.now(), targetZone).date) {
+            const newlyMissed = await reconcileTodayMissedDoses(db, target, todayStr, targetZone, meds);
+            for (const dose of newlyMissed) {
+              try { await worker.sendDoseNotification(env, db, { ...dose, event_type: "MISSED" }); }
+              catch (error) { console.warn("[Logs Today] Missed notification queued for scheduler recovery", error instanceof Error ? error.message : "unknown"); }
+            }
+          }
           const [logs] = await query<Json[]>(
             db,
             "SELECT id, medication_id, DATE_FORMAT(date,'%Y-%m-%d') AS date, TIME_FORMAT(time,'%H:%i') AS time, status FROM intake_logs WHERE marker_user_id=? AND date=?",
@@ -4257,6 +4324,7 @@ const worker = {
             // because it is the authoritative ledger. Fall back to intake_log status.
             const occurrenceState: string | null = foundOcc ? String(foundOcc.state) : null;
             const snoozeUntil: string | null = safeIsoDateTime(foundOcc?.snooze_until);
+            if (occurrenceState && occurrenceState !== "PENDING") status = occurrenceState;
 
             return {
               id: logId,
@@ -4307,6 +4375,17 @@ const worker = {
             // scheduling is already unavailable on such a schema, so this does
             // not affect notification correctness.
             const zone = canonicalTimeZone(owner.time_zone) ?? "UTC";
+            const scheduledInstant = resolveLocalOccurrence(b.date, localTime, zone);
+            const expired = doseDeadlineReached(scheduledInstant);
+            if (status === "TAKEN" && Date.now() < scheduledInstant.getTime()) throw new Error("Dose not yet due");
+            if (expired && status !== "MISSED") throw new Error("Dose deadline passed");
+            if (!expired && status === "MISSED") throw new Error("Dose deadline has not passed");
+            const [existingLogs] = await query<Json[]>(db,
+              "SELECT id,status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? FOR UPDATE",
+              [med.user_id, med.id, b.date, localTime]);
+            if (existingLogs.some(row => ["TAKEN", "MISSED", "SKIPPED"].includes(String(row.status || "").toUpperCase()))) {
+              throw new Error("Dose already final");
+            }
             // dose_occurrences is the authoritative dose-state ledger for the
             // notification system. On a legacy deployment that never ran
             // database-migrations.sql the table is absent — and so is server
@@ -4319,7 +4398,7 @@ const worker = {
             try {
               occurrenceId = await upsertOccurrence(db, {
                 medicationId: Number(med.id), userId: Number(med.user_id), scheduleVersion: Number(med.schedule_version ?? 1),
-                localDate: b.date, localTime, scheduledAtUtc: mysqlDateTime(resolveLocalOccurrence(b.date, localTime, zone))
+                localDate: b.date, localTime, scheduledAtUtc: mysqlDateTime(scheduledInstant)
               });
               if (status === "TAKEN") {
                 changed = await markOccurrenceTaken(db, occurrenceId);
@@ -4332,13 +4411,14 @@ const worker = {
               if (!optionalTableMissing(occErr, "dose_occurrences")) throw occErr;
               occurrenceId = null;
             }
+            if (!changed) throw new Error("Dose already final");
             const logResult = await upsertIntakeLog(db, {
               occurrenceId,
               userId: Number(med.user_id),
               medicationId: Number(med.id),
               date: b.date,
               time: localTime,
-              scheduledAt: `${b.date} ${localTime}`,
+              scheduledAt: mysqlDateTime(scheduledInstant),
               status
             });
             if (changed) {
@@ -4358,6 +4438,10 @@ const worker = {
           const message = error instanceof Error ? error.message : "Unable to mark dose";
           if (message === "Access denied") return json({ message }, 403);
           if (message === "Medication or current schedule not found") return json({ message }, 404);
+          if (message === "Dose deadline passed") return json({ code: "DOSE_DEADLINE_PASSED", message: "This dose has already been marked missed. The one-hour deadline has passed." }, 409);
+          if (message === "Dose not yet due") return json({ code: "DOSE_NOT_DUE", message: "This dose is not scheduled to be taken yet." }, 409);
+          if (message === "Dose deadline has not passed") return json({ message: "This dose is not yet past its one-hour deadline." }, 409);
+          if (message === "Dose already final") return json({ message: "This dose is already taken, skipped, or missed and cannot be changed." }, 409);
           const dbError = error as { code?: unknown; errno?: unknown; sqlState?: unknown };
           // Do not report database/schema failures as a client-side 400. The
           // client should distinguish a bad request from a failed persistence
@@ -4450,14 +4534,14 @@ const worker = {
                 } catch {
                   return null;
                 }
-                if (Date.now() < scheduledInstant.getTime() + 60_000) return null;
+                if (!doseDeadlineReached(scheduledInstant)) return null;
 
                 // Check existing intake_logs: never overwrite TAKEN or SKIPPED, and skip if already MISSED
                 const [existingLogs] = await query<any[]>(db,
-                  "SELECT id, status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? ORDER BY id DESC LIMIT 1 FOR UPDATE",
+                  "SELECT id, status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? FOR UPDATE",
                   [med.user_id, med.id, req.date, localTime]);
-                const existingLogStatus = (existingLogs?.[0]?.status || "").toUpperCase();
-                if (existingLogStatus === "TAKEN" || existingLogStatus === "SKIPPED") {
+                const existingLogStatuses = new Set(existingLogs.map(row => String(row.status || "").toUpperCase()));
+                if (existingLogStatuses.has("TAKEN") || existingLogStatuses.has("SKIPPED")) {
                   return null;
                 }
 
@@ -4475,7 +4559,8 @@ const worker = {
                     scheduledAtUtc: mysqlDateTime(scheduledInstant)
                   });
 
-                  // Do not mark missed if currently snoozed
+                  // Snooze delays a reminder, not the scheduled occurrence's
+                  // one-hour completion deadline.
                   try {
                     const [occRows] = await db.query(
                       "SELECT state, snooze_until FROM dose_occurrences WHERE id=? FOR UPDATE",
@@ -4485,12 +4570,6 @@ const worker = {
                     if (occRow) {
                       if (occRow.state && occRow.state !== "PENDING") {
                         return null;
-                      }
-                      if (occRow.snooze_until) {
-                        const snoozeTime = new Date(occRow.snooze_until).getTime();
-                        if (!isNaN(snoozeTime) && snoozeTime > Date.now()) {
-                          return null;
-                        }
                       }
                     }
                   } catch (snoozeErr) {
@@ -4506,7 +4585,7 @@ const worker = {
                 }
 
                 // Idempotency: if dose_occurrences was present and unchanged, or intake_logs was already MISSED, do not duplicate
-                if (!changed || existingLogStatus === "MISSED") {
+                if (!changed || existingLogStatuses.has("MISSED")) {
                   return null;
                 }
 
@@ -4610,9 +4689,12 @@ const worker = {
               { statusCode: 409 }
             );
             const snoozeUntil = mysqlDateTime(new Date(Date.now() + minutes * 60_000));
-            await db.query(
-              "UPDATE dose_occurrences SET snooze_until=?,updated_at=NOW(3) WHERE id=?",
+            const [updated] = await db.query(
+              "UPDATE dose_occurrences SET snooze_until=?,updated_at=NOW(3) WHERE id=? AND state='PENDING' AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)",
               [snoozeUntil, occurrenceId]
+            );
+            if (Number(updated.affectedRows) !== 1) throw Object.assign(
+              new Error("The one-hour dose deadline has passed"), { statusCode: 409 }
             );
             return { occurrenceId, snoozeUntil: new Date(Date.now() + minutes * 60_000).toISOString() };
           });
@@ -5393,10 +5475,14 @@ const worker = {
           // prevents a reconciliation run after migration from turning an old
           // intake row into a false reminder or missed dose.
           const [existingLogs] = await query<Json[]>(db,
-            "SELECT status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? ORDER BY id DESC LIMIT 1",
+            "SELECT status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=?",
             [dose.user_id, dose.medication_id, scheduled.localDate, scheduled.localTime]);
-          if (String(existingLogs[0]?.status || "").toUpperCase() === "TAKEN") {
-            await markOccurrenceTaken(db, occurrenceId);
+          if (existingLogs.some(row => String(row.status || "").toUpperCase() === "TAKEN")) {
+            await preserveLegacyTakenOccurrence(db, occurrenceId);
+            return null;
+          }
+          if (existingLogs.some(row => String(row.status || "").toUpperCase() === "SKIPPED")) {
+            await preserveLegacySkippedOccurrence(db, occurrenceId);
             return null;
           }
           if (scheduled.eventType === "MISSED") {
@@ -5412,9 +5498,9 @@ const worker = {
   },
 
   async processMissedDoses(env: Env, now: Date): Promise<void> {
-    // Product grace period is one minute. Cron runs every minute, so the
+    // Product grace period is one hour. Cron runs every minute, so the
     // observed transition can be up to roughly one scheduler interval late.
-    const cutoff = mysqlDateTime(new Date(now.getTime() - 60_000));
+    const cutoff = mysqlDateTime(new Date(now.getTime() - DOSE_GRACE_MS));
     let rows: any[] = [];
     try {
       const [r] = await query<any[]>(env,
@@ -5422,7 +5508,7 @@ const worker = {
                 DATE_FORMAT(o.local_date,'%Y-%m-%d') AS local_date,TIME_FORMAT(o.local_time,'%H:%i') AS time_str,
                 o.scheduled_at_utc,m.name AS medication_name,m.dosage
          FROM dose_occurrences o JOIN medications m ON m.id=o.medication_id
-         WHERE o.state='PENDING' AND o.scheduled_at_utc<=? AND (o.snooze_until IS NULL OR o.snooze_until<=NOW(3)) AND m.active=1
+         WHERE o.state='PENDING' AND o.scheduled_at_utc<=? AND m.active=1
            AND o.schedule_version=m.schedule_version AND o.local_date BETWEEN m.start_date AND m.end_date
            AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))`, [cutoff]);
       rows = r;
@@ -5483,7 +5569,7 @@ const worker = {
          JOIN caregiver_relationships r ON r.patient_id=o.user_id AND r.status='ACTIVE' AND r.receive_missed_dose_alerts=1
          JOIN push_subscriptions ps ON ps.user_id=r.caregiver_user_id AND ps.active=1
          WHERE o.state='MISSED' AND o.scheduled_at_utc<=? AND m.active=1 AND o.schedule_version=m.schedule_version
-           AND o.local_date BETWEEN m.start_date AND m.end_date AND (o.snooze_until IS NULL OR o.snooze_until<=NOW(3))
+           AND o.local_date BETWEEN m.start_date AND m.end_date
            AND NOT EXISTS (SELECT 1 FROM activities activation WHERE activation.user_id=m.user_id AND activation.related_entity_type='MEDICATION' AND activation.related_entity_id=m.id AND activation.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED') AND activation.created_at>o.scheduled_at_utc)
            AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))
            AND (NOT EXISTS (SELECT 1 FROM caregiver_alert_attempts a WHERE a.event_key=CONCAT('missed-',o.id)

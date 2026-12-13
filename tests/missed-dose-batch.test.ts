@@ -19,10 +19,10 @@ test("mark-missed-batch backend route handles empty batches and preserves schema
   assert.match(worker, /canonicalTimeZone\(owner\.time_zone\)\s*\?\?\s*["']UTC["']/);
 
   // Checks existing status to never downgrade TAKEN or SKIPPED
-  assert.match(worker, /existingLogStatus === ["']TAKEN["']\s*\|\|\s*existingLogStatus === ["']SKIPPED["']/);
+  assert.match(worker, /existingLogStatuses\.has\("TAKEN"\) \|\| existingLogStatuses\.has\("SKIPPED"\)/);
 
-  // Honors snooze_until
-  assert.match(worker, /snooze_until/);
+  // Snooze cannot extend the one-hour dose completion deadline.
+  assert.match(worker, /doseDeadlineReached\(scheduledInstant\)/);
 
   // Gracefully handles optionalTableMissing for dose_occurrences
   assert.match(worker, /optionalTableMissing\([a-zA-Z0-9_]+,\s*["']dose_occurrences["']\)/);
@@ -42,16 +42,15 @@ test("frontend markDoseMissed implements in-flight deduplication and status chec
   assert.match(app, /currentStatus === ["']TAKEN["']\s*\|\|\s*currentStatus === ["']SKIPPED["']\s*\|\|\s*currentStatus === ["']MISSED["']/);
 });
 
-test("frontend checkReminders checks snooze_until and millisecond timing before marking missed", async () => {
+test("frontend checkReminders uses the saved-zone instant and one-hour deadline", async () => {
   const app = await source("DoseBuddy_frontend/app.js");
 
   // Scheduled date millisecond diff
   assert.match(app, /const scheduledDate = new Date\(reminderInstant\(todayStr, displayTime\)\);/);
   assert.match(app, /const diff = \(nowMs - scheduledDate\.getTime\(\)\) \/ 60000;/);
 
-  // Snooze check
-  assert.match(app, /doseLog\?\.snooze_until/);
-  assert.match(app, /snoozeDate\.getTime\(\) > nowMs/);
+  assert.match(app, /const MISSED_GRACE_MIN = 60/);
+  assert.match(app, /if \(diff >= MISSED_GRACE_MIN\)/);
 });
 
 test("Audio priming unbinds gesture listeners once unlocked", async () => {
