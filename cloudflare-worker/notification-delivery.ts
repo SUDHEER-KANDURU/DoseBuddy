@@ -88,6 +88,11 @@ export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: Do
 
 export function revalidationSql(eventType: NotificationEventType, lock = false): string {
   const requiredState = eventType === "REMINDER" ? "PENDING" : "MISSED";
+  // For REMINDER events, also gate on snooze_until so that a snoozed but still-PENDING
+  // dose is not re-delivered before the snooze time expires.
+  const snoozeGuard = eventType === "REMINDER"
+    ? "\n      AND (o.snooze_until IS NULL OR o.snooze_until<=NOW(3))"
+    : "";
   return `SELECT o.id
     FROM dose_occurrences o
     JOIN medications m ON m.id=o.medication_id
@@ -96,7 +101,7 @@ export function revalidationSql(eventType: NotificationEventType, lock = false):
       AND m.schedule_version=? AND o.schedule_version=m.schedule_version
       AND o.local_date BETWEEN m.start_date AND m.end_date
       AND NOT EXISTS (SELECT 1 FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION' AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED') AND a.created_at>o.scheduled_at_utc)
-      AND o.state='${requiredState}' LIMIT 1${lock ? " FOR UPDATE" : ""}`;
+      AND o.state='${requiredState}'${snoozeGuard} LIMIT 1${lock ? " FOR UPDATE" : ""}`;
 }
 
 export async function occurrenceIsCurrent(db: QueryDb, event: DeliveryOccurrence, lock = false): Promise<boolean> {

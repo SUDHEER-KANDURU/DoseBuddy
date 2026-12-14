@@ -742,16 +742,33 @@ test("SNOOZE-16: snooze on a MISSED dose returns 409 (cancellation via state gua
   assert.match(body.message, /MISSED|already/i, "409 must mention the MISSED state");
 });
 
-test("SNOOZE-16b: notification-delivery SQL requires snooze_until IS NULL OR snooze_until <= NOW(3)", async () => {
-  // Verify this guard exists in the source — it prevents delivering a snoozed
-  // notification when the dose later becomes MISSED and the scheduler retries.
+test("SNOOZE-16b: notification-delivery.ts revalidationSql for REMINDER includes snooze_until guard", async () => {
+  // Verify the guard is in notification-delivery.ts (the REMINDER revalidation path),
+  // not just in the caregiver MISSED-dose alert in index.ts. The scheduler calls
+  // revalidationSql("REMINDER") before delivering a push notification; without this
+  // guard, a snoozed but still-PENDING dose would be re-notified before snooze expires.
   const source = await readFile(
-    new URL("../cloudflare-worker/index.ts", import.meta.url), "utf8"
+    new URL("../cloudflare-worker/notification-delivery.ts", import.meta.url), "utf8"
   );
   assert.ok(
-    source.includes("snooze_until IS NULL OR o.snooze_until<=NOW(3)") ||
-    source.includes("snooze_until IS NULL OR snooze_until<=NOW(3)"),
-    "notification-delivery SQL must gate on snooze_until IS NULL OR snooze_until <= NOW(3)"
+    source.includes("snooze_until IS NULL OR o.snooze_until<=NOW(3)"),
+    "notification-delivery.ts revalidationSql must gate REMINDER delivery on " +
+    "snooze_until IS NULL OR o.snooze_until<=NOW(3)"
+  );
+});
+
+test("SNOOZE-16b-runtime: revalidationSql('REMINDER') output includes the snooze guard", async () => {
+  const { revalidationSql } = await import("../cloudflare-worker/notification-delivery.ts");
+  const sql = revalidationSql("REMINDER");
+  assert.ok(
+    sql.includes("snooze_until IS NULL OR o.snooze_until<=NOW(3)"),
+    "revalidationSql('REMINDER') must include snooze_until guard; got: " + sql
+  );
+  // MISSED events must NOT carry the snooze guard (irrelevant once dose is MISSED)
+  const missedSql = revalidationSql("MISSED");
+  assert.ok(
+    !missedSql.includes("snooze_until"),
+    "revalidationSql('MISSED') must not include a snooze_until guard"
   );
 });
 
