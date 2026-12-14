@@ -47,6 +47,14 @@ export const MIGRATIONS = Object.freeze({
     approvalPhrase: "APPROVE_DOSEBUDDY_MISSED_DOSE_NOTIFICATIONS_MIGRATION",
     preflightPath: new URL("./missed-dose-preflight-readonly.sql", import.meta.url),
     postverifyPath: new URL("./missed-dose-postverify-readonly.sql", import.meta.url)
+  }),
+  "medicine-stock": Object.freeze({
+    id: "medicine-stock",
+    path: new URL("./medicine-stock.sql", import.meta.url),
+    sha256: "8E6F7FDBB3AFC44DD65CA6E998831D5F654C2F2AC556F3A911BB855E2960D03A",
+    approvalPhrase: "APPROVE_DOSEBUDDY_MEDICINE_STOCK_MIGRATION",
+    preflightPath: new URL("./medicine-stock-preflight-readonly.sql", import.meta.url),
+    postverifyPath: new URL("./medicine-stock-postverify-readonly.sql", import.meta.url)
   })
 });
 

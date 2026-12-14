@@ -126,6 +126,74 @@ test("auth routes execute their existing response contracts", async () => {
   assert.ok((await refresh.json() as any).accessToken);
 });
 
+test("medicine creation saves explicit stock and rejects fabricated or incompatible quantities", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const base = { name: "Test tablet", dosage: "1 tablet", startDate: "2026-12-01", endDate: "2026-12-30", times: ["09:00"] };
+  const invalid = await worker.fetch(authorized("/api/medications/add", accessToken, "POST", {
+    ...base, stock: { enabled: true, initialQuantity: 10, unit: "ML", quantityPerDose: 1 }
+  }), env(db));
+  assert.equal(invalid.status, 400);
+  assert.equal(db.calls.some(([sql]) => sql.startsWith("INSERT INTO medicine_tracking")), false);
+  const added = await worker.fetch(authorized("/api/medications/add", accessToken, "POST", {
+    ...base, courseStartDate: "2026-12-01", courseEndDate: "2026-12-30",
+    stock: { enabled: true, initialQuantity: 30, unit: "TABLET", quantityPerDose: 1 }
+  }), env(db));
+  assert.equal(added.status, 200);
+  const tracking = db.calls.find(([sql]) => sql.startsWith("INSERT INTO medicine_tracking"));
+  assert.ok(tracking);
+  assert.equal(tracking[1][3], 30);
+  assert.ok(db.calls.some(([sql]) => sql.startsWith("INSERT INTO medicine_stock_transactions")));
+});
+
+test("stock updates require patient ownership and an idempotent request key", async () => {
+  class StockDb extends RouteDbAdapter {
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.startsWith("SELECT quantity,unit,cycle FROM medicine_tracking")) {
+        this.calls.push([sql, values]);
+        return [[{ quantity: 5, unit: "TABLET", cycle: 1 }], undefined];
+      }
+      return super.query(sql, values);
+    }
+  }
+  const db = new StockDb();
+  const { accessToken } = await login(db);
+  const payload = { quantity: 5, unit: "TABLET", date: "2026-12-14", idempotencyKey: "refill-test-001" };
+  const otherUser = await worker.fetch(authorized("/api/medications/8/refills", accessToken, "POST", payload), env(db));
+  assert.equal(otherUser.status, 404);
+  const missingKey = await worker.fetch(authorized("/api/medications/7/refills", accessToken, "POST", { ...payload, idempotencyKey: "" }), env(db));
+  assert.equal(missingKey.status, 400);
+  const saved = await worker.fetch(authorized("/api/medications/7/refills", accessToken, "POST", payload), env(db));
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { quantity: 10, duplicate: false });
+  assert.ok(db.calls.some(([sql, params]) => sql.startsWith("SELECT quantity,unit,cycle FROM medicine_tracking") && params[1] === patient.id));
+});
+
+test("refill dock reads only patient-owned reminders and dismissal binds the actor", async () => {
+  class ReminderDb extends RouteDbAdapter {
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.includes("FROM medicine_tracking t") && sql.includes("JOIN medications")) {
+        this.calls.push([sql, values]); return [[], undefined];
+      }
+      return super.query(sql, values);
+    }
+  }
+  const db = new ReminderDb();
+  const { accessToken } = await login(db);
+  const read = await worker.fetch(authorized("/api/refill-reminders", accessToken), env(db));
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), { reminders: [] });
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM medicine_tracking t") &&
+    sql.includes("t.user_id=?") && sql.includes("m.user_id=?") && values[0] === patient.id && values[1] === patient.id));
+  const dismiss = await worker.fetch(authorized("/api/refill-reminders/45/dismiss", accessToken, "POST"), env(db));
+  assert.equal(dismiss.status, 200);
+  assert.ok(db.calls.some(([sql, values]) => sql.startsWith("UPDATE medicine_refill_reminders SET dismissed_at") && values[0] === 45 && values[1] === patient.id));
+  db.actor = caregiver;
+  const caregiverSession = await login(db, caregiver.email);
+  const denied = await worker.fetch(authorized("/api/refill-reminders", caregiverSession.accessToken), env(db));
+  assert.equal(denied.status, 403);
+});
+
 test("history route returns the medicineName field used by the UI", async () => {
   const db = new RouteDbAdapter();
   const { accessToken } = await login(db);
@@ -1895,6 +1963,7 @@ test("mark dose as SKIPPED correctly updates an existing intake log without sett
   const body = await resp.json() as any;
   assert.equal(body.success, true);
   assert.equal(body.logId, 43);
+  assert.equal(db.calls.some(([sql]) => sql.includes("FROM medicine_tracking WHERE medication_id=?")), false);
 });
 
 test("mark dose updates legacy pending intake_logs when occurrence_id column is missing", async (t) => {

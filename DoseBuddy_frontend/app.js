@@ -685,6 +685,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setupAuthView();
     setupNav();
     setupMedicineForm();
+    setupRefillDock();
     setupAiHandlers();
     setupBmiCalculator();
     setupVitals();
@@ -2477,6 +2478,9 @@ function setupMedicineForm() {
     const errorText = document.getElementById("med-error");
     const startInput = document.getElementById("med-start-date");
     const endInput = document.getElementById("med-end-date");
+    const stockToggle = document.getElementById("med-stock-enabled");
+    const stockFields = document.getElementById("med-stock-fields");
+    stockToggle?.addEventListener("change", () => { stockFields.hidden = !stockToggle.checked; });
 
     const _now = new Date();
     const todayStr = reminderLocalParts(_now, reminderZone()).date;
@@ -2503,6 +2507,7 @@ function setupMedicineForm() {
         const instructions = document.getElementById("med-instructions").value.trim();
         const startDate = startInput.value;
         const endDate = endInput.value;
+        const courseEndDate = document.getElementById("med-course-end")?.value || null;
         const time1 = document.getElementById("time-1").value;
         const time2 = document.getElementById("time-2").value;
         const time3 = document.getElementById("time-3").value;
@@ -2536,8 +2541,21 @@ function setupMedicineForm() {
             instructions,
             startDate,
             endDate,
+            ...(courseEndDate ? { courseStartDate: startDate, courseEndDate } : {}),
             times
         };
+        if (stockToggle?.checked) {
+            const quantity = Number(document.getElementById("med-stock-quantity").value);
+            const quantityPerDose = Number(document.getElementById("med-stock-per-dose").value);
+            const unit = document.getElementById("med-stock-unit").value;
+            const thresholdText = document.getElementById("med-stock-threshold").value;
+            if (!quantity || quantity <= 0 || !quantityPerDose || quantityPerDose <= 0 || !unit) {
+                errorText.textContent = "Enter a positive stock quantity, unit and quantity per dose.";
+                return;
+            }
+            payload.stock = { enabled: true, initialQuantity: quantity, unit, quantityPerDose,
+                lowThreshold: thresholdText === "" ? null : Number(thresholdText) };
+        }
 
         try {
             const submitBtn = medForm.querySelector('button[type="submit"]');
@@ -2563,6 +2581,7 @@ function setupMedicineForm() {
             medsCache = [];
             medsCacheDate = null;
             medForm.reset();
+            if (stockFields) stockFields.hidden = true;
             startInput.value = todayStr;
             endInput.value = todayStr;
             successText.textContent = "Medicine saved successfully!";
@@ -2584,6 +2603,138 @@ function setupMedicineForm() {
             }
         }
     });
+}
+
+let activeStockMedicineId = null;
+let pendingStockRequestKey = null;
+let refillDockRequestId = 0;
+let stockModalReturnFocus = null;
+
+function setupRefillDock() {
+    const dock = document.getElementById("refill-dock");
+    const modal = document.getElementById("stock-modal");
+    const form = document.getElementById("stock-update-form");
+    if (!dock || !modal || !form) return;
+    dock.addEventListener("click", async (event) => {
+        const dismiss = event.target.closest("[data-refill-dismiss]");
+        if (dismiss) {
+            dismiss.disabled = true;
+            ++refillDockRequestId;
+            dock.hidden = true;
+            try {
+                const response = await authFetch(`${API_BASE}/refill-reminders/${dismiss.dataset.refillDismiss}/dismiss`, { method: "POST" });
+                if (!response.ok) throw new Error("Could not dismiss this reminder");
+                await loadRefillDock();
+            } catch (error) { showToast(error.message, "error"); dismiss.disabled = false; dock.hidden = false; }
+        }
+        const view = event.target.closest("[data-refill-view]");
+        if (view) await openStockModal(Number(view.dataset.refillView));
+    });
+    const close = () => {
+        modal.hidden = true; activeStockMedicineId = null; pendingStockRequestKey = null;
+        stockModalReturnFocus?.isConnected && stockModalReturnFocus.focus();
+    };
+    document.getElementById("stock-modal-close")?.addEventListener("click", close);
+    modal.addEventListener("click", (event) => { if (event.target === modal) close(); });
+    document.addEventListener("keydown", (event) => {
+        if (modal.hidden) return;
+        if (event.key === "Escape") close();
+        if (event.key === "Tab") {
+            const controls = [...modal.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])")]
+                .filter(control => control.getClientRects().length);
+            if (!controls.length) return;
+            const first = controls[0], last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }
+    });
+    const type = document.getElementById("stock-update-type");
+    type.addEventListener("change", () => {
+        const correcting = type.value === "stock-adjustments";
+        document.getElementById("stock-reason-required").textContent = correcting ? "(required)" : "(optional)";
+        document.getElementById("stock-update-quantity").min = correcting ? "0" : "0.001";
+        document.getElementById("stock-update-notes").required = correcting;
+    });
+    form.addEventListener("input", () => { pendingStockRequestKey = null; });
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!activeStockMedicineId) return;
+        const button = form.querySelector('button[type="submit"]');
+        if (button.disabled) return;
+        const error = document.getElementById("stock-update-error");
+        error.textContent = "";
+        const kind = type.value;
+        const payload = { quantity: Number(document.getElementById("stock-update-quantity").value),
+            unit: document.getElementById("stock-update-unit").value,
+            date: document.getElementById("stock-update-date").value,
+            notes: document.getElementById("stock-update-notes").value.trim(),
+            idempotencyKey: pendingStockRequestKey || crypto.randomUUID().replaceAll("-", "") };
+        pendingStockRequestKey = payload.idempotencyKey;
+        button.disabled = true;
+        try {
+            const response = await authFetch(`${API_BASE}/medications/${activeStockMedicineId}/${kind}`, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+            if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Stock update failed");
+            pendingStockRequestKey = null;
+            form.reset();
+            await openStockModal(activeStockMedicineId);
+            await loadRefillDock();
+        } catch (failure) { error.textContent = failure.message || "Stock update failed"; }
+        finally { button.disabled = false; }
+    });
+}
+
+async function loadRefillDock() {
+    const dock = document.getElementById("refill-dock");
+    if (!dock) return;
+    const requestId = ++refillDockRequestId;
+    dock.hidden = true;
+    if (!currentUser || currentUser.role === "CAREGIVER") return;
+    try {
+        const response = await authFetch(`${API_BASE}/refill-reminders`);
+        if (requestId !== refillDockRequestId) return;
+        if (!response.ok) return;
+        const { reminders } = await response.json();
+        if (requestId !== refillDockRequestId) return;
+        const notice = Array.isArray(reminders) ? reminders[0] : null;
+        if (!notice || !currentUser || currentUser.role === "CAREGIVER") return;
+        const days = Number(notice.daysRemaining);
+        const timing = days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+        const message = notice.reason === "STOCK"
+            ? `Your medicine is expected to run out ${timing}. Please check whether you need a refill.`
+            : `Your prescribed course is expected to end ${timing}. Please check whether you need a refill.`;
+        dock.innerHTML = `<div class="refill-dock-copy"><span class="refill-dock-icon" aria-hidden="true">◌</span><div><strong>Medicine refill reminder</strong><p><b>${escapeHtml(notice.medicineName)}</b> — ${escapeHtml(message)}</p></div></div>
+            <div class="refill-dock-actions"><button type="button" data-refill-view="${Number(notice.medicationId)}">View Medicine</button><button type="button" data-refill-dismiss="${Number(notice.id)}" aria-label="Dismiss refill reminder for ${escapeHtml(notice.medicineName)}">Close</button></div>`;
+        dock.hidden = false;
+    } catch (error) { console.warn("Refill reminder unavailable", error); }
+}
+
+async function openStockModal(medicationId) {
+    const modal = document.getElementById("stock-modal");
+    const summary = document.getElementById("stock-modal-summary");
+    const course = document.getElementById("stock-modal-course");
+    const list = document.getElementById("stock-transaction-list");
+    try {
+        if (modal.hidden) stockModalReturnFocus = document.activeElement;
+        const response = await authFetch(`${API_BASE}/medications/${medicationId}/stock`);
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Medicine details unavailable");
+        const { medicine, transactions } = await response.json();
+        activeStockMedicineId = medicationId;
+        document.getElementById("stock-modal-title").textContent = medicine.name;
+        summary.textContent = medicine.stockEnabled ? `Available: ${medicine.quantity} ${medicine.unit.toLowerCase()}` : "Stock tracking is off for this medicine.";
+        course.textContent = medicine.courseEndDate ? `Prescribed course ends ${medicine.courseEndDate}.` : "No course end date was recorded.";
+        document.getElementById("stock-update-form").hidden = !medicine.stockEnabled;
+        document.getElementById("stock-update-unit").value = medicine.unit || "TABLET";
+        document.getElementById("stock-update-date").value = reminderLocalParts(new Date(), reminderZone()).date;
+        list.replaceChildren();
+        for (const item of transactions || []) {
+            const li = document.createElement("li");
+            li.textContent = `${item.kind}: ${Number(item.delta) > 0 ? "+" : ""}${item.delta} · balance ${item.resulting_quantity}${item.reason ? ` · ${item.reason}` : ""}`;
+            list.append(li);
+        }
+        modal.hidden = false;
+        document.getElementById("stock-modal-close")?.focus();
+    } catch (error) { showToast(error.message || "Medicine details unavailable", "error"); }
 }
 
 /**
@@ -2715,6 +2866,7 @@ async function renderDashboard() {
 
     // Update greeting and date every time the dashboard renders
     updateGreeting();
+    loadRefillDock().catch(error => console.warn("Refill dock refresh failed", error));
 
     const dateElem = document.getElementById("dashboard-date");
     const noMedsMsg = document.getElementById("no-meds-message");
@@ -2996,6 +3148,15 @@ async function renderDashboard() {
                 let deleteBtn = null;
 
                 if (timeObj === medTimes[0]) {
+                    if (currentUser.role?.toUpperCase() === "PATIENT") {
+                        const detailsBtn = document.createElement("button");
+                        detailsBtn.type = "button";
+                        detailsBtn.textContent = "Details";
+                        detailsBtn.className = "action-btn";
+                        detailsBtn.setAttribute("aria-label", `View details and stock for ${med.name}`);
+                        detailsBtn.addEventListener("click", () => openStockModal(Number(med.id)));
+                        actionWrapper.appendChild(detailsBtn);
+                    }
                     deleteBtn = document.createElement("button");
                     deleteBtn.textContent = "Delete";
                     deleteBtn.className = "action-btn action-btn-delete";
@@ -8628,17 +8789,23 @@ function setupPrescriptionUpload() {
                 genericName: m.genericName || "",
                 name: m.name || m.medicineName || m.brandName || "",
                 strength: m.strength || "",
-                dosage: m.dosage || "1 Tablet",
-                form: m.form || "Tablet",
-                foodInstruction: m.foodInstruction || m.food_instruction || m.instructions || "Before meal",
+                dosage: m.dosage || "",
+                form: m.form || "",
+                foodInstruction: m.foodInstruction || m.food_instruction || m.instructions || "",
                 startDate: m.startDate || "",
-                duration: m.duration || `${m.durationDays || 30} Days`,
-                durationDays: m.durationDays || (m.duration_days ? m.duration_days : (m.duration_value ? m.duration_value * (m.duration_unit === "months" ? 30 : 7) : 30)),
+                endDate: m.endDate || "",
+                duration: m.duration || "",
+                durationDays: m.durationDays ?? null,
+                totalQuantity: m.totalQuantity ?? null,
+                quantityPerDose: m.quantityPerDose ?? null,
+                quantityUnit: m.quantityUnit || "",
+                refillInstructions: m.refillInstructions || "",
+                stockEnabled: false,
                 morning: Boolean(m.morning || (m.times && m.times.includes("08:00"))),
                 afternoon: Boolean(m.afternoon || (m.times && (m.times.includes("13:00") || m.times.includes("14:00")))),
                 evening: Boolean(m.evening || (m.times && m.times.includes("18:00"))),
                 night: Boolean(m.night || (m.times && (m.times.includes("20:00") || m.times.includes("21:00")))),
-                times: Array.isArray(m.times) ? m.times : ["08:00"],
+                times: Array.isArray(m.times) ? m.times : [],
                 confidence: typeof m.confidence === "number" ? m.confidence : 0.9,
                 nameConfidence: typeof m.nameConfidence === "number" ? m.nameConfidence : (typeof m.name_confidence === "number" ? m.name_confidence : 0.9),
                 strengthConfidence: typeof m.strengthConfidence === "number" ? m.strengthConfidence : 0.9,
@@ -8648,12 +8815,6 @@ function setupPrescriptionUpload() {
                 possibleAlternatives: Array.isArray(m.possibleAlternatives) ? m.possibleAlternatives : [],
                 sourceText: m.sourceText || m.source_text || ""
             }));
-
-            currentExtractedMeds.forEach(m => {
-                if (!m.morning && !m.afternoon && !m.evening && !m.night) {
-                    m.morning = true;
-                }
-            });
 
             // Open prescription review modal
             openPrescriptionModal(responseData);
@@ -8693,7 +8854,7 @@ function setupPrescriptionUpload() {
         if (item.afternoon) times.push("13:00");
         if (item.evening)   times.push("18:00");
         if (item.night)     times.push("21:00");
-        return times.length > 0 ? times : ["08:00"];
+        return times;
     }
 
     function closePrescriptionModal() {
@@ -8715,7 +8876,7 @@ function setupPrescriptionUpload() {
     }
 
     function getNormalizedFoodInstruction(instruction) {
-        if (!instruction) return "Before meal";
+        if (!instruction) return "As directed";
         const lower = String(instruction).toLowerCase();
         if (lower.includes("after")) return "After meal";
         if (lower.includes("with") || lower.includes("during")) return "With meal";
@@ -8782,11 +8943,16 @@ function setupPrescriptionUpload() {
                         </div>
 
                         <div class="prx-edit-field">
-                            <label for="prx-duration-${item.id}" class="prx-edit-label">
-                                Duration (Days) <span class="prx-required">*</span>
-                            </label>
-                            <input type="number" id="prx-duration-${item.id}" class="prx-input" min="1" max="365" value="${item.durationDays || 30}" placeholder="30" required>
+                            <label for="prx-duration-${item.id}" class="prx-edit-label">Duration (Days, if stated)</label>
+                            <input type="number" id="prx-duration-${item.id}" class="prx-input" min="1" max="365" value="${item.durationDays ?? ""}" placeholder="Leave blank if unknown">
                         </div>
+                        <div class="prx-edit-field"><label for="prx-start-${item.id}" class="prx-edit-label">Course start date <span class="prx-required">*</span></label><input type="date" id="prx-start-${item.id}" class="prx-input" value="${escapeHtml(item.startDate || "")}"></div>
+                        <div class="prx-edit-field"><label for="prx-end-${item.id}" class="prx-edit-label">Course end date (or enter duration)</label><input type="date" id="prx-end-${item.id}" class="prx-input" value="${escapeHtml(item.endDate || "")}"></div>
+                        <div class="prx-edit-field"><label for="prx-total-${item.id}" class="prx-edit-label">Prescribed quantity (if stated)</label><input type="number" id="prx-total-${item.id}" class="prx-input" min="0.001" step="0.001" value="${item.totalQuantity ?? ""}"></div>
+                        <div class="prx-edit-field"><label for="prx-unit-${item.id}" class="prx-edit-label">Quantity unit</label><select id="prx-unit-${item.id}" class="prx-input"><option value="">Not specified</option>${["TABLET","CAPSULE","ML","BOTTLE","SACHET","DROP"].map(unit => `<option value="${unit}" ${item.quantityUnit === unit ? "selected" : ""}>${unit}</option>`).join("")}</select></div>
+                        <div class="prx-edit-field"><label for="prx-per-dose-${item.id}" class="prx-edit-label">Quantity per dose (if stated)</label><input type="number" id="prx-per-dose-${item.id}" class="prx-input" min="0.001" step="0.001" value="${item.quantityPerDose ?? ""}"></div>
+                        <div class="prx-edit-field"><label class="prx-edit-label" for="prx-track-${item.id}">Track this prescribed stock</label><input type="checkbox" id="prx-track-${item.id}" ${item.stockEnabled ? "checked" : ""}></div>
+                        <div class="prx-edit-field prx-edit-field--full"><label for="prx-refill-${item.id}" class="prx-edit-label">Refill instruction (if stated)</label><input id="prx-refill-${item.id}" class="prx-input" maxlength="500" value="${escapeHtml(item.refillInstructions || "")}"></div>
                     </div>
 
                     <div class="prx-edit-times-section">
@@ -8877,7 +9043,8 @@ function setupPrescriptionUpload() {
                 </div>
                 <div class="prx-med-card-row prx-med-card-meta">
                     <span class="prx-chip prx-chip-food">${escapeHtml(foodLabel)}</span>
-                    <span class="prx-chip prx-chip-duration">${item.durationDays || 30} days</span>
+                    <span class="prx-chip prx-chip-duration">${item.durationDays ? `${item.durationDays} days` : "Duration not stated"}</span>
+                    <span class="prx-chip">${item.startDate ? escapeHtml(item.startDate) : "Start date needed"} → ${item.endDate ? escapeHtml(item.endDate) : "End date needed"}</span>
                 </div>
             </div>
             `}
@@ -8987,7 +9154,19 @@ function setupPrescriptionUpload() {
                 const newGeneric = genericInput ? genericInput.value.trim() : "";
                 const newDosage = dosageInput ? dosageInput.value.trim() : "";
                 const newFood = foodSelect ? foodSelect.value : "Before meal";
-                const newDuration = durationInput ? parseInt(durationInput.value, 10) : 30;
+                const durationText = durationInput?.value.trim() || "";
+                const newDuration = durationText ? Number(durationText) : null;
+                const newStart = document.getElementById(`prx-start-${item.id}`)?.value || "";
+                const enteredEnd = document.getElementById(`prx-end-${item.id}`)?.value || "";
+                const calculatedEnd = newStart && newDuration ? medicationEndDate(newStart, newDuration) : "";
+                const newEnd = enteredEnd || calculatedEnd;
+                const totalText = document.getElementById(`prx-total-${item.id}`)?.value || "";
+                const perDoseText = document.getElementById(`prx-per-dose-${item.id}`)?.value || "";
+                const totalQuantity = totalText ? Number(totalText) : null;
+                const quantityPerDose = perDoseText ? Number(perDoseText) : null;
+                const quantityUnit = document.getElementById(`prx-unit-${item.id}`)?.value || "";
+                const stockEnabled = Boolean(document.getElementById(`prx-track-${item.id}`)?.checked);
+                const refillInstructions = document.getElementById(`prx-refill-${item.id}`)?.value.trim() || "";
 
                 const newMorning = Boolean(morningCheck?.checked);
                 const newAfternoon = Boolean(afternoonCheck?.checked);
@@ -9013,12 +9192,21 @@ function setupPrescriptionUpload() {
                     return;
                 }
 
-                if (isNaN(newDuration) || newDuration < 1 || newDuration > 365) {
+                if (newDuration !== null && (!Number.isInteger(newDuration) || newDuration < 1 || newDuration > 365)) {
                     if (errorEl) {
                         errorEl.textContent = "Duration must be between 1 and 365 days.";
                         errorEl.style.display = "block";
                     }
                     durationInput?.focus();
+                    return;
+                }
+
+                if (!newStart || !newEnd || newEnd < newStart || (enteredEnd && calculatedEnd && enteredEnd !== calculatedEnd)) {
+                    if (errorEl) { errorEl.textContent = "Enter a start date and an end date that agrees with the duration, or leave duration blank if it was not stated."; errorEl.style.display = "block"; }
+                    return;
+                }
+                if (stockEnabled && (!(totalQuantity > 0) || !(quantityPerDose > 0) || !quantityUnit)) {
+                    if (errorEl) { errorEl.textContent = "To track stock, verify the total quantity, unit and quantity per dose."; errorEl.style.display = "block"; }
                     return;
                 }
 
@@ -9038,7 +9226,14 @@ function setupPrescriptionUpload() {
                 item.dosage = newDosage;
                 item.foodInstruction = newFood;
                 item.durationDays = newDuration;
-                item.duration = `${newDuration} Days`;
+                item.duration = newDuration ? `${newDuration} Days` : "";
+                item.startDate = newStart;
+                item.endDate = newEnd;
+                item.totalQuantity = totalQuantity;
+                item.quantityPerDose = quantityPerDose;
+                item.quantityUnit = quantityUnit;
+                item.stockEnabled = stockEnabled;
+                item.refillInstructions = refillInstructions;
                 item.morning = newMorning;
                 item.afternoon = newAfternoon;
                 item.evening = newEvening;
@@ -9108,12 +9303,18 @@ function setupPrescriptionUpload() {
                 showToast("No medicines selected to add.", "warning");
                 return;
             }
+            const incomplete = toSave.find(item => !item.startDate || !item.endDate || item.endDate < item.startDate ||
+                !(item.dosage || item.strength) || getTimesFromSchedule(item).length === 0 ||
+                (item.durationDays && medicationEndDate(item.startDate, item.durationDays) !== item.endDate));
+            if (incomplete) {
+                showToast("Review this medicine's dosage, dates and intake times before saving.", "warning");
+                const edit = document.querySelector(`#prxmc_${CSS.escape(incomplete.id)} .prx-med-card-edit-btn`);
+                edit?.click();
+                return;
+            }
 
             _prxModalAddBtn.disabled = true;
             if (_prxModalAddLbl) _prxModalAddLbl.textContent = "Saving...";
-
-            const _nowPrx = new Date();
-            const todayStr = reminderLocalParts(_nowPrx, reminderZone()).date;
 
             let savedCount = 0, failCount = 0;
 
@@ -9123,17 +9324,20 @@ function setupPrescriptionUpload() {
                 const fullName = brand + (gen && !brand.toLowerCase().includes(gen.toLowerCase()) ? ` (${gen})` : "");
                 if (!fullName.trim()) { failCount++; continue; }
 
-                const days = item.durationDays || 30;
-                const endDateStr = medicationEndDate(todayStr, days);
-
                 const payload = {
                     userId:       currentUser.id,
                     name:         fullName,
-                    dosage:       item.strength || item.dosage || "As prescribed",
+                    dosage:       item.dosage || item.strength,
                     instructions: item.foodInstruction || "",
-                    startDate:    todayStr,
-                    endDate:      endDateStr,
-                    times:        getTimesFromSchedule(item)
+                    startDate:    item.startDate,
+                    endDate:      item.endDate,
+                    courseStartDate: item.startDate,
+                    courseEndDate: item.endDate,
+                    durationDays: item.durationDays,
+                    refillInstructions: item.refillInstructions || null,
+                    times:        getTimesFromSchedule(item),
+                    ...(item.stockEnabled ? { stock: { enabled: true, initialQuantity: item.totalQuantity,
+                        unit: item.quantityUnit, quantityPerDose: item.quantityPerDose } } : {})
                 };
 
                 try {
@@ -9212,8 +9416,8 @@ function setupPrescriptionUpload() {
         if (startEl) startEl.value = result.startDate || todayStr;
 
         if (endEl) {
-            const days = result.durationDays || result.duration_days || 30;
-            endEl.value = result.endDate || medicationEndDate(startEl?.value || todayStr, days);
+            const days = result.durationDays ?? result.duration_days;
+            endEl.value = result.endDate || (days && result.startDate ? medicationEndDate(result.startDate, days) : "");
         }
 
         // Map schedule slots to the three fixed time fields:

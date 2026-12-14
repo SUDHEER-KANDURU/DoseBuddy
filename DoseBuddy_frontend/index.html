@@ -848,6 +848,7 @@
                     </div>
                 </div>
             </div>
+            <aside id="refill-dock" class="refill-dock" hidden aria-live="polite"></aside>
             <div class="stats-row">
                 <div class="stat-card stat-blue">
                     <div class="stat-icon-wrap blue-bg">
@@ -1232,6 +1233,7 @@
                                         <input type="date" id="med-end-date" required>
                                     </div>
                                 </div>
+                                <div class="form-group"><label for="med-course-end">Prescribed course end (optional, if stated)</label><input type="date" id="med-course-end"><small>Only use this when the prescription or clinician states a course end date.</small></div>
                             </div>
 
                             <div class="form-section">
@@ -1268,6 +1270,17 @@
                                         </label>
                                         <input type="time" id="time-3">
                                     </div>
+                                </div>
+                            </div>
+
+                            <div class="form-section medicine-stock-section">
+                                <div class="form-section-header">Medicine Stock <span class="form-section-hint">Optional</span></div>
+                                <label class="stock-toggle"><input type="checkbox" id="med-stock-enabled"> Track available medicine</label>
+                                <div id="med-stock-fields" class="form-grid-2" hidden>
+                                    <div class="form-group"><label for="med-stock-quantity">Available quantity</label><input id="med-stock-quantity" type="number" min="0.001" max="100000" step="0.001" inputmode="decimal"></div>
+                                    <div class="form-group"><label for="med-stock-unit">Unit</label><select id="med-stock-unit"><option value="">Choose unit</option><option value="TABLET">Tablets</option><option value="CAPSULE">Capsules</option><option value="ML">ml</option><option value="BOTTLE">Bottles</option><option value="SACHET">Sachets</option><option value="DROP">Drops</option></select></div>
+                                    <div class="form-group"><label for="med-stock-per-dose">Quantity per completed dose</label><input id="med-stock-per-dose" type="number" min="0.001" max="100000" step="0.001" inputmode="decimal"></div>
+                                    <div class="form-group"><label for="med-stock-threshold">Low-stock threshold (optional)</label><input id="med-stock-threshold" type="number" min="0" max="100000" step="0.001" inputmode="decimal"></div>
                                 </div>
                             </div>
 
@@ -2765,6 +2778,24 @@
                 <span id="prx-modal-add-label">Add all to DoseBuddy</span>
             </button>
         </div>
+    </div>
+</div>
+
+<div id="stock-modal" class="stock-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="stock-modal-title" hidden>
+    <div class="stock-modal-card">
+        <div class="stock-modal-heading"><h2 id="stock-modal-title">Medicine stock</h2><button type="button" id="stock-modal-close" aria-label="Close medicine stock details">✕</button></div>
+        <p id="stock-modal-summary"></p>
+        <p id="stock-modal-course"></p>
+        <form id="stock-update-form">
+            <label for="stock-update-type">Update</label><select id="stock-update-type"><option value="refills">Add refill</option><option value="stock-adjustments">Correct available stock</option></select>
+            <label for="stock-update-quantity">Quantity</label><input id="stock-update-quantity" type="number" min="0.001" max="100000" step="0.001" required inputmode="decimal">
+            <label for="stock-update-unit">Unit</label><select id="stock-update-unit"><option value="TABLET">Tablets</option><option value="CAPSULE">Capsules</option><option value="ML">ml</option><option value="BOTTLE">Bottles</option><option value="SACHET">Sachets</option><option value="DROP">Drops</option></select>
+            <label for="stock-update-date">Date</label><input id="stock-update-date" type="date" required>
+            <label for="stock-update-notes">Notes <span id="stock-reason-required">(optional)</span></label><textarea id="stock-update-notes" maxlength="500"></textarea>
+            <p id="stock-update-error" role="alert"></p>
+            <button type="submit" class="primary-btn">Save stock update</button>
+        </form>
+        <h3>Recent stock changes</h3><ul id="stock-transaction-list"></ul>
     </div>
 </div>
 

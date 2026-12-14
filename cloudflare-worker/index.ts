@@ -9,6 +9,8 @@ import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, car
 import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
 import { detectEmergencyRisk } from "./emergency-risk.ts";
 import { dispatchEmergency, emergencySettings, saveEmergencySettings, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
+import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insertTracking, parseTrackingInput, STOCK_UNITS } from "./medicine-stock.ts";
+import { prescriptionCourse } from "./prescription-course.ts";
 
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -813,6 +815,8 @@ CRITICAL EXTRACTION & ORIENTATION RULES:
    - Strip packaging terms like "15'S", "10'S", "TAB", "CAP", "SYR", "INJ" from the clean brand name, but preserve the strength (e.g. "ESOMAC 40MG").
    - Extract generic name if present in parentheses (e.g. "ESOMEPRAZOLE 40MG").
    - Never invent or guess medicine names — only extract what is physically visible.
+   - Extract duration, start/end dates, total quantity, dose quantity and refill instructions only when visibly stated.
+   - Use null or empty values for missing facts. Do not invent a 7-day or 30-day course, a start date, or stock quantity.
 
 Return ONLY a valid JSON object matching this schema:
 {
@@ -830,7 +834,12 @@ Return ONLY a valid JSON object matching this schema:
       "foodInstruction": "string (e.g. Before meal, After meal, Before Breakfast, With food)",
       "startDate": "string or empty",
       "duration": "string",
-      "durationDays": 30,
+      "durationDays": null,
+      "endDate": "YYYY-MM-DD or empty",
+      "quantityPerDose": null,
+      "totalQuantity": null,
+      "quantityUnit": "TABLET, CAPSULE, ML, BOTTLE, SACHET, DROP or empty",
+      "refillInstructions": "string or empty",
       "confidence": 0.95,
       "nameConfidence": 0.95,
       "strengthConfidence": 0.95,
@@ -909,8 +918,8 @@ function normalizePrescriptionResult(rawJson: string) {
 
     const genericName = String(m.genericName || "").replace(/^\((.*)\)$/, "$1").trim();
     const strength = String(m.strength || "").trim();
-    const form = String(m.form || "Tablet").trim();
-    const dosage = String(m.dosage || (form ? `1 ${form}` : "1 Tablet")).trim();
+    const form = String(m.form || "").trim();
+    const dosage = String(m.dosage || "").trim();
     
     const morning = Number(m.morning || 0);
     const afternoon = Number(m.afternoon || 0);
@@ -931,7 +940,6 @@ function normalizePrescriptionResult(rawJson: string) {
       if (evening > 0) times.push("18:00");
       if (night > 0) times.push("21:00");
     }
-    if (times.length === 0) times.push("08:00");
 
     const scheduleList: { timeOfDay: string; quantity: number; time: string }[] = [];
     if (morning > 0)   scheduleList.push({ timeOfDay: "morning", quantity: morning, time: "08:00" });
@@ -939,29 +947,14 @@ function normalizePrescriptionResult(rawJson: string) {
     if (evening > 0)   scheduleList.push({ timeOfDay: "evening", quantity: evening, time: "18:00" });
     if (night > 0)     scheduleList.push({ timeOfDay: "night", quantity: night, time: "21:00" });
 
-    const foodInstruction = String(m.foodInstruction || m.food_instruction || m.instructions || "Before meal").trim();
+    const foodInstruction = String(m.foodInstruction || m.food_instruction || m.instructions || "").trim();
 
-    let durationDays = m.durationDays ? Number(m.durationDays) : (m.duration_days ? Number(m.duration_days) : null);
-    let durationStr = String(m.duration || "").trim();
-    let durationVal = m.duration_value !== undefined && m.duration_value !== null ? Number(m.duration_value) : null;
-    const durationUnit = String(m.duration_unit || "").toLowerCase().trim();
-
-    if (!durationDays && durationVal) {
-      if (durationUnit.includes("month")) durationDays = durationVal * 30;
-      else if (durationUnit.includes("week")) durationDays = durationVal * 7;
-      else if (durationUnit.includes("day")) durationDays = durationVal;
-    }
-    if (!durationDays && durationStr) {
-      const match = durationStr.match(/(\d+)\s*(month|week|day)/i);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        const unit = match[2].toLowerCase();
-        if (unit.startsWith("month")) durationDays = num * 30;
-        else if (unit.startsWith("week")) durationDays = num * 7;
-        else if (unit.startsWith("day")) durationDays = num;
-      }
-    }
-    if (!durationDays) durationDays = 30;
+    const course = prescriptionCourse(m);
+    const durationDays = course.durationDays;
+    const durationStr = String(m.duration || "").trim();
+    const quantityPerDose = Number.isFinite(Number(m.quantityPerDose)) && Number(m.quantityPerDose) > 0 ? Number(m.quantityPerDose) : null;
+    const totalQuantity = Number.isFinite(Number(m.totalQuantity)) && Number(m.totalQuantity) > 0 ? Number(m.totalQuantity) : null;
+    const quantityUnit = STOCK_UNITS.includes(m.quantityUnit) ? m.quantityUnit : null;
 
     const nameConf = typeof m.nameConfidence === "number" ? m.nameConfidence : (typeof m.name_confidence === "number" ? m.name_confidence : (typeof m.confidence === "number" ? m.confidence : 0.9));
     const strengthConf = typeof m.strengthConfidence === "number" ? m.strengthConfidence : (typeof m.strength_confidence === "number" ? m.strength_confidence : nameConf);
@@ -969,7 +962,7 @@ function normalizePrescriptionResult(rawJson: string) {
     const durConf = typeof m.durationConfidence === "number" ? m.durationConfidence : (typeof m.duration_confidence === "number" ? m.duration_confidence : nameConf);
     const overallConf = typeof m.confidence === "number" ? m.confidence : Math.min(nameConf, strengthConf, schedConf, durConf);
 
-    const needsVerify = Boolean(m.needsVerification || m.needs_confirmation || overallConf < 0.65 || nameConf < 0.65 || !cleanBrand);
+    const needsVerify = Boolean(m.needsVerification || m.needs_confirmation || course.ambiguous || overallConf < 0.65 || nameConf < 0.65 || !cleanBrand || !dosage);
     const displayName = cleanBrand ? (strength && !cleanBrand.toLowerCase().includes(strength.toLowerCase()) ? `${cleanBrand} ${strength}` : cleanBrand) : "Unknown Medicine";
 
     return {
@@ -987,9 +980,14 @@ function normalizePrescriptionResult(rawJson: string) {
       schedule: scheduleList,
       foodInstruction: foodInstruction,
       instructions: foodInstruction,
-      startDate: String(m.startDate || "").trim(),
-      duration: durationStr || `${durationDays} Days`,
+      startDate: course.startDate || "",
+      endDate: course.endDate || "",
+      duration: durationStr || (durationDays ? `${durationDays} Days` : ""),
       durationDays: durationDays,
+      quantityPerDose,
+      totalQuantity,
+      quantityUnit,
+      refillInstructions: typeof m.refillInstructions === "string" ? m.refillInstructions.slice(0, 500) : "",
       times: times,
       confidence: Math.round(overallConf * 100) / 100,
       nameConfidence: Math.round(nameConf * 100) / 100,
@@ -1066,15 +1064,24 @@ function mergeExtractedResults(results: Array<{ medicines: any[]; patientName?: 
             afternoon: Boolean(existing.afternoon || med.afternoon),
             evening: Boolean(existing.evening || med.evening),
             night: Boolean(existing.night || med.night),
-            durationDays: Math.max(existing.durationDays || 30, med.durationDays || 30),
+            durationDays: existing.durationDays && med.durationDays && existing.durationDays !== med.durationDays ? null : (existing.durationDays ?? med.durationDays),
             duration: existing.duration || med.duration,
+            startDate: existing.startDate || med.startDate,
+            endDate: existing.endDate && med.endDate && existing.endDate !== med.endDate ? "" : (existing.endDate || med.endDate),
+            totalQuantity: existing.totalQuantity || med.totalQuantity,
+            quantityPerDose: existing.quantityPerDose || med.quantityPerDose,
+            quantityUnit: existing.quantityUnit || med.quantityUnit,
+            refillInstructions: existing.refillInstructions || med.refillInstructions,
+            needsVerification: existing.needsVerification || med.needsVerification ||
+              Boolean(existing.durationDays && med.durationDays && existing.durationDays !== med.durationDays) ||
+              Boolean(existing.endDate && med.endDate && existing.endDate !== med.endDate),
             confidence: Math.max(existing.confidence || 0, med.confidence || 0),
             nameConfidence: Math.max(existing.nameConfidence || 0, med.nameConfidence || 0),
             sourceText: existing.sourceText || med.sourceText
           };
 
           const combinedTimes = Array.from(new Set([...(existing.times || []), ...(med.times || [])]));
-          mergedItem.times = combinedTimes.length > 0 ? combinedTimes : ["08:00"];
+          mergedItem.times = combinedTimes;
           mergedMeds[existingIdx] = mergedItem;
         } else {
           mergedMeds.push(med);
@@ -4041,6 +4048,8 @@ const worker = {
         const parsed = medicationCreatePayload(body);
         if (parsed.error) return json({ message: parsed.error }, 400);
         const b = parsed.value!;
+        const tracking = parseTrackingInput(body, b.dosage, b.startDate, b.endDate, b.times);
+        if (tracking.error) return json({ message: tracking.error }, 400);
         let db: any = null;
         try {
           db = await getDbConnection(env);
@@ -4068,6 +4077,14 @@ const worker = {
           for (const time of b.times) {
             await query(db, "INSERT INTO medication_times (medication_id,time_of_day) VALUES (?,?)", [r.insertId, time]);
           }
+          try {
+            await insertTracking(db, actor.id, r.insertId, tracking.value!);
+            if (tracking.value!.enabled || tracking.value!.courseEndDate)
+              await query(db, "SELECT id FROM medicine_refill_reminders LIMIT 0");
+          } catch (error) {
+            if (!optionalTableMissing(error, "medicine_tracking") || tracking.value!.enabled || tracking.value!.courseEndDate) throw error;
+            // Older deployments may continue to add medicines without stock.
+          }
 
           await query(
             db,
@@ -4080,6 +4097,8 @@ const worker = {
           return plain("Medication added");
         } catch (error) {
           if (db) await db.rollback();
+          if (optionalTableMissing(error, "medicine_tracking") || optionalTableMissing(error, "medicine_stock_transactions") || optionalTableMissing(error, "medicine_refill_reminders"))
+            return json({ message: "Medicine stock migration is required before stock or course reminders can be saved" }, 503);
           if (medicationSchemaNotReady(error)) {
             console.error("[Medication Add] Medication schema is missing notification-era columns");
             return json({ message: "Medication schema is not ready. Please contact support." }, 503);
@@ -4164,8 +4183,88 @@ const worker = {
       }
 
       const del = path.match(/^\/api\/medications\/(\d+)$/);
+      if (path === "/api/refill-reminders" && request.method === "GET") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const zone = canonicalTimeZone(actor.time_zone);
+        if (!zone) return json({ message: "Set a valid time zone in your profile to calculate refill reminders" }, 409);
+        const db = await getDbConnection(env);
+        try {
+          const reminders = await transact(db, () => dueRefillReminders(db, actor.id, zone));
+          return json({ reminders });
+        } catch (error) {
+          if (optionalTableMissing(error, "medicine_tracking") || optionalTableMissing(error, "medicine_refill_reminders"))
+            return json({ message: "Medicine stock migration is required" }, 503);
+          throw error;
+        } finally { await db.end(); }
+      }
+
+      const dismissRefill = path.match(/^\/api\/refill-reminders\/(\d+)\/dismiss$/);
+      if (dismissRefill && request.method === "POST") {
+        const [result] = await query<Json>(env,
+          "UPDATE medicine_refill_reminders SET dismissed_at=COALESCE(dismissed_at,UTC_TIMESTAMP(3)) WHERE id=? AND user_id=? AND superseded_at IS NULL",
+          [Number(dismissRefill[1]), actor.id]);
+        return Number(result.affectedRows) ? json({ dismissed: true }) : json({ message: "Reminder not found" }, 404);
+      }
+
+      const medicineStock = path.match(/^\/api\/medications\/(\d+)\/stock$/);
+      if (medicineStock && request.method === "GET") {
+        const [rows] = await query<Json[]>(env, `SELECT m.id,m.name,m.dosage,
+          DATE_FORMAT(m.start_date,'%Y-%m-%d') AS schedule_start,
+          DATE_FORMAT(m.end_date,'%Y-%m-%d') AS schedule_end,m.active,
+          t.stock_enabled,t.quantity,t.unit,t.quantity_per_dose,t.low_threshold,
+          DATE_FORMAT(t.course_end_date,'%Y-%m-%d') AS course_end_text,t.duration_days,t.refill_instructions
+          FROM medications m LEFT JOIN medicine_tracking t ON t.medication_id=m.id AND t.user_id=m.user_id
+          WHERE m.id=? AND m.user_id=?`, [Number(medicineStock[1]), actor.id]);
+        if (!rows.length) return json({ message: "Medicine not found" }, 404);
+        const med = rows[0];
+        const [transactions] = await query<Json[]>(env, `SELECT id,kind,delta,resulting_quantity,
+          DATE_FORMAT(local_date,'%Y-%m-%d') AS localDate,reason,created_at AS createdAt
+          FROM medicine_stock_transactions WHERE medication_id=? AND user_id=? ORDER BY id DESC LIMIT 25`,
+          [Number(medicineStock[1]), actor.id]);
+        return json({ medicine: { id: med.id, name: med.name, dosage: med.dosage,
+          startDate: med.schedule_start, endDate: med.schedule_end, active: Boolean(med.active),
+          stockEnabled: Boolean(med.stock_enabled), quantity: med.quantity == null ? null : Number(med.quantity),
+          unit: med.unit, quantityPerDose: med.quantity_per_dose == null ? null : Number(med.quantity_per_dose),
+          lowThreshold: med.low_threshold == null ? null : Number(med.low_threshold),
+          courseEndDate: med.course_end_text, durationDays: med.duration_days,
+          refillInstructions: med.refill_instructions }, transactions });
+      }
+
+      const stockWrite = path.match(/^\/api\/medications\/(\d+)\/(refills|stock-adjustments)$/);
+      if (stockWrite && request.method === "POST") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const { body, error } = await requestBody(request);
+        if (error) return json({ message: error }, 400);
+        const kind = stockWrite[2] === "refills" ? "REFILL" : "ADJUST";
+        const amount = Number(kind === "REFILL" ? body.quantity : body.quantity);
+        const localDate = body.date;
+        const idempotencyKey = body.idempotencyKey;
+        const reason = typeof body.notes === "string" ? body.notes.trim() : "";
+        if (!Number.isFinite(amount) || amount < (kind === "REFILL" ? 0.001 : 0) || amount > 100000 ||
+            Math.abs(amount * 1000 - Math.round(amount * 1000)) > 1e-7 ||
+            !STOCK_UNITS.includes(body.unit) || !calendarDate(localDate) ||
+            typeof idempotencyKey !== "string" || !/^[a-zA-Z0-9_-]{8,100}$/.test(idempotencyKey) ||
+            reason.length > 500 || (kind === "ADJUST" && !reason))
+          return json({ message: "Enter a valid quantity, unit, date, reason and request key" }, 400);
+        const db = await getDbConnection(env);
+        try {
+          const [owned] = await query<Json[]>(db, "SELECT id FROM medications WHERE id=? AND user_id=?", [Number(stockWrite[1]), actor.id]);
+          if (!owned.length) return json({ message: "Medicine not found" }, 404);
+          const result = await transact(db, () => changeStock(db, { userId: actor.id, medicationId: Number(stockWrite[1]),
+            kind, amount, unit: body.unit, localDate, reason: reason || null, idempotencyKey }));
+          return json(result);
+        } catch (error) {
+          if (error instanceof Error && error.message === "Request key was already used for a different stock update")
+            return json({ message: error.message }, 409);
+          if (error instanceof Error && /Stock tracking is not enabled|Refill unit must match|Invalid resulting quantity/.test(error.message))
+            return json({ message: error.message }, 400);
+          if (optionalTableMissing(error, "medicine_tracking")) return json({ message: "Medicine stock migration is required" }, 503);
+          throw error;
+        } finally { await db.end(); }
+      }
       if (del && request.method === "PUT") {
-        const { body: b } = await requestBody(request);
+        const { body: b, error: bodyError } = await requestBody(request);
+        if (bodyError) return json({ message: bodyError }, 400);
         let db: any = null;
         try {
           db = await getDbConnection(env);
@@ -4183,6 +4282,15 @@ const worker = {
           if (times) {
             await query(db, "DELETE FROM medication_times WHERE medication_id=?", [del[1]]);
             for (const time of times) await query(db, "INSERT INTO medication_times (medication_id,time_of_day) VALUES (?,?)", [del[1], time]);
+          }
+          try {
+            await query(db, `UPDATE medicine_tracking SET cycle=cycle+1,
+              course_start_date=COALESCE(?,course_start_date),course_end_date=COALESCE(?,course_end_date),
+              duration_days=IF(? IS NULL,duration_days,NULL) WHERE medication_id=? AND user_id=?`,
+              [b.courseStartDate ?? null, b.courseEndDate ?? null, b.courseEndDate ?? null, del[1], actor.id]);
+            await query(db, "UPDATE medicine_refill_reminders SET superseded_at=UTC_TIMESTAMP(3) WHERE medication_id=? AND user_id=? AND superseded_at IS NULL", [del[1], actor.id]);
+          } catch (error) {
+            if (!optionalTableMissing(error, "medicine_tracking")) throw error;
           }
           await query(db, "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,'MEDICINE_RESCHEDULED','Medication schedule updated','MEDICATION',?,UTC_TIMESTAMP())", [actor.id, del[1]]);
           await query(db, "UPDATE push_delivery_attempts SET outcome='OBSOLETE',next_attempt_at=NULL WHERE medication_id=? AND outcome IN ('CLAIMED','RETRY')", [del[1]]);
@@ -4422,6 +4530,12 @@ const worker = {
               occurrenceId = null;
             }
             if (!changed) throw new Error("Dose already final");
+            if (status === "TAKEN" && occurrenceId !== null) {
+              try { await deductTakenStock(db, owner.id, Number(med.id), occurrenceId, localTime); }
+              catch (error) {
+                if (!optionalTableMissing(error, "medicine_tracking")) throw error;
+              }
+            }
             const logResult = await upsertIntakeLog(db, {
               occurrenceId,
               userId: Number(med.user_id),
