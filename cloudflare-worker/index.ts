@@ -4105,7 +4105,10 @@ const worker = {
             if (tracking.value!.enabled || tracking.value!.courseEndDate)
               await query(db, "SELECT id FROM medicine_refill_reminders LIMIT 0");
           } catch (error) {
-            if (!optionalTableMissing(error, "medicine_tracking") || tracking.value!.enabled || tracking.value!.courseEndDate) throw error;
+            const stockTableMissing = optionalTableMissing(error, "medicine_tracking")
+              || optionalTableMissing(error, "medicine_stock_transactions")
+              || optionalTableMissing(error, "medicine_refill_reminders");
+            if (!stockTableMissing || tracking.value!.enabled || tracking.value!.courseEndDate) throw error;
             // Older deployments may continue to add medicines without stock.
           }
 
@@ -4216,17 +4219,22 @@ const worker = {
           return json({ reminders });
         } catch (error) {
           if (optionalTableMissing(error, "medicine_tracking") || optionalTableMissing(error, "medicine_refill_reminders"))
-            return json({ message: "Medicine stock migration is required" }, 503);
+            return json({ reminders: [] });
           throw error;
         } finally { await db.end(); }
       }
 
       const dismissRefill = path.match(/^\/api\/refill-reminders\/(\d+)\/dismiss$/);
       if (dismissRefill && request.method === "POST") {
-        const [result] = await query<Json>(env,
-          "UPDATE medicine_refill_reminders SET dismissed_at=COALESCE(dismissed_at,UTC_TIMESTAMP(3)) WHERE id=? AND user_id=? AND superseded_at IS NULL",
-          [Number(dismissRefill[1]), actor.id]);
-        return Number(result.affectedRows) ? json({ dismissed: true }) : json({ message: "Reminder not found" }, 404);
+        try {
+          const [result] = await query<Json>(env,
+            "UPDATE medicine_refill_reminders SET dismissed_at=COALESCE(dismissed_at,UTC_TIMESTAMP(3)) WHERE id=? AND user_id=? AND superseded_at IS NULL",
+            [Number(dismissRefill[1]), actor.id]);
+          return Number(result.affectedRows) ? json({ dismissed: true }) : json({ message: "Reminder not found" }, 404);
+        } catch (error) {
+          if (optionalTableMissing(error, "medicine_refill_reminders")) return json({ message: "Reminder not found" }, 404);
+          throw error;
+        }
       }
 
       const medicineStock = path.match(/^\/api\/medications\/(\d+)\/stock$/);
