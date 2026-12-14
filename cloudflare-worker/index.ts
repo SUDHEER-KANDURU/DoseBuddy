@@ -4425,10 +4425,10 @@ const worker = {
             logMap.set(`${l.medication_id}_${l.time}`, l);
           }
 
-          // Cron creates occurrences at the due minute, but a delayed Cron or
-          // a fresh dashboard session can leave a valid dose without an ID.
-          // Materialize only the authenticated patient's current, still-open
-          // window. The shared scheduler rejects doses added after their time.
+          // Materialize the authenticated patient's occurrence when Snooze
+          // first becomes available, 30 minutes before the scheduled time.
+          // After the due minute, retain the shared scheduler's protection
+          // against creating an old reminder for a newly added medication.
           if (actor.id === target.id && targetZone && todayStr === zonedParts(Date.now(), targetZone).date) {
             const now = new Date();
             for (const med of meds) {
@@ -4436,11 +4436,14 @@ const worker = {
               const priorLog = logMap.get(`${med.med_id}_${time}`);
               if (!/^\d{2}:\d{2}$/.test(time) ||
                   (priorLog && ["TAKEN", "SKIPPED", "MISSED"].includes(String(priorLog.status || "").toUpperCase()))) continue;
-              const eligible = occurrencesThroughInstant([{
+              const scheduledInstant = resolveLocalOccurrence(todayStr, time, targetZone);
+              const earlySnoozeWindow = now.getTime() >= scheduledInstant.getTime() - 30 * 60_000 &&
+                now.getTime() < scheduledInstant.getTime();
+              const eligible = earlySnoozeWindow || occurrencesThroughInstant([{
                 time_zone: targetZone, time_str: time, start_date: todayStr, end_date: todayStr,
                 schedule_effective_at: med.schedule_effective_at
-              }], now);
-              if (!eligible.some(dose => dose.eventType === "REMINDER" && dose.localDate === todayStr)) continue;
+              }], now).some(dose => dose.eventType === "REMINDER" && dose.localDate === todayStr);
+              if (!eligible) continue;
               try {
                 await transact(db, async () => {
                   const current = await findActiveScheduledMedication(db, med.med_id, todayStr, time);
@@ -4449,7 +4452,7 @@ const worker = {
                   await upsertOccurrence(db, {
                     medicationId: Number(med.med_id), userId: Number(target.id),
                     scheduleVersion: Number(current.schedule_version ?? 1), localDate: todayStr,
-                    localTime: time, scheduledAtUtc: mysqlDateTime(resolveLocalOccurrence(todayStr, time, targetZone))
+                    localTime: time, scheduledAtUtc: mysqlDateTime(scheduledInstant)
                   });
                 });
               } catch (error) {
@@ -4871,7 +4874,7 @@ const worker = {
       if (snoozeRoute && request.method === "POST") {
         const { body: b } = await requestBody(request);
         const minutes = Number(b.minutes);
-        if (![15, 30, 60].includes(minutes)) return json({ message: "minutes must be 15, 30, or 60" }, 400);
+        if (![10, 15, 30, 60].includes(minutes)) return json({ message: "minutes must be 10, 15, 30, or 60" }, 400);
         const occurrenceId = Number(snoozeRoute[1]);
         let db: any = null;
         try {
@@ -4889,11 +4892,15 @@ const worker = {
               new Error(`Cannot snooze a dose that is already ${row.state}`),
               { statusCode: 409 }
             );
-            const requestedUntil = new Date(Date.now() + minutes * 60_000);
-            const snoozeUntil = mysqlDateTime(requestedUntil);
+            // An early Snooze delays the scheduled reminder by the selected
+            // duration. The database clock and original deadline remain the
+            // authority for both eligibility and the persisted wake time.
             const [updated] = await db.query(
-              `UPDATE dose_occurrences SET snooze_until=LEAST(?,DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)),updated_at=NOW(3)
-               WHERE id=? AND user_id=? AND state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP(3)
+              `UPDATE dose_occurrences SET snooze_until=LEAST(
+                 DATE_ADD(GREATEST(UTC_TIMESTAMP(3),scheduled_at_utc),INTERVAL ? MINUTE),
+                 DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)),updated_at=UTC_TIMESTAMP(3)
+               WHERE id=? AND user_id=? AND state='PENDING'
+                 AND DATE_SUB(scheduled_at_utc, INTERVAL 30 MINUTE)<=UTC_TIMESTAMP(3)
                  AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)
                  AND EXISTS (SELECT 1 FROM medications m WHERE m.id=dose_occurrences.medication_id
                    AND m.user_id=dose_occurrences.user_id AND m.active=1
@@ -4906,13 +4913,13 @@ const worker = {
                      AND a.related_entity_type='MEDICATION' AND a.related_entity_id=m.id
                      AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')
                      AND a.created_at>dose_occurrences.scheduled_at_utc))`,
-              [snoozeUntil, occurrenceId, actor.id]
+              [minutes, occurrenceId, actor.id]
             );
             if (Number(updated.affectedRows) !== 1) throw Object.assign(
               new Error("The dose deadline has passed or its schedule changed"), { statusCode: 409 }
             );
             const [saved] = await db.query("SELECT snooze_until FROM dose_occurrences WHERE id=?", [occurrenceId]);
-            return { occurrenceId, snoozeUntil: safeIsoDateTime(saved?.[0]?.snooze_until) || requestedUntil.toISOString() };
+            return { occurrenceId, snoozeUntil: safeIsoDateTime(saved?.[0]?.snooze_until) };
           });
           return json(result);
         } catch (error) {

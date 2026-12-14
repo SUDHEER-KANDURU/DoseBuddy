@@ -936,10 +936,10 @@ p  { color: var(--text-secondary); }
 
 .dose-action-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .snooze-select {
-  font-size: 0.8rem; padding: 4px 6px;
+  font-size: 0.8rem; font-weight: 600; padding: 4px 10px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--border);
-  background: var(--surface); color: var(--text-primary);
+  border: 1px solid var(--warning);
+  background: var(--warning-light); color: var(--warning);
   cursor: pointer;
 }
 .snooze-select:hover { border-color: var(--warning); }
@@ -2555,6 +2555,7 @@ body.dark-mode .action-btn-take     { background: rgba(34,197,94,0.15);  color: 
 body.dark-mode .action-btn-delete   { background: rgba(239,68,68,0.15);  color: #f87171; border-color: rgba(239,68,68,0.25); }
 body.dark-mode .action-btn-disabled { background: rgba(255,255,255,0.05); color: var(--text-muted); border-color: var(--border); }
 body.dark-mode .action-btn-snooze { background: rgba(245,158,11,0.15); color: #fbbf24; border-color: rgba(245,158,11,0.4); }
+body.dark-mode .snooze-select { background: rgba(245,158,11,0.15); color: #fbbf24; border-color: rgba(245,158,11,0.4); }
 
 body.dark-mode .greeting-row {
   background: linear-gradient(135deg, #1a1a1a 0%, #111111 60%, #0a0a0a 100%);

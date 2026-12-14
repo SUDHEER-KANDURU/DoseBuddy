@@ -3108,41 +3108,37 @@ async function renderDashboard() {
                     });
                     actionWrapper.appendChild(takeBtn);
 
-                    if (currentUser.role?.toUpperCase() === "PATIENT" && diff > -MISSED_GRACE_MIN) {
-                        const canSnooze = occurrenceId != null && diff <= 0;
+                    if (currentUser.role?.toUpperCase() === "PATIENT" && diff <= 30 && diff > -MISSED_GRACE_MIN) {
+                        const canSnooze = occurrenceId != null;
                         const snoozeSelect = document.createElement("select");
                         snoozeSelect.className = "snooze-select";
                         snoozeSelect.setAttribute("aria-label", `Dose action for ${med.name} at ${displayTime}`);
-                        if (canSnooze) [15, 30, 60].forEach((mins) => {
+                        const placeholder = document.createElement("option");
+                        placeholder.value = "";
+                        placeholder.textContent = canSnooze ? "Snooze" : "Dose actions";
+                        snoozeSelect.appendChild(placeholder);
+                        if (canSnooze) [10, 30, 60].forEach((mins) => {
                             const opt = document.createElement("option");
                             opt.value = `snooze:${mins}`;
-                            opt.textContent = `Snooze ${mins} min`;
+                            opt.textContent = mins === 60 ? "Snooze 1 hour" : `Snooze ${mins} min`;
                             snoozeSelect.appendChild(opt);
                         });
                         const skipOption = document.createElement("option");
                         skipOption.value = "skip";
                         skipOption.textContent = "Skip dose";
                         snoozeSelect.appendChild(skipOption);
-                        const actionButton = document.createElement("button");
-                        actionButton.type = "button";
-                        actionButton.className = "action-btn action-btn-snooze";
-                        const updateActionLabel = () => {
-                            actionButton.textContent = snoozeSelect.value === "skip" ? "Skip dose" : "Snooze";
-                            actionButton.setAttribute("aria-label", `${actionButton.textContent} ${med.name} at ${displayTime}`);
-                        };
-                        snoozeSelect.addEventListener("change", updateActionLabel);
-                        updateActionLabel();
                         let actionInFlight = false;
-                        actionButton.addEventListener("click", async () => {
-                            if (actionInFlight) return;
+                        snoozeSelect.addEventListener("change", async () => {
+                            const selected = snoozeSelect.value;
+                            if (actionInFlight || !selected) return;
                             actionInFlight = true;
                             const controls = [...actionWrapper.querySelectorAll("button, select")].map(el => [el, el.disabled]);
                             lockGroup();
                             try {
-                                if (snoozeSelect.value === "skip") {
+                                if (selected === "skip") {
                                     await markDoseSkipped(currentUser.id, med.id, todayStr, displayTime, med.name);
                                 } else if (canSnooze) {
-                                    const mins = Number(snoozeSelect.value.split(":")[1]);
+                                    const mins = Number(selected.split(":")[1]);
                                     const res = await snoozeDose(occurrenceId, mins);
                                     if (res.ok && res.snoozeUntil) {
                                         const d = new Date(res.snoozeUntil);
@@ -3159,10 +3155,11 @@ async function renderDashboard() {
                                 }
                             } finally {
                                 actionInFlight = false;
+                                snoozeSelect.value = "";
                                 controls.forEach(([el, wasDisabled]) => { el.disabled = wasDisabled; });
                             }
                         });
-                        actionWrapper.append(snoozeSelect, actionButton);
+                        actionWrapper.appendChild(snoozeSelect);
                     }
                 }
 
@@ -3656,7 +3653,8 @@ async function snoozeDose(occurrenceId, minutes) {
             body: JSON.stringify({ minutes }),
         });
         if (res.status === 409) {
-            showToast("This dose has already been completed", "error", 6000);
+            const detail = await res.json().catch(() => ({}));
+            showToast(detail.message || "This dose is no longer available to snooze.", "error", 6000);
             return { ok: false, snoozeUntil: null };
         }
         if (!res.ok) {
@@ -5544,7 +5542,8 @@ function doseStatusAtDeadline(recordedStatus, date, time, nowMs = Date.now()) {
 const _doseTimers = {};
 
 function _clearDoseTimers() {
-    Object.values(_doseTimers).forEach(({ reminderId, missedId }) => {
+    Object.values(_doseTimers).forEach(({ snoozeMenuId, reminderId, missedId }) => {
+        if (snoozeMenuId != null) clearTimeout(snoozeMenuId);
         if (reminderId != null) clearTimeout(reminderId);
         if (missedId   != null) clearTimeout(missedId);
     });
@@ -5555,7 +5554,8 @@ function _cancelDoseTimersForMed(medId) {
     const prefix = `${medId}-`;
     Object.keys(_doseTimers).forEach(key => {
         if (key.startsWith(prefix)) {
-            const { reminderId, missedId } = _doseTimers[key];
+            const { snoozeMenuId, reminderId, missedId } = _doseTimers[key];
+            if (snoozeMenuId != null) clearTimeout(snoozeMenuId);
             if (reminderId != null) clearTimeout(reminderId);
             if (missedId   != null) clearTimeout(missedId);
             delete _doseTimers[key];
@@ -5683,6 +5683,11 @@ function scheduleMedicineReminders() {
             const doseMs     = doseAt.getTime();
             const missedMs   = doseMs + MISSED_GRACE_MIN * 60 * 1000;
             const timerKey   = `${med.id}-${today}-${timeStr}`;
+            const snoozeMenuDelay = doseMs - 30 * 60_000 - nowMs;
+            const snoozeMenuId = snoozeMenuDelay > 0 ? setTimeout(() => {
+                invalidateDataCache("/logs/today/");
+                renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] Snooze menu refresh failed:", err));
+            }, snoozeMenuDelay) : null;
 
             // ── Reminder timeout ────────────────────────────────────────
             const scheduledLog = logs.find(l => Number(l.medId ?? l.medicationId) === Number(med.id) && l.date === today && l.time === timeStr);
@@ -5734,7 +5739,7 @@ function scheduleMedicineReminders() {
                 _handleMissedDoseCheck(med, today, timeStr);
             }
 
-            _doseTimers[timerKey] = { reminderId, missedId };
+            _doseTimers[timerKey] = { snoozeMenuId, reminderId, missedId };
 
             console.log(`[FEAT-001 Scheduler] ✓ Registered timer entry: ${timerKey}`);
             console.log(`[FEAT-001 Scheduler] med="${med.name}" dose=${timeStr} | reminderIn=${reminderDelay > 0 ? Math.round(reminderDelay/1000)+'s' : 'catch-up'} | missedIn=${missedDelay > 0 ? Math.round(missedDelay/1000)+'s' : 'immediate'}`);

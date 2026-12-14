@@ -28,8 +28,8 @@ class Element {
 }
 
 const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
-const start = source.indexOf('if (currentUser.role?.toUpperCase() === "PATIENT" && diff > -MISSED_GRACE_MIN) {');
-const last = 'actionWrapper.append(snoozeSelect, actionButton);';
+const start = source.indexOf('if (currentUser.role?.toUpperCase() === "PATIENT" && diff <= 30 && diff > -MISSED_GRACE_MIN) {');
+const last = 'actionWrapper.appendChild(snoozeSelect);';
 const end = source.indexOf(last, start) + last.length;
 assert.ok(start > 0 && end > start);
 const menuCode = `${source.slice(start, end)}\n}`;
@@ -53,26 +53,31 @@ function renderMenu(diff: number, occurrenceId: number | null, skipAction: () =>
 
 test("eligible dose puts Skip inside the Snooze menu and dispatches only the selected action", async () => {
   const { actionWrapper, calls } = renderMenu(-5, 17);
-  const [select, button] = actionWrapper.children;
-  assert.equal(actionWrapper.children.length, 2, "no standalone Skip button");
-  assert.deepEqual(select.children.map(option => option.value), ["snooze:15", "snooze:30", "snooze:60", "skip"]);
-  assert.equal(button.textContent, "Snooze");
+  const [select] = actionWrapper.children;
+  assert.equal(actionWrapper.children.length, 1, "one dropdown and no standalone Skip button");
+  assert.deepEqual(select.children.map(option => option.value), ["", "snooze:10", "snooze:30", "snooze:60", "skip"]);
+  assert.equal(select.children[0].textContent, "Snooze");
   select.value = "skip";
-  select.listeners.get("change")!();
-  assert.equal(button.textContent, "Skip dose");
-  await button.listeners.get("click")!();
+  await select.listeners.get("change")!();
   select.value = "snooze:30";
-  select.listeners.get("change")!();
-  await button.listeners.get("click")!();
+  await select.listeners.get("change")!();
   assert.deepEqual(calls, ["skip", "snooze:30"]);
+  assert.equal(select.value, "", "a completed choice resets the dropdown");
 });
 
-test("upcoming dose retains Skip without offering Snooze before its scheduled time", async () => {
-  const { actionWrapper, calls } = renderMenu(30, null);
-  const [select, button] = actionWrapper.children;
-  assert.deepEqual(select.children.map(option => option.value), ["skip"]);
-  assert.equal(button.textContent, "Skip dose");
-  await button.listeners.get("click")!();
+test("Snooze and Skip appear at 30 minutes before due, but not earlier", () => {
+  const eligible = renderMenu(30, 17);
+  assert.deepEqual(eligible.actionWrapper.children[0].children.map(option => option.value), ["", "snooze:10", "snooze:30", "snooze:60", "skip"]);
+  assert.equal(renderMenu(31, 17).actionWrapper.children.length, 0);
+});
+
+test("missing occurrence offers only Skip inside the dropdown", async () => {
+  const { actionWrapper, calls } = renderMenu(20, null);
+  const [select] = actionWrapper.children;
+  assert.deepEqual(select.children.map(option => option.value), ["", "skip"]);
+  assert.equal(select.children[0].textContent, "Dose actions");
+  select.value = "skip";
+  await select.listeners.get("change")!();
   assert.deepEqual(calls, ["skip"]);
 });
 
@@ -80,9 +85,10 @@ test("dose action ignores a second click while the first Skip is in flight", asy
   let finish!: (saved: boolean) => void;
   const pending = new Promise<boolean>(resolve => { finish = resolve; });
   const { actionWrapper, calls } = renderMenu(20, null, () => pending);
-  const button = actionWrapper.children[1];
-  const first = button.listeners.get("click")!();
-  const second = button.listeners.get("click")!();
+  const select = actionWrapper.children[0];
+  select.value = "skip";
+  const first = select.listeners.get("change")!();
+  const second = select.listeners.get("change")!();
   assert.deepEqual(calls, ["skip"]);
   finish(true);
   await Promise.all([first, second]);

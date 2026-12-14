@@ -59,6 +59,7 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
   const scheduler = source.slice(source.indexOf("function scheduleMedicineReminders("), source.indexOf("function _handleMissedDoseCheck("));
   const timers: Array<{callback: Function; delay: number}> = [];
   let alerts = 0;
+  let menuRefreshes = 0;
   const fixed = Date.parse("2026-12-05T11:30:00Z");
   class Clock extends Date { constructor(value?: any) { super(value === undefined ? fixed : value); } static now() { return fixed; } }
   const context: any = {
@@ -69,7 +70,7 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
     firedReminderKeys: new Set(), firedMissedAlertKeys: new Set(),
     _clearDoseTimers() {}, isMedicationActiveToday: () => true, getDoseStatus: () => "PENDING",
     triggerDoseNotification: () => { alerts++; }, _handleMissedDoseCheck: () => { alerts++; },
-    renderDashboard: async () => {},
+    invalidateDataCache: () => {}, renderDashboard: async () => { menuRefreshes++; },
     setTimeout: (callback: Function, delay: number) => { timers.push({callback, delay}); return timers.length; },
     console: {log() {}, warn() {}, error(message: string) { throw new Error(message); }}
   };
@@ -77,8 +78,11 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
 ${scheduler}
 scheduleMedicineReminders();`, context);
   assert.equal(alerts, 0, "no immediate reminder or missed alert for 9 AM");
-  assert.deepEqual(timers.map(t => t.delay), [3600000, 7200000], "only 6 PM reminder and its one-hour deadline timer");
+  assert.deepEqual(timers.map(t => t.delay), [1800000, 3600000, 7200000], "the 30-minute menu refresh precedes the 6 PM reminder and deadline");
   timers[0].callback();
+  assert.equal(alerts, 0, "opening the Snooze menu must not send an early reminder");
+  assert.equal(menuRefreshes, 1);
+  timers[1].callback();
   assert.equal(alerts, 1);
 });
 

@@ -417,6 +417,34 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     await db.query("DELETE FROM activities WHERE id=?", [activation.insertId]);
     assert.equal(await occurrenceIsCurrent(db as any, event), true);
 
+    // The dashboard must receive an occurrence ID as soon as Snooze opens,
+    // 30 minutes before due. Exercise the real GET and POST SQL, including
+    // the database-clock wake time and the original one-hour cap.
+    const nowForSnooze = Date.now();
+    const earlyZone = ["Asia/Kolkata", "UTC", "Pacific/Honolulu"].find(zone =>
+      zonedParts(nowForSnooze, zone).date === zonedParts(nowForSnooze + 25 * 60_000, zone).date)!;
+    const earlySlot = zonedParts(nowForSnooze + 25 * 60_000, earlyZone);
+    await db.query("UPDATE users SET time_zone=? WHERE id=1", [earlyZone]);
+    await db.query("INSERT INTO medications (id,user_id,name,dosage,instructions,start_date,end_date,active,schedule_version) VALUES (901,1,'Early snooze fixture','1 tablet',NULL,?,?,1,1)", [earlySlot.date, earlySlot.date]);
+    await db.query("INSERT INTO medication_times (medication_id,time_of_day) VALUES (901,?)", [`${earlySlot.time}:00`]);
+    const earlyRead = await worker.fetch(new Request(`https://dosebuddy.test/api/logs/today/1?date=${earlySlot.date}`, {
+      headers: { authorization: `Bearer ${accessToken}` }
+    }), workerEnv as any);
+    assert.equal(earlyRead.status, 200);
+    const earlyDose = (await earlyRead.json() as any[]).find(dose => Number(dose.medicationId) === 901);
+    assert.ok(Number(earlyDose?.occurrence_id) > 0, "the 30-minute window must expose a Snooze occurrence ID");
+    const earlySnooze = await worker.fetch(new Request(`https://dosebuddy.test/api/doses/${earlyDose.occurrence_id}/snooze`, {
+      method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ minutes: 10 })
+    }), workerEnv as any);
+    assert.equal(earlySnooze.status, 200, await earlySnooze.text());
+    const [earlyRows]: any = await db.query("SELECT scheduled_at_utc,snooze_until,state FROM dose_occurrences WHERE id=?", [earlyDose.occurrence_id]);
+    assert.equal(earlyRows[0].state, "PENDING");
+    const wakeOffset = earlyRows[0].snooze_until.getTime() - earlyRows[0].scheduled_at_utc.getTime();
+    assert.ok(wakeOffset >= 10 * 60_000 - 1000 && wakeOffset <= 10 * 60_000 + 1000,
+      "an early 10-minute Snooze wakes ten minutes after the scheduled dose");
+    await db.query("UPDATE users SET time_zone=? WHERE id=1", [expectedTimeZone]);
+
     const [events]: any = await db.query("SELECT event_id FROM push_delivery_attempts WHERE event_id LIKE 'duplicate%' ORDER BY id");
     assert.equal(new Set(events.map((row: any) => row.event_id)).size, 2);
   } finally {

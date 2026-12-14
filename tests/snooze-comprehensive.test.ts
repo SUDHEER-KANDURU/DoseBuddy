@@ -128,6 +128,7 @@ function makeSnoozeDb(
   occurrence: OccurrenceRow,
   onUpdate: (sql: string, values: unknown[]) => [{ affectedRows: number }, undefined] = () => [{ affectedRows: 1 }, undefined]
 ): any {
+  let persistedSnooze = occurrence.snooze_until;
   return {
     beginTransaction: async () => {},
     commit: async () => {},
@@ -145,9 +146,14 @@ function makeSnoozeDb(
       if (sql.includes("SELECT id, user_id, medication_id, state, snooze_until FROM dose_occurrences")) {
         return [[occurrence], undefined];
       }
+      if (sql.startsWith("SELECT snooze_until FROM dose_occurrences")) {
+        return [[{ snooze_until: persistedSnooze }], undefined];
+      }
       // UPDATE
       if (sql.startsWith("UPDATE dose_occurrences SET snooze_until")) {
-        return onUpdate(sql, values);
+        const result = onUpdate(sql, values);
+        if (Number(result[0].affectedRows) === 1) persistedSnooze = new Date(Date.now() + Number(values[0]) * 60_000).toISOString();
+        return result;
       }
       return [{ affectedRows: 1, insertId: 0 }, undefined];
     },
@@ -242,9 +248,9 @@ test("SNOOZE-04: next reminder time is exactly minutes * 60_000 ms after now", (
 });
 
 // ---------------------------------------------------------------------------
-// 5. Correct timezone conversion (mysqlDateTime format)
+// 5. The database computes the UTC wake time from the requested duration
 // ---------------------------------------------------------------------------
-test("SNOOZE-05: snooze_until value persisted to DB uses MySQL datetime format in UTC", async () => {
+test("SNOOZE-05: the database receives the duration and returns the persisted UTC wake time", async () => {
   const capturedValues: unknown[][] = [];
 
   const db = {
@@ -256,6 +262,9 @@ test("SNOOZE-05: snooze_until value persisted to DB uses MySQL datetime format i
       if (sql.includes("FROM users WHERE id=?")) return [[actorUser], undefined];
       if (sql.includes("SELECT id, user_id, medication_id, state, snooze_until FROM dose_occurrences")) {
         return [[{ id: 20, user_id: 1, medication_id: 5, state: "PENDING", snooze_until: null }], undefined];
+      }
+      if (sql.startsWith("SELECT snooze_until FROM dose_occurrences")) {
+        return [[{ snooze_until: new Date(Date.now() + 15 * 60_000).toISOString() }], undefined];
       }
       if (sql.startsWith("UPDATE dose_occurrences SET snooze_until")) {
         capturedValues.push([...values]);
@@ -271,12 +280,7 @@ test("SNOOZE-05: snooze_until value persisted to DB uses MySQL datetime format i
   assert.ok(capturedValues.length > 0, "UPDATE must have been called");
   const persistedValue = String(capturedValues[0][0]);
 
-  // MySQL datetime format: "YYYY-MM-DD HH:MM:SS.mmm" (no T, no Z)
-  assert.match(
-    persistedValue,
-    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/,
-    `persisted snooze_until "${persistedValue}" must be MySQL datetime format YYYY-MM-DD HH:MM:SS.mmm`
-  );
+  assert.equal(persistedValue, "15", "the database computes the UTC wake time from the duration");
 
   // The ISO response from the route must be a valid ISO 8601 string
   const body = await resp.json() as any;
@@ -288,7 +292,7 @@ test("SNOOZE-05: snooze_until value persisted to DB uses MySQL datetime format i
 // 6. Invalid snooze duration
 // ---------------------------------------------------------------------------
 test("SNOOZE-06: invalid duration returns 400 without touching the database", async () => {
-  for (const badMinutes of [0, 10, 45, 61, 120, -15, null, "fifteen", ""]) {
+  for (const badMinutes of [0, 45, 61, 120, -15, null, "fifteen", ""]) {
     const db = makeSnoozeDb(
       { id: 30, user_id: 1, medication_id: 5, state: "PENDING", snooze_until: null }
     );
@@ -889,11 +893,11 @@ test("SNOOZE-SOURCE: worker source includes the complete snooze route", async ()
     "worker source must define the snooze route pattern"
   );
   assert.ok(
-    source.includes("[15, 30, 60].includes(minutes)"),
-    "worker source must validate minutes against [15, 30, 60]"
+    source.includes("[10, 15, 30, 60].includes(minutes)"),
+    "worker source must validate minutes against the supported durations"
   );
   assert.ok(
-    source.includes("snooze_until=LEAST(?,DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)),updated_at=NOW(3)"),
+    source.includes("snooze_until=LEAST(") && source.includes("DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)),updated_at=UTC_TIMESTAMP(3)"),
     "worker source UPDATE must cap snooze at the original deadline"
   );
   assert.ok(
