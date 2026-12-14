@@ -3045,10 +3045,10 @@ async function renderDashboard() {
                     statusSpan.textContent = "Missed";
                 } else {
                     statusSpan.classList.add("status-pending");
-                    if (Math.abs(diff) <= 30) {
-                        statusSpan.textContent = "Due now";
-                    } else if (diff > 30) {
+                    if (diff > 0) {
                         statusSpan.textContent = "Upcoming";
+                    } else if (diff >= -30) {
+                        statusSpan.textContent = "Due now";
                     } else {
                         // The browser's wall clock is not the authoritative
                         // dose state. The server performs the MISSED transition;

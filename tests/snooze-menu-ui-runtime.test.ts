@@ -33,6 +33,18 @@ const last = 'actionWrapper.appendChild(snoozeSelect);';
 const end = source.indexOf(last, start) + last.length;
 assert.ok(start > 0 && end > start);
 const menuCode = `${source.slice(start, end)}\n}`;
+const statusStart = source.indexOf('if (doseStatus === "TAKEN") {', source.indexOf('const statusSpan = document.createElement("span");'));
+const statusEnd = source.indexOf('statusCell.appendChild(statusSpan);', statusStart);
+assert.ok(statusStart > 0 && statusEnd > statusStart);
+const statusCode = source.slice(statusStart, statusEnd);
+
+test("an early Snooze window still labels the dose Upcoming until its scheduled time", () => {
+  for (const [diff, expected] of [[30, "Upcoming"], [16, "Upcoming"], [0, "Due now"], [-29, "Due now"], [-31, "Overdue"]] as const) {
+    const statusSpan = { textContent: "", classList: { add() {} } };
+    runInNewContext(statusCode, { doseStatus: "PENDING", diff, statusSpan });
+    assert.equal(statusSpan.textContent, expected, `status at ${diff} minutes before scheduled time`);
+  }
+});
 
 function renderMenu(diff: number, occurrenceId: number | null, skipAction: () => Promise<boolean> = async () => true) {
   const actionWrapper = new Element("div");
