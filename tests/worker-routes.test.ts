@@ -46,7 +46,13 @@ class RouteDbAdapter {
     if (statement.includes("FROM users WHERE id=?")) {
       return [[Number(values[0]) === caregiver.id ? caregiver : this.actor], undefined];
     }
-    if (statement.includes("FROM symptom_entries se")) return [this.quickSymptomRows, undefined];
+    if (statement.includes("FROM symptom_entries se")) {
+      if (statement.includes("se.id=?")) {
+        // Detail route: filter by id (values[0]) and user_id (values[1])
+        return [this.quickSymptomRows.filter(r => Number(r.id) === Number(values[0]) && Number(values[1]) === patient.id), undefined];
+      }
+      return [this.quickSymptomRows, undefined];
+    }
     if (statement.includes("SELECT id FROM medications WHERE id=? AND user_id=?")) {
       return [this.quickMedicationOwners.filter(row => Number(row.id) === Number(values[0]) && Number(row.user_id) === Number(values[1])), undefined];
     }
@@ -319,6 +325,82 @@ test("quick symptom logging is patient-only and rejects an empty JSON body", asy
     method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" }, body: ""
   }), env(db));
   assert.equal(empty.status, 400);
+});
+
+test("symptom detail loads the correct record for the authenticated patient", async () => {
+  const db = new RouteDbAdapter();
+  db.quickSymptomRows = [{ id: 3, symptom: "Headache", severity: 4, onsetAt: "2026-12-09T15:30:00.000Z", timeZone: "Asia/Kolkata", medicationId: 7, medicationName: "Current med", notes: "Mild" }];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/quick-symptoms/3", accessToken), env(db));
+  assert.equal(response.status, 200);
+  const record = await response.json() as any;
+  assert.equal(record.id, 3);
+  assert.equal(record.symptom, "Headache");
+  assert.equal(record.severity, 4);
+  assert.equal(record.medicationName, "Current med");
+  assert.equal(record.notes, "Mild");
+  const detailCall = db.calls.find(([sql]) => sql.includes("FROM symptom_entries se") && sql.includes("se.id=?"));
+  assert.ok(detailCall, "detail query must use se.id=?");
+  assert.deepEqual(detailCall![1], [3, patient.id]);
+});
+
+test("symptom detail rejects an unauthenticated request", async () => {
+  const db = new RouteDbAdapter();
+  const response = await worker.fetch(new Request("https://dosebuddy.test/api/quick-symptoms/3"), env(db));
+  assert.equal(response.status, 401);
+});
+
+test("symptom detail rejects access from a caregiver account", async () => {
+  const db = new RouteDbAdapter();
+  db.actor = caregiver;
+  const session = await login(db, caregiver.email);
+  const response = await worker.fetch(authorized("/api/quick-symptoms/3", session.accessToken), env(db));
+  assert.equal(response.status, 403);
+});
+
+test("symptom detail returns 404 when record belongs to another user or does not exist", async () => {
+  const db = new RouteDbAdapter();
+  db.quickSymptomRows = []; // simulate no row found (other user's or deleted record)
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/quick-symptoms/99", accessToken), env(db));
+  assert.equal(response.status, 404);
+  assert.equal((await response.json() as any).message, "Symptom record not found");
+});
+
+test("symptom detail rejects a missing or non-numeric symptom ID", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const nanResponse = await worker.fetch(authorized("/api/quick-symptoms/abc", accessToken), env(db));
+  assert.equal(nanResponse.status, 404, "non-numeric ID falls through to 404");
+  const zeroResponse = await worker.fetch(authorized("/api/quick-symptoms/0", accessToken), env(db));
+  assert.equal(zeroResponse.status, 400, "zero ID rejected with 400");
+});
+
+test("recent symptoms list still loads after adding detail route", async () => {
+  const db = new RouteDbAdapter();
+  db.quickSymptomRows = [
+    { id: 1, symptom: "Nausea", severity: 3, onsetAt: "2026-12-08T10:00:00.000Z", timeZone: "UTC", medicationId: null, medicationName: null, notes: null },
+    { id: 2, symptom: "Fatigue", severity: 5, onsetAt: "2026-12-07T08:00:00.000Z", timeZone: "UTC", medicationId: null, medicationName: null, notes: null }
+  ];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/quick-symptoms", accessToken), env(db));
+  assert.equal(response.status, 200);
+  const list = await response.json() as any[];
+  assert.equal(list.length, 2);
+  assert.equal(list[0].symptom, "Nausea");
+});
+
+test("symptom creation still works after adding detail route", async () => {
+  const db = new RouteDbAdapter();
+  db.actor = { ...patient, time_zone: "UTC" };
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/quick-symptoms", accessToken, "POST", {
+    symptom: "Cough", severity: 3, onsetAt: "2026-12-09T10:00:00.000Z", timeZone: "UTC", medicationId: null, notes: null
+  }), env(db));
+  assert.equal(response.status, 201);
+  const created = await response.json() as any;
+  assert.equal(created.symptom, "Cough");
+  assert.equal(created.id, 33);
 });
 
 test("health report matches the frontend DTO, date-bounds records, and uses authenticated ownership", async () => {

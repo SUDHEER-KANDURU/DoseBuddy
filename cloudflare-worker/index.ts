@@ -3152,6 +3152,29 @@ const worker = {
         }
       }
 
+      const symptomDetailMatch = path.match(/^\/api\/quick-symptoms\/(\d+)$/);
+      if (symptomDetailMatch && request.method === "GET") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Only patients can access their symptom records" }, 403);
+        const symptomId = Number(symptomDetailMatch[1]);
+        if (!Number.isSafeInteger(symptomId) || symptomId < 1) return json({ message: "Invalid symptom record identifier" }, 400);
+        try {
+          const [rows] = await query<Json[]>(env,
+            `SELECT se.id,se.symptom,se.severity,
+              DATE_FORMAT(se.onset_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS onsetAt,
+              se.time_zone AS timeZone,se.medication_id AS medicationId,m.name AS medicationName,se.notes
+             FROM symptom_entries se
+             LEFT JOIN medications m ON m.id=se.medication_id AND m.user_id=se.user_id
+             WHERE se.id=? AND se.user_id=? LIMIT 1`, [symptomId, actor.id]);
+          if (!rows.length) return json({ message: "Symptom record not found" }, 404);
+          return json(rows[0]);
+        } catch (err) {
+          if (optionalTableMissing(err, "symptom_entries")) {
+            return json({ message: "Quick symptom logging requires the existing symptom_entries schema" }, 503);
+          }
+          throw err;
+        }
+      }
+
       // Patient-initiated links are the only caregiver authorization source.
       // Legacy users.patient_email is intentionally ignored for access control.
       if (path === "/api/caregiver/invitations" && request.method === "POST") {

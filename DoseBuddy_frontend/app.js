@@ -10160,6 +10160,13 @@ async function refreshQuickSymptomSection() {
                 notes.textContent = String(entry.notes);
                 item.append(notes);
             }
+            const detailsBtn = document.createElement("button");
+            detailsBtn.type = "button";
+            detailsBtn.className = "btn btn-secondary quick-symptom-details";
+            detailsBtn.textContent = "Details";
+            detailsBtn.setAttribute("aria-label", `View full details for ${String(entry.symptom || "symptom")} record`);
+            detailsBtn.addEventListener("click", () => openSymptomDetail(Number(entry.id)));
+            item.append(detailsBtn);
             list.append(item);
         }
         content.append(list);
@@ -10178,6 +10185,45 @@ async function refreshQuickSymptomSection() {
         content.setAttribute("aria-busy", "false");
     }
 }
+
+async function openSymptomDetail(id) {
+    const body = document.getElementById("symptom-detail-body");
+    if (!body) return;
+    body.setAttribute("aria-busy", "true");
+    body.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted", textContent: "Loading…" }));
+    openModal("symptom-detail-modal");
+    try {
+        const response = await authFetch(`${API_BASE}/quick-symptoms/${id}`);
+        if (!response.ok) {
+            const err = await response.json().catch(() => ({}));
+            body.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted is-error", textContent: err.message || "Could not load symptom record." }));
+            return;
+        }
+        const entry = await response.json();
+        body.replaceChildren();
+        const dl = document.createElement("dl");
+        dl.className = "symptom-detail-list";
+        const addRow = (term, value) => {
+            if (value == null || value === "") return;
+            const dt = document.createElement("dt");
+            dt.textContent = term;
+            const dd = document.createElement("dd");
+            dd.textContent = String(value);
+            dl.append(dt, dd);
+        };
+        addRow("Symptom", entry.symptom);
+        addRow("Severity", `${Number(entry.severity)} / 10`);
+        addRow("Started", formatQuickSymptomTime(entry.onsetAt, entry.timeZone));
+        if (entry.medicationName) addRow("Medication", entry.medicationName);
+        if (entry.notes) addRow("Notes", entry.notes);
+        body.append(dl);
+    } catch (error) {
+        body.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted is-error", textContent: error.message || "Could not load symptom record." }));
+    } finally {
+        body.setAttribute("aria-busy", "false");
+    }
+}
+
 
 async function submitQuickSymptom(event) {
     event.preventDefault();

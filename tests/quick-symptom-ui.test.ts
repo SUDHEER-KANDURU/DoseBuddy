@@ -38,3 +38,32 @@ test("quick symptom save sends only the authenticated endpoint payload and prese
   assert.doesNotMatch(app, /JSON\.stringify\(\{[^}]*userId[^}]*symptom/);
   assert.match(app, /item\.append\(title, detail\)/);
 });
+
+test("recent symptoms card renders a Details button for each symptom entry", () => {
+  assert.match(app, /quick-symptom-details/);
+  assert.match(app, /openSymptomDetail\(Number\(entry\.id\)\)/);
+  assert.match(app, /aria-label.*View full details/);
+  assert.match(css, /\.quick-symptom-details \{/);
+});
+
+test("symptom detail modal exists in HTML with correct structure and accessibility", () => {
+  assert.match(html, /id="symptom-detail-modal"/);
+  assert.match(html, /aria-labelledby="symptom-detail-title"/);
+  assert.match(html, /id="symptom-detail-body"/);
+  assert.match(html, /id="symptom-detail-title"/);
+  assert.match(html, /data-modal="symptom-detail-modal"/);
+});
+
+test("openSymptomDetail function fetches the authenticated detail endpoint", () => {
+  assert.match(app, /authFetch\(`\$\{API_BASE\}\/quick-symptoms\/\$\{id\}`\)/);
+  assert.match(app, /symptom-detail-modal/);
+  assert.match(app, /symptom-detail-body/);
+  assert.match(app, /formatQuickSymptomTime\(entry\.onsetAt/);
+  assert.match(app, /is-error/);
+});
+
+test("symptom detail CSS provides detail list layout", () => {
+  assert.match(css, /\.symptom-detail-list \{/);
+  assert.match(css, /\.symptom-detail-list dt \{/);
+  assert.match(css, /\.symptom-detail-list dd \{/);
+});

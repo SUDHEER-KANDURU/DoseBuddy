@@ -2455,6 +2455,24 @@
     </div>
 </div>
 
+<div id="symptom-detail-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="symptom-detail-title">
+    <div class="modal-box quick-symptom-modal-box">
+        <div class="modal-header">
+            <div>
+                <h2 class="modal-title" id="symptom-detail-title">Symptom record</h2>
+                <p class="modal-subtitle">Your private symptom note</p>
+            </div>
+            <button class="modal-close" type="button" data-modal="symptom-detail-modal" aria-label="Close symptom details">&times;</button>
+        </div>
+        <div class="modal-body" id="symptom-detail-body" aria-live="polite" aria-busy="false">
+            <p class="quick-symptom-muted">Loading…</p>
+        </div>
+        <div class="modal-footer">
+            <button class="modal-btn-secondary" type="button" data-modal="symptom-detail-modal">Close</button>
+        </div>
+    </div>
+</div>
+
 <div id="modal-backdrop" class="modal-backdrop" aria-hidden="true"></div>
 
 <!-- Past Conversations Modal (DoseBuddy Signature Cream Style) -->

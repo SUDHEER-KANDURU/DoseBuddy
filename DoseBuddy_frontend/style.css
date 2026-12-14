@@ -3147,6 +3147,10 @@ body.dark-mode .quick-symptom-add:focus-visible { outline-color: #00A19B; }
 .quick-symptom-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .quick-symptom-list li { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border); }
 .quick-symptom-list li > span { color: var(--text-muted); }
+.quick-symptom-details { font-size: .82rem; padding: 2px 10px; min-height: 30px; margin-left: auto; }
+.symptom-detail-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.symptom-detail-list dt { font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.symptom-detail-list dd { margin: 0; color: var(--text-primary); word-break: break-word; }
 .quick-symptom-modal-box { max-width: min(620px, 96vw); }
 .quick-symptom-modal-box form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .quick-symptom-modal-box .modal-body { padding-bottom: var(--space-5); overflow-y: auto; flex: 1 1 auto; min-height: 0; }
