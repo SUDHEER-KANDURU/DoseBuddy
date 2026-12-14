@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createConnection } from "mysql2/promise";
 import bcrypt from "bcryptjs";
 import { occurrenceIsCurrent } from "../../cloudflare-worker/notification-delivery.ts";
+import { claimMissedPush, finishMissedPush } from "../../cloudflare-worker/missed-notifications.ts";
 import worker from "../../cloudflare-worker/index.ts";
 import { markOccurrenceMissed, markOccurrenceTaken } from "../../cloudflare-worker/dose-occurrences.ts";
 import { canonicalTimeZone } from "../../cloudflare-worker/scheduling.ts";
@@ -23,6 +24,7 @@ function dateOffset(days: number): string {
 test("notification migration converges twice from the legacy ledger", { skip: !url }, async () => {
   const db = await createConnection({ ...mysqlConfig!, multipleStatements: true });
   const migration = await readFile(new URL("../../database-migrations.sql", import.meta.url), "utf8");
+  const missedMigration = await readFile(new URL("../../scripts/migration/missed-dose-notifications.sql", import.meta.url), "utf8");
   try {
     // This fixture drops its own tables in finally. Never let an integration
     // run erase pre-existing data, even when the URL allowlist was satisfied.
@@ -150,6 +152,8 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
 
     await db.query(migration);
     await db.query(migration);
+    await db.query(missedMigration);
+    await db.query(missedMigration);
 
     const [symptomColumns]: any = await db.query("SELECT COLUMN_NAME AS column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries'");
     const symptomColumnNames = new Set(symptomColumns.map((row: any) => row.column_name));
@@ -322,15 +326,82 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
       const [firstAttempt]: any = await db.query("SELECT outcome,provider_status,retry_count FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='MISSED'", [scheduledOccurrence.insertId]);
       assert.deepEqual(firstAttempt, [{ outcome: "RETRY", provider_status: 503, retry_count: 1 }]);
       await db.query("UPDATE push_delivery_attempts SET next_attempt_at=DATE_SUB(NOW(3),INTERVAL 1 SECOND) WHERE occurrence_id=? AND event_type='MISSED'", [scheduledOccurrence.insertId]);
+      await db.query("UPDATE missed_notifications SET push_next_attempt_at=DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 SECOND) WHERE occurrence_id=?", [scheduledOccurrence.insertId]);
       await worker.processMissedDoses(schedulerEnv, new Date(schedulerNow.getTime() + 60_000));
       await worker.processMissedDoses(schedulerEnv, new Date(schedulerNow.getTime() + 120_000));
       const [finalAttempts]: any = await db.query("SELECT outcome,provider_status,retry_count FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='MISSED'", [scheduledOccurrence.insertId]);
       assert.deepEqual(finalAttempts, [{ outcome: "SENT", provider_status: 201, retry_count: 1 }]);
       assert.equal(targetProviderCalls, 2, "retry must reuse the logical ledger entry and duplicate scheduler runs must not dispatch this dose again");
+      const [noticeRows]: any = await db.query("SELECT id,user_id,title,body,push_outcome,read_at FROM missed_notifications WHERE occurrence_id=?", [scheduledOccurrence.insertId]);
+      assert.equal(noticeRows.length, 1, "one committed occurrence has one history record");
+      assert.equal(Number(noticeRows[0].user_id), 1);
+      assert.equal(noticeRows[0].title, "Medicine Missed");
+      assert.match(noticeRows[0].body, /Existing.*1mg.*scheduled for/);
+      assert.equal(noticeRows[0].push_outcome, "SENT");
+      assert.equal(noticeRows[0].read_at, null);
+      const history = await worker.fetch(new Request("https://dosebuddy.test/api/notifications/missed", {
+        headers: { authorization: `Bearer ${accessToken}` }
+      }), schedulerEnv);
+      assert.equal(history.status, 200);
+      assert.ok((await history.json() as any[]).some(row => row.eventId === `MISSED:1:1:1:${localSlot.date}:${localSlot.time}`));
+      const read = await worker.fetch(new Request(`https://dosebuddy.test/api/notifications/missed/${noticeRows[0].id}/read`, {
+        method: "POST", headers: { authorization: `Bearer ${accessToken}` }
+      }), schedulerEnv);
+      assert.equal(read.status, 200);
+      const [afterRead]: any = await db.query("SELECT read_at FROM missed_notifications WHERE occurrence_id=?", [scheduledOccurrence.insertId]);
+      assert.ok(afterRead[0].read_at, "read state is persisted for the next login/device");
+      assert.equal(targetProviderCalls, 2, "fetching and reading history never dispatch a push");
+      await db.query("INSERT INTO push_subscriptions (user_id,endpoint,subscription_data,active) VALUES (1,?,?,1)",
+        [`${push.subscription.endpoint}-second-device`, JSON.stringify(push.subscription)]);
+      await worker.sendDoseNotification(schedulerEnv, db, {
+        occurrence_id: scheduledOccurrence.insertId,medication_id:1,user_id:1,schedule_version:1,
+        local_date:localSlot.date,time_str:localSlot.time,event_type:"MISSED",scheduled_at_utc:scheduledAt.toISOString().slice(0,23).replace("T"," "),
+        medication_name:"Existing",dosage:"1mg"
+      });
+      assert.equal(targetProviderCalls, 2, "a later device and a history read cannot replay a SENT event");
     } finally {
       globalThis.fetch = originalFetch;
       mutableWorker.sendDoseNotification = originalSendDoseNotification;
     }
+
+    // Two independent connections race for the same user-level delivery gate.
+    // Only the winner can select a subscription, even with two active devices.
+    const raceEvent = "MISSED:1:1:1:2026-12-31:23:59";
+    await db.query(
+      "INSERT INTO missed_notifications (event_id,user_id,title,body,local_date,local_time,push_outcome) VALUES (?,1,'Medicine Missed','Fixture','2026-12-31','23:59:00','PENDING')",
+      [raceEvent]
+    );
+    const firstGate = await createConnection(mysqlConfig!);
+    const secondGate = await createConnection(mysqlConfig!);
+    try {
+      const claims = await Promise.all([claimMissedPush(firstGate as any, raceEvent), claimMissedPush(secondGate as any, raceEvent)]);
+      assert.equal(claims.filter(Boolean).length, 1, "the database lock allows one claim across devices");
+      const winner = claims[0] ? firstGate : secondGate;
+      await finishMissedPush(winner as any, claims[0] || claims[1]!, "SENT");
+      assert.equal(await claimMissedPush(secondGate as any, raceEvent), null, "refresh cannot replay a sent event");
+    } finally {
+      await firstGate.end();
+      await secondGate.end();
+    }
+
+    await db.query("INSERT INTO users (id,name,email,password_hash,role) VALUES (2,'other','other@example.test',?,'PATIENT')",
+      [await bcrypt.hash("other-fixture-password", 10)]);
+    const otherLogin = await worker.fetch(new Request("https://dosebuddy.test/api/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "other@example.test", password: "other-fixture-password" })
+    }), workerEnv as any);
+    assert.equal(otherLogin.status, 200);
+    const { accessToken: otherToken } = await otherLogin.json() as any;
+    const otherHistory = await worker.fetch(new Request("https://dosebuddy.test/api/notifications/missed", {
+      headers: { authorization: `Bearer ${otherToken}` }
+    }), workerEnv as any);
+    assert.equal(otherHistory.status, 200);
+    assert.deepEqual(await otherHistory.json(), [], "another user cannot list the patient's notification history");
+    const [ownedNotices]: any = await db.query("SELECT id FROM missed_notifications WHERE occurrence_id=?", [scheduledOccurrence.insertId]);
+    const otherRead = await worker.fetch(new Request(`https://dosebuddy.test/api/notifications/missed/${ownedNotices[0].id}/read`, {
+      method: "POST", headers: { authorization: `Bearer ${otherToken}` }
+    }), workerEnv as any);
+    assert.equal(otherRead.status, 404, "another user cannot mark the patient's notification as read");
 
     // Exercise the actual SQL boundary using the disposable database, not a mock.
     const event = {occurrenceId:Number(scheduledOccurrence.insertId), medicationId:1, userId:1, scheduleVersion:1,
@@ -344,7 +415,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     const [events]: any = await db.query("SELECT event_id FROM push_delivery_attempts WHERE event_id LIKE 'duplicate%' ORDER BY id");
     assert.equal(new Set(events.map((row: any) => row.event_id)).size, 2);
   } finally {
-    await db.query("SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS ai_messages,ai_conversations,push_delivery_attempts,dose_occurrences,push_subscriptions,intake_logs,activities,medication_times,symptom_entries,vital_records,bmi_records,medications,users; SET FOREIGN_KEY_CHECKS=1");
+    await db.query("SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS ai_messages,ai_conversations,missed_notifications,push_delivery_attempts,dose_occurrences,push_subscriptions,intake_logs,activities,medication_times,symptom_entries,vital_records,bmi_records,medications,users; SET FOREIGN_KEY_CHECKS=1");
     await db.end();
   }
 });

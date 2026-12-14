@@ -146,11 +146,12 @@ test("notification panel closes from bell or Escape with matching accessibility 
   const panel = element("notification-panel");
   const listeners = new Map<string, (event: any) => void>();
   let renders = 0;
+  let historyReads = 0;
   const context: any = { document: {
     getElementById: (id: string) => id === bell.id ? bell : id === panel.id ? panel : null,
     addEventListener: (name: string, fn: (event: any) => void) => listeners.set(name, fn),
     querySelector: () => null,
-  }, renderNotificationPanel: () => { renders++; } };
+  }, renderNotificationPanel: () => { renders++; }, syncMissedNotificationHistory: async () => { historyReads++; } };
   runInNewContext(`${section("function setupNotificationsUI()", "// Section config for Medicine Assistant")} globalThis.setup = setupNotificationsUI;`, context);
   context.setup();
   bell.listeners.get("click")!({ stopPropagation() {} });
@@ -159,6 +160,7 @@ test("notification panel closes from bell or Escape with matching accessibility 
   assert.equal(panel.getAttribute("aria-hidden"), "false");
   assert.equal(bell.getAttribute("aria-expanded"), "true");
   assert.equal(renders, 1);
+  assert.equal(historyReads, 1, "opening the panel fetches history without invoking a push sender");
   listeners.get("keydown")!({ key: "Escape" });
   assert.equal(panel.classList.contains("notif-panel-open"), false);
   assert.equal(panel.inert, true);

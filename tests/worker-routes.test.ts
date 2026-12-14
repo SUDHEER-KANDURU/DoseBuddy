@@ -627,6 +627,7 @@ test("missed batch commits one transition and shares dispatch with duplicate Cro
       }] : [], undefined];
     }
     if (sql.includes("FROM push_delivery_attempts")) return [[], undefined];
+    if (sql.includes("FROM missed_notifications n JOIN dose_occurrences")) return [[], undefined];
     return baseQuery(sql, values);
   };
   const { accessToken } = await login(db);
@@ -683,6 +684,7 @@ test("concurrent missed batch and Cron race produce one committed transition and
       return [[{ occurrence_id: 9, medication_id: 7, user_id: 1, schedule_version: 3, local_date: "2026-01-01", time_str: "08:00", scheduled_at_utc: "2026-01-01 08:00:00.000", medication_name: "Current med", dosage: "5mg" }], undefined];
     }
     if (sql.includes("FROM push_delivery_attempts")) return [[], undefined];
+    if (sql.includes("FROM missed_notifications n JOIN dose_occurrences")) return [[], undefined];
     return baseQuery(sql, values);
   };
   const { accessToken } = await login(db);

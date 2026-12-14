@@ -43,10 +43,11 @@ test("colon is stripped from HH:MM regardless of a passed-in longer time string"
 });
 
 
-test("lock-screen push payload omits medication details and has bounded expiry", () => {
+test("reminders stay generic while missed-dose pushes include the requested details and bounded expiry", () => {
   for (const eventType of ["REMINDER", "MISSED"] as const) {
     const payload = buildDoseNotificationPayload({...base, scheduleVersion:1, eventType}, {medicationName:"Private medicine", dosage:"Private dosage"});
-    assert.equal(JSON.stringify(payload).includes("Private"), false);
+    if (eventType === "REMINDER") assert.equal(JSON.stringify(payload).includes("Private"), false);
+    else assert.match(payload.body, /Private medicine.*Private dosage.*8:00 AM.*2026-10-11/);
     assert.ok(payload.expiresAt > Date.now());
     assert.ok(payload.expiresAt <= Date.now() + (eventType === "REMINDER" ? 300000 : 86400000));
   }
