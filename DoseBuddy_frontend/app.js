@@ -1940,6 +1940,7 @@ function completeLoginFromResponse(user) {
     // Load this user's persisted in-app notifications and refresh the badge
     loadNotifStore(currentUser.id);
     refreshNotifBadge();
+    syncMissedNotificationHistory().catch(err => console.warn("[Notif] Missed history sync failed:", err));
 
     showAppViews();
     switchView("dashboard-view");
@@ -5626,18 +5627,13 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
             console.log(`[DoseBuddy Scheduler] Updated existing log entry to MISSED for med="${med.name}"`);
         }
 
-        // 1. In-app notification (persisted to localStorage)
-        console.log(`[DoseBuddy Scheduler] Adding in-app notification for missed dose: ${med.name}`);
-        addNotification(
-            "missed",
-            `Missed dose: ${med.name}`,
-            `Scheduled at ${timeStr} — not taken.`
-        );
+        // The server owns missed-dose history and cross-device read state.
+        showMissedInApp(med, dateStr, timeStr);
 
         // 2. System notification via Service Worker with fallback
         console.log(`[DoseBuddy Scheduler] Sending system notification for missed dose: ${med.name}`);
-        showDoseBuddySystemNotification("DoseBuddy - Missed Dose", {
-            body:  `Your scheduled dose at ${timeStr} was not marked as taken.`,
+        showDoseBuddySystemNotification("Medicine Missed", {
+            body:  `You missed ${med.name} — ${med.dosage}, scheduled for ${timeStr} on ${dateStr}.`,
             tag:   canonicalDoseTag(currentUser.id, med.id, dateStr, timeStr),
             data:  { url: window.location.origin },
         }).then(r => {
@@ -5776,18 +5772,12 @@ function checkReminders() {
                                 logs.push({ medicationId: med.id, date: todayStr, time: displayTime, status: "MISSED" });
                             }
 
-                            // Add in-app notification
-                            addNotification(
-                                "missed",
-                                `Missed dose: ${med.name}`,
-                                `Scheduled at ${displayTime} — not taken`
-                            );
-                            console.log(`[DoseBuddy CheckReminders] Added missed notification for ${med.name}`);
+                            showMissedInApp(med, todayStr, displayTime);
 
                             // **ADD BROWSER NOTIFICATION (WAS MISSING!)**
                             console.log(`[DoseBuddy CheckReminders] Sending browser notification for missed dose: ${med.name}`);
-                            showDoseBuddySystemNotification("DoseBuddy - Missed Dose", {
-                                body: `Your scheduled dose at ${displayTime} was not marked as taken.`,
+                            showDoseBuddySystemNotification("Medicine Missed", {
+                                body: `You missed ${med.name} — ${med.dosage}, scheduled for ${displayTime} on ${todayStr}.`,
                                 tag: canonicalDoseTag(currentUser.id, med.id, todayStr, displayTime),
                                 data: { url: window.location.origin },
                             }).then(r => {
@@ -8144,7 +8134,10 @@ function setupNotificationsUI(){
         panel.setAttribute("aria-hidden", String(!open));
         panel.inert = !open;
         bell.setAttribute("aria-expanded", String(open));
-        if (open) renderNotificationPanel();
+        if (open) {
+            renderNotificationPanel();
+            syncMissedNotificationHistory().catch(err => console.warn("[Notif] Missed history sync failed:", err));
+        }
         else if (restoreFocus) bell.focus();
     };
 
@@ -10806,6 +10799,36 @@ function saveNotifStore(userId) {
     }
 }
 
+/** Fetching history never dispatches push. Server read state wins across devices. */
+async function syncMissedNotificationHistory() {
+    const sessionUserId = currentUser?.id;
+    if (!sessionUserId) return false;
+    const response = await authFetch(`${API_BASE}/notifications/missed`);
+    if (!response.ok) return false; // Separate migration may not be installed yet.
+    const rows = await response.json();
+    if (!Array.isArray(rows) || currentUser?.id !== sessionUserId) return false;
+    const serverItems = rows.map(row => ({
+        id: `missed-server-${row.id}`, serverId: Number(row.id), eventId: row.eventId,
+        type: "missed", title: row.title, desc: row.body,
+        unread: !row.readAt, ts: Date.parse(row.createdAt) || Date.now()
+    }));
+    const localItems = notifStore.filter(item => !item.serverId);
+    notifStore = [...serverItems, ...localItems].sort((a, b) => b.ts - a.ts).slice(0, 100);
+    saveNotifStore(sessionUserId);
+    refreshNotifBadge();
+    if (document.getElementById("notification-panel")?.classList.contains("notif-panel-open")) renderNotificationPanel();
+    return true;
+}
+
+async function showMissedInApp(med, date, time) {
+    try {
+        if (await syncMissedNotificationHistory()) return;
+    } catch (error) { console.warn("[Notif] Missed history sync failed:", error); }
+    // Compatibility for a server that has not installed the separate migration.
+    addNotification("missed", "Medicine Missed",
+        `You missed ${med.name} — ${med.dosage}, scheduled for ${time} on ${date}.`);
+}
+
 /** Clear this user's notifications from localStorage and memory. */
 function clearNotifStore(userId) {
     notifStore = [];
@@ -10860,7 +10883,16 @@ function renderNotificationPanel() {
             </div>
             ${item.unread ? '<span class="notif-item-dot"></span>' : ""}
         `;
-        const markRead = () => { item.unread = false; div.classList.remove("notif-item-unread"); div.querySelector(".notif-item-dot")?.remove(); saveNotifStore(currentUser?.id); refreshNotifBadge(); };
+        const markRead = async () => {
+            if (item.serverId && item.unread) {
+                try {
+                    const response = await authFetch(`${API_BASE}/notifications/missed/${item.serverId}/read`, { method: "POST" });
+                    if (!response.ok) throw new Error("Could not save read state");
+                } catch { showToast("Could not mark this notification as read. Try again.", "error"); return; }
+            }
+            item.unread = false; div.classList.remove("notif-item-unread"); div.querySelector(".notif-item-dot")?.remove();
+            saveNotifStore(currentUser?.id); refreshNotifBadge();
+        };
         div.addEventListener("click", markRead);
         div.addEventListener("keydown", (ke) => { if (ke.key === "Enter" || ke.key === " ") { ke.preventDefault(); markRead(); } });
         list.appendChild(div);
@@ -10893,7 +10925,13 @@ function addNotification(type, title, desc) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-    document.getElementById("notif-mark-all-btn")?.addEventListener("click", () => {
+    document.getElementById("notif-mark-all-btn")?.addEventListener("click", async () => {
+        if (notifStore.some(n => n.serverId && n.unread)) {
+            try {
+                const response = await authFetch(`${API_BASE}/notifications/missed/read-all`, { method: "POST" });
+                if (!response.ok) throw new Error("Could not save read state");
+            } catch { showToast("Could not mark missed notifications as read. Try again.", "error"); return; }
+        }
         notifStore.forEach(n => n.unread = false);
         saveNotifStore(currentUser?.id);
         renderNotificationPanel();

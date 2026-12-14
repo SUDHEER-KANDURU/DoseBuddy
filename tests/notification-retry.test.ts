@@ -5,7 +5,9 @@ import { claimDeliveryAttempt, finalizeDelivery, notificationEventId, releaseUns
 import { webPushFixture } from "./web-push-fixture.ts";
 
 const event = { occurrenceId: 1, medicationId: 2, userId: 3, scheduleVersion: 7, localDate: "2026-10-11", localTime: "08:00", eventType: "MISSED" as const };
-const dose = { occurrence_id: 1, medication_id: 2, user_id: 3, schedule_version: 7, local_date: "2026-10-11", time_str: "08:00", event_type: "MISSED", medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: "2026-10-11 08:00:00.000" };
+// Generic provider/lease tests use REMINDER; MISSED has an additional
+// one-per-user delivery gate, exercised separately below.
+const dose = { occurrence_id: 1, medication_id: 2, user_id: 3, schedule_version: 7, local_date: "2026-10-11", time_str: "08:00", event_type: "REMINDER", medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: "2026-10-11 08:00:00.000" };
 
 test("retry reuses the exact occurrence and schedule identity", () => {
   assert.equal(notificationEventId(event), notificationEventId({ ...event }));
@@ -181,6 +183,7 @@ test("one-hour missed selection preserves TAKEN occurrences", async () => {
         local_date: "2026-01-01", time_str: "10:00", scheduled_at_utc: "2026-01-01 10:00:00.000", medication_name: "Medicine", dosage: "5mg"
       }], undefined];
       if (sql.includes("FROM dose_occurrences o JOIN medications") && sql.includes("o.state='MISSED'")) return [[], undefined];
+      if (sql.includes("FROM missed_notifications n JOIN dose_occurrences")) return [[], undefined];
       if (sql.startsWith("UPDATE dose_occurrences SET state='MISSED'")) return [{ affectedRows: 0 }, undefined];
       if (sql.includes("FROM push_delivery_attempts")) return [[], undefined];
       return [{ affectedRows: 1 }, undefined];
@@ -222,6 +225,8 @@ test("missed-dose processing dispatches one MISSED push only after the atomic tr
       if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("INSERT INTO intake_logs")) return [{ insertId: 11 }, undefined];
       if (sql.startsWith("INSERT INTO activities")) return [{ affectedRows: 1 }, undefined];
+      if (sql.startsWith("INSERT IGNORE INTO missed_notifications")) return [{ affectedRows: 1 }, undefined];
+      if (sql.includes("FROM missed_notifications n JOIN dose_occurrences")) return [[], undefined];
       if (sql.includes("FROM push_delivery_attempts")) return [[], undefined];
       throw new Error(`Unexpected SQL ${sql}`);
     },
@@ -276,6 +281,8 @@ test("scheduler reconciles a committed MISSED occurrence when first dispatch nev
       if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("INSERT INTO intake_logs")) return [{ insertId: 17 }, undefined];
       if (sql.startsWith("INSERT INTO activities")) return [{ affectedRows: 1 }, undefined];
+      if (sql.startsWith("INSERT IGNORE INTO missed_notifications")) return [{ affectedRows: 1 }, undefined];
+      if (sql.includes("FROM missed_notifications n JOIN dose_occurrences")) return [state === "MISSED" && !claimExists ? [row] : [], undefined];
       if (sql.includes("FROM push_delivery_attempts")) return [[], undefined];
       throw new Error(`Unexpected SQL ${sql}`);
     },

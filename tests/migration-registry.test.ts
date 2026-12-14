@@ -10,8 +10,8 @@ const evidence = () => ({
   preflight: { schemaIsPreMigration: true, noPartialMigration: true, noDuplicatesOrOrphans: true, noBlockingLocks: true, wrapperVerified: true, stopsOnSqlError: true, fingerprint: "preflight-fingerprint" }
 });
 
-test("registry hashes both migration files independently using portable line endings", async () => {
-  for (const id of ["canonical", "caregiver-support", "emergency-sharing"]) {
+test("registry hashes every migration independently using portable line endings", async () => {
+  for (const id of ["canonical", "caregiver-support", "emergency-sharing", "missed-dose-notifications"]) {
     const migration = getMigrationDefinition(id);
     assert.equal(await canonicalMigrationHash(migration.path), migration.sha256, id);
     const source = await readFile(migration.path, "utf8");

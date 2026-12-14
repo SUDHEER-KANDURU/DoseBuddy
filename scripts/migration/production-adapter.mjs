@@ -32,8 +32,8 @@ export function createProductionAdapter({ run, mysqlsh, wrangler, targetUri, mig
   const migration = getMigrationDefinition(migrationId);
   const activeDriftPath = driftPath ?? migration.preflightPath;
   const activePostverifyPath = postverifyPath ?? migration.postverifyPath;
-  const expectedPreflight = migrationId === "canonical" ? "10-gate-drift-readonly.sql" : `${migrationId === "emergency-sharing" ? "emergency" : "caregiver"}-preflight-readonly.sql`;
-  const expectedPostverify = migrationId === "canonical" ? "10-postverify-v0-v9.sql" : `${migrationId === "emergency-sharing" ? "emergency" : "caregiver"}-postverify-readonly.sql`;
+  const expectedPreflight = new URL(migration.preflightPath).pathname.split("/").pop();
+  const expectedPostverify = new URL(migration.postverifyPath).pathname.split("/").pop();
   assertTargetUri(targetUri); assertScriptPath(activeDriftPath, expectedPreflight);
   assertScriptPath(activePostverifyPath, expectedPostverify);
   const inspect = async () => {

@@ -53,6 +53,13 @@ export function canonicalDoseTag(userId: number, medicationId: number, localDate
   return `dose-${userId}-${medicationId}-${localDate}-${String(localTime).slice(0, 5).replace(":", "")}`;
 }
 
+export function missedNotificationBody(name: string, dosage: string, date: string, time: string): string {
+  const [hours, minutes] = time.slice(0, 5).split(":").map(Number);
+  const displayTime = Number.isFinite(hours) && Number.isFinite(minutes)
+    ? `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}` : time;
+  return `You missed ${name.slice(0, 150)} — ${dosage.slice(0, 100)}, scheduled for ${displayTime} on ${date}.`;
+}
+
 /** Build the Web Push payload without asset URLs the frontend does not ship.
  * The service worker supplies its bundled fallback icon and badge when omitted.
  */
@@ -72,8 +79,8 @@ export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: Do
   }
   return {
     expiresAt: Date.now() + 86400000,
-    title: "DoseBuddy - Missed Dose",
-    body: "A scheduled dose needs your attention. Open DoseBuddy to review it.",
+    title: "Medicine Missed",
+    body: missedNotificationBody(dose.medicationName, dose.dosage, event.localDate, event.localTime),
     tag,
     data: { type: "missed-dose", doseId: eventId, userId: event.userId, medicationId: event.medicationId, url: "/" }
   };
