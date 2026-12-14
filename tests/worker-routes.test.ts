@@ -302,6 +302,10 @@ test("quick symptom creation validates input, owns medication links, and stores 
     timeZone: "Asia/Kolkata", medicationId: 7, notes: "Mild after lunch"
   });
   assert.deepEqual(db.quickSymptomInsertValues, [patient.id, 7, "Headache", 5, "2020-12-09 15:30:00.000", "Asia/Kolkata", "Mild after lunch"]);
+  const symptomInsert = db.calls.find(([sql]) => sql.startsWith("INSERT INTO symptom_entries"))?.[0] ?? "";
+  for (const required of ["created_at", "updated_at", "possible_side_effect", "status", "UTC_TIMESTAMP(6)"]) {
+    assert.ok(symptomInsert.includes(required), `symptom save must supply ${required} for the deployed no-default schema`);
+  }
 
   db.quickSymptomInsertValues = null;
   const crossUserMedication = await worker.fetch(authorized("/api/quick-symptoms", accessToken, "POST", { ...valid, medicationId: 8 }), env(db));

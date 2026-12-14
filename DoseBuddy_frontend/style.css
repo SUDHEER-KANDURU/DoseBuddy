@@ -3160,6 +3160,7 @@ body.dark-mode .quick-symptom-add:focus-visible { outline-color: #00A19B; }
 .quick-capture-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
 .quick-symptom-field { display: grid; gap: 5px; min-width: 0; color: var(--text-primary); font-weight: 600; }
 .quick-symptom-field > span { color: var(--text-muted); font-weight: 400; }
+.quick-symptom-field > .quick-symptom-severity-label { color: var(--text-primary); font-weight: 600; }
 .quick-symptom-field input:not([type="range"]),
 .quick-symptom-field select,
 .quick-symptom-field textarea {

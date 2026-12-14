@@ -3136,8 +3136,9 @@ const worker = {
             if (!medications.length) return json({ message: "Choose one of your own medications" }, 400);
           }
           const [insert] = await query<Json>(env,
-            `INSERT INTO symptom_entries (user_id,medication_id,symptom,severity,onset_at,time_zone,notes)
-             VALUES (?,?,?,?,?,?,?)`,
+            `INSERT INTO symptom_entries
+              (user_id,medication_id,symptom,severity,onset_at,time_zone,notes,possible_side_effect,status,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,0,'ONGOING',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))`,
             [actor.id, input.medicationId, input.symptom, input.severity, mysqlUtcDateTime(input.onsetAt), input.timeZone, input.notes]);
           return json({
             id: Number(insert.insertId), symptom: input.symptom, severity: input.severity,
