@@ -146,7 +146,8 @@ test("T4 - snooze SQL sets snooze_until without touching state", async () => {
   const snoozeSql = sqls.find(s => s.includes("snooze_until") && s.includes("UPDATE dose_occurrences"));
   if (snoozeSql) {
     assert.ok(!snoozeSql.slice(0, snoozeSql.indexOf(" WHERE ")).includes("state="), "snooze UPDATE must NOT change state column");
-    assert.ok(snoozeSql.includes("snooze_until=?"), "snooze UPDATE must set snooze_until");
+    assert.ok(snoozeSql.includes("snooze_until=LEAST(?,DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE))"),
+      "snooze UPDATE must cap snooze_until at the original deadline");
   }
 });
 

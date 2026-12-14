@@ -893,8 +893,8 @@ test("SNOOZE-SOURCE: worker source includes the complete snooze route", async ()
     "worker source must validate minutes against [15, 30, 60]"
   );
   assert.ok(
-    source.includes("snooze_until=?,updated_at=NOW(3)"),
-    "worker source UPDATE must set snooze_until and updated_at"
+    source.includes("snooze_until=LEAST(?,DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)),updated_at=NOW(3)"),
+    "worker source UPDATE must cap snooze at the original deadline"
   );
   assert.ok(
     source.includes("state='PENDING'"),

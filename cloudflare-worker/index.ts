@@ -3152,11 +3152,13 @@ const worker = {
         }
       }
 
-      const symptomDetailMatch = path.match(/^\/api\/quick-symptoms\/(\d+)$/);
+      const symptomDetailMatch = path.match(/^\/api\/quick-symptoms\/([^/]+)$/);
       if (symptomDetailMatch && request.method === "GET") {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Only patients can access their symptom records" }, 403);
-        const symptomId = Number(symptomDetailMatch[1]);
-        if (!Number.isSafeInteger(symptomId) || symptomId < 1) return json({ message: "Invalid symptom record identifier" }, 400);
+        const rawSymptomId = symptomDetailMatch[1];
+        const symptomId = Number(rawSymptomId);
+        if (!/^\d+$/.test(rawSymptomId) || !Number.isSafeInteger(symptomId) || symptomId < 1)
+          return json({ message: "Invalid symptom record identifier" }, 400);
         try {
           const [rows] = await query<Json[]>(env,
             `SELECT se.id,se.symptom,se.severity,
@@ -4100,16 +4102,11 @@ const worker = {
           for (const time of b.times) {
             await query(db, "INSERT INTO medication_times (medication_id,time_of_day) VALUES (?,?)", [r.insertId, time]);
           }
-          try {
+          // Plain medicines have no stock/course row and never depend on the
+          // optional stock migration. A requested course or stock is atomic.
+          if (tracking.value!.enabled || tracking.value!.courseEndDate) {
             await insertTracking(db, actor.id, r.insertId, tracking.value!);
-            if (tracking.value!.enabled || tracking.value!.courseEndDate)
-              await query(db, "SELECT id FROM medicine_refill_reminders LIMIT 0");
-          } catch (error) {
-            const stockTableMissing = optionalTableMissing(error, "medicine_tracking")
-              || optionalTableMissing(error, "medicine_stock_transactions")
-              || optionalTableMissing(error, "medicine_refill_reminders");
-            if (!stockTableMissing || tracking.value!.enabled || tracking.value!.courseEndDate) throw error;
-            // Older deployments may continue to add medicines without stock.
+            await query(db, "SELECT id FROM medicine_refill_reminders LIMIT 0");
           }
 
           await query(
@@ -4219,7 +4216,7 @@ const worker = {
           return json({ reminders });
         } catch (error) {
           if (optionalTableMissing(error, "medicine_tracking") || optionalTableMissing(error, "medicine_refill_reminders"))
-            return json({ reminders: [] });
+            return json({ code: "STOCK_SCHEMA_UNAVAILABLE", message: "Medicine stock migration is required before refill reminders are available" }, 503);
           throw error;
         } finally { await db.end(); }
       }
@@ -4232,7 +4229,8 @@ const worker = {
             [Number(dismissRefill[1]), actor.id]);
           return Number(result.affectedRows) ? json({ dismissed: true }) : json({ message: "Reminder not found" }, 404);
         } catch (error) {
-          if (optionalTableMissing(error, "medicine_refill_reminders")) return json({ message: "Reminder not found" }, 404);
+          if (optionalTableMissing(error, "medicine_refill_reminders"))
+            return json({ code: "STOCK_SCHEMA_UNAVAILABLE", message: "Medicine stock migration is required before refill reminders are available" }, 503);
           throw error;
         }
       }
@@ -4389,7 +4387,11 @@ const worker = {
           try {
             [meds] = await query<Json[]>(
               db,
-              "SELECT m.id AS med_id, m.name AS med_name, m.dosage, mt.time_of_day FROM medications m JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL)",
+              `SELECT m.id AS med_id, m.name AS med_name, m.dosage, m.schedule_version, mt.time_of_day,
+                (SELECT MAX(a.created_at) FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION'
+                  AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')) AS schedule_effective_at
+               FROM medications m JOIN medication_times mt ON mt.medication_id=m.id
+               WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL)`,
               [target.id, todayStr, todayStr]
             );
           } catch (error) {
@@ -4420,6 +4422,39 @@ const worker = {
           const logMap = new Map<string, Json>();
           for (const l of logs) {
             logMap.set(`${l.medication_id}_${l.time}`, l);
+          }
+
+          // Cron creates occurrences at the due minute, but a delayed Cron or
+          // a fresh dashboard session can leave a valid dose without an ID.
+          // Materialize only the authenticated patient's current, still-open
+          // window. The shared scheduler rejects doses added after their time.
+          if (actor.id === target.id && targetZone && todayStr === zonedParts(Date.now(), targetZone).date) {
+            const now = new Date();
+            for (const med of meds) {
+              const time = String(med.time_of_day || "").slice(0, 5);
+              const priorLog = logMap.get(`${med.med_id}_${time}`);
+              if (!/^\d{2}:\d{2}$/.test(time) ||
+                  (priorLog && ["TAKEN", "SKIPPED", "MISSED"].includes(String(priorLog.status || "").toUpperCase()))) continue;
+              const eligible = occurrencesThroughInstant([{
+                time_zone: targetZone, time_str: time, start_date: todayStr, end_date: todayStr,
+                schedule_effective_at: med.schedule_effective_at
+              }], now);
+              if (!eligible.some(dose => dose.eventType === "REMINDER" && dose.localDate === todayStr)) continue;
+              try {
+                await transact(db, async () => {
+                  const current = await findActiveScheduledMedication(db, med.med_id, todayStr, time);
+                  if (!current || Number(current.user_id) !== Number(target.id) ||
+                      Number(current.schedule_version ?? 1) !== Number(med.schedule_version ?? 1)) return;
+                  await upsertOccurrence(db, {
+                    medicationId: Number(med.med_id), userId: Number(target.id),
+                    scheduleVersion: Number(current.schedule_version ?? 1), localDate: todayStr,
+                    localTime: time, scheduledAtUtc: mysqlDateTime(resolveLocalOccurrence(todayStr, time, targetZone))
+                  });
+                });
+              } catch (error) {
+                if (!optionalTableMissing(error, "dose_occurrences")) throw error;
+              }
+            }
           }
 
           // Build an occurrence map for the same user+date so we can return
@@ -4853,15 +4888,30 @@ const worker = {
               new Error(`Cannot snooze a dose that is already ${row.state}`),
               { statusCode: 409 }
             );
-            const snoozeUntil = mysqlDateTime(new Date(Date.now() + minutes * 60_000));
+            const requestedUntil = new Date(Date.now() + minutes * 60_000);
+            const snoozeUntil = mysqlDateTime(requestedUntil);
             const [updated] = await db.query(
-              "UPDATE dose_occurrences SET snooze_until=?,updated_at=NOW(3) WHERE id=? AND state='PENDING' AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)",
-              [snoozeUntil, occurrenceId]
+              `UPDATE dose_occurrences SET snooze_until=LEAST(?,DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)),updated_at=NOW(3)
+               WHERE id=? AND user_id=? AND state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP(3)
+                 AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)
+                 AND EXISTS (SELECT 1 FROM medications m WHERE m.id=dose_occurrences.medication_id
+                   AND m.user_id=dose_occurrences.user_id AND m.active=1
+                   AND m.schedule_version=dose_occurrences.schedule_version
+                   AND m.start_date<=dose_occurrences.local_date
+                   AND (m.end_date IS NULL OR m.end_date>=dose_occurrences.local_date)
+                   AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id
+                     AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(dose_occurrences.local_time,'%H:%i'))
+                   AND NOT EXISTS (SELECT 1 FROM activities a WHERE a.user_id=m.user_id
+                     AND a.related_entity_type='MEDICATION' AND a.related_entity_id=m.id
+                     AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')
+                     AND a.created_at>dose_occurrences.scheduled_at_utc))`,
+              [snoozeUntil, occurrenceId, actor.id]
             );
             if (Number(updated.affectedRows) !== 1) throw Object.assign(
-              new Error("The one-hour dose deadline has passed"), { statusCode: 409 }
+              new Error("The dose deadline has passed or its schedule changed"), { statusCode: 409 }
             );
-            return { occurrenceId, snoozeUntil: new Date(Date.now() + minutes * 60_000).toISOString() };
+            const [saved] = await db.query("SELECT snooze_until FROM dose_occurrences WHERE id=?", [occurrenceId]);
+            return { occurrenceId, snoozeUntil: safeIsoDateTime(saved?.[0]?.snooze_until) || requestedUntil.toISOString() };
           });
           return json(result);
         } catch (error) {
@@ -5665,7 +5715,7 @@ const worker = {
             medicationId: Number(dose.medication_id), userId: Number(dose.user_id), scheduleVersion: Number(dose.schedule_version),
             localDate: scheduled.localDate, localTime: scheduled.localTime, scheduledAtUtc: mysqlDateTime(scheduled.scheduledAtUtc)
           });
-          const occurrenceDose = {
+          const occurrenceDose: any = {
             ...dose,
             occurrence_id: occurrenceId,
             local_date: scheduled.localDate,
@@ -5691,6 +5741,16 @@ const worker = {
           if (scheduled.eventType === "MISSED") {
             return await recordMissedOccurrence(db, occurrenceDose) ? occurrenceDose : null;
           }
+          try {
+            const [snoozeRows] = await query<any[]>(db, "SELECT snooze_until FROM dose_occurrences WHERE id=?", [occurrenceId]);
+            occurrenceDose.snooze_until = safeIsoDateTime(snoozeRows[0]?.snooze_until);
+          } catch (error) {
+            if (!columnMissing(error, "snooze_until")) throw error;
+          }
+          // Do not create a delivery claim while Snooze is active. A claim
+          // rejected by revalidation would be marked OBSOLETE and could not
+          // deliver the intended wake-up reminder later.
+          if (occurrenceDose.snooze_until && Date.parse(occurrenceDose.snooze_until) > now.getTime()) return null;
           return occurrenceDose;
         });
         if (delivery) await this.sendDoseNotification(env, db, delivery);
@@ -5912,7 +5972,8 @@ const worker = {
     const event: DeliveryOccurrence = {
       occurrenceId: Number(dose.occurrence_id), medicationId: Number(dose.medication_id), userId: Number(dose.user_id),
       scheduleVersion: Number(dose.schedule_version), localDate: String(dose.local_date), localTime: String(dose.time_str).slice(0, 5),
-      eventType: String(dose.event_type).toUpperCase() === "MISSED" ? "MISSED" : "REMINDER"
+      eventType: String(dose.event_type).toUpperCase() === "MISSED" ? "MISSED" : "REMINDER",
+      snoozeUntil: safeIsoDateTime(dose.snooze_until)
     };
     const eventId = notificationEventId(event);
     let missedClaim: Awaited<ReturnType<typeof claimMissedPush>> = null;

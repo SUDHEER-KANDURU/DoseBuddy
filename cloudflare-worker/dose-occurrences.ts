@@ -40,7 +40,7 @@ async function updateOccurrenceState(
     const assignments = state === "TAKEN"
       ? [...remaining].map(column => column === "taken_at" ? "taken_at=NOW(3)" : column === "missed_at" ? "missed_at=NULL" : "updated_at=NOW(3)")
       : state === "MISSED"
-      ? [...remaining].map(column => column === "missed_at" ? "missed_at=NOW(3)" : "updated_at=NOW(3)")
+      ? [...remaining].map(column => column === "missed_at" ? "missed_at=NOW(3)" : column === "snooze_until" ? "snooze_until=NULL" : "updated_at=NOW(3)")
       : [...remaining].map(column => column === "skipped_at" ? "skipped_at=NOW(3)" : "updated_at=NOW(3)");
     const set = [`state='${state}'`, ...assignments].join(",");
     try {
@@ -81,7 +81,7 @@ export async function upsertOccurrence(db: SqlConnection, occurrence: Occurrence
 }
 
 export async function markOccurrenceMissed(db: SqlConnection, occurrenceId: number): Promise<boolean> {
-  return updateOccurrenceState(db, "MISSED", occurrenceId, ["missed_at", "updated_at"],
+  return updateOccurrenceState(db, "MISSED", occurrenceId, ["missed_at", "snooze_until", "updated_at"],
     "state='PENDING' AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)<=UTC_TIMESTAMP(3)");
 }
 

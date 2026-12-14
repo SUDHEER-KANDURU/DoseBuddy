@@ -47,7 +47,7 @@ function authorized(path: string, token: string, method = "GET") {
   });
 }
 
-test("medicine_tracking table missing returns 200 with empty reminders (not 503)", async () => {
+test("medicine_tracking table missing returns a documented 503, not fabricated empty reminders", async () => {
   class MissingTrackingDb extends BaseDb {
     override async query(sql: string, values: unknown[] = []): Promise<any> {
       if (sql.includes("FROM medicine_tracking t")) throw noTableError("medicine_tracking");
@@ -57,11 +57,11 @@ test("medicine_tracking table missing returns 200 with empty reminders (not 503)
   const db = new MissingTrackingDb();
   const { accessToken } = await login(db);
   const response = await worker.fetch(authorized("/api/refill-reminders", accessToken), env(db));
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { reminders: [] });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json() as any).code, "STOCK_SCHEMA_UNAVAILABLE");
 });
 
-test("medicine_refill_reminders table missing returns 200 with empty reminders (not 503)", async () => {
+test("medicine_refill_reminders table missing returns a documented 503", async () => {
   class MissingRemindersDb extends BaseDb {
     override async query(sql: string, values: unknown[] = []): Promise<any> {
       if (sql.includes("FROM medicine_tracking t") && sql.includes("JOIN medications")) {
@@ -69,8 +69,8 @@ test("medicine_refill_reminders table missing returns 200 with empty reminders (
         // Return one tracking row to exercise further queries
         return [[{ medication_id: 7, user_id: 1, stock_enabled: 1, quantity: 5, unit: "TABLET",
           quantity_per_dose: 1, quantity_by_time: null, low_threshold: null, cycle: 1,
-          course_end_text: "2026-12-30", name: "Test", dosage: "1 tablet", instructions: null,
-          active: 1, schedule_start_text: "2026-12-01", schedule_end_text: "2026-12-31" }], undefined];
+          course_end_text: new Date(Date.now() + 86400000).toISOString().slice(0, 10), name: "Test", dosage: "1 tablet", instructions: null,
+          active: 1, schedule_start_text: "2026-12-01", schedule_end_text: "2027-12-31" }], undefined];
       }
       if (sql.includes("FROM medication_times WHERE medication_id=?")) return [[{ time_str: "09:00" }], undefined];
       if (sql.includes("FROM medicine_refill_reminders")) throw noTableError("medicine_refill_reminders");
@@ -80,8 +80,8 @@ test("medicine_refill_reminders table missing returns 200 with empty reminders (
   const db = new MissingRemindersDb();
   const { accessToken } = await login(db);
   const response = await worker.fetch(authorized("/api/refill-reminders", accessToken), env(db));
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { reminders: [] });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json() as any).code, "STOCK_SCHEMA_UNAVAILABLE");
 });
 
 test("both tables present but no reminders due returns empty list", async () => {

@@ -64,6 +64,7 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
   const context: any = {
     Date: Clock, Intl, currentUser: {id: 1, timeZone: "Asia/Kolkata"},
     medsCache: [{id: 2, name: "test", scheduleVersion: 1, scheduleEffectiveAt: "2026-12-05T11:30:00Z", times: ["09:00", "18:00"]}],
+    logs: [],
     _lastScheduledDate: "", _doseTimers: {}, MISSED_GRACE_MIN: 60,
     firedReminderKeys: new Set(), firedMissedAlertKeys: new Set(),
     _clearDoseTimers() {}, isMedicationActiveToday: () => true, getDoseStatus: () => "PENDING",
@@ -79,6 +80,29 @@ scheduleMedicineReminders();`, context);
   assert.deepEqual(timers.map(t => t.delay), [3600000, 7200000], "only 6 PM reminder and its one-hour deadline timer");
   timers[0].callback();
   assert.equal(alerts, 1);
+});
+
+test("foreground scheduler arms a saved Snooze wake before the original deadline", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const helpers = source.slice(source.indexOf("function reminderLocalParts("), source.indexOf("function triggerDoseNotification("));
+  const scheduler = source.slice(source.indexOf("function scheduleMedicineReminders("), source.indexOf("function _handleMissedDoseCheck("));
+  const fixed = Date.parse("2026-12-05T08:05:00Z");
+  class Clock extends Date { constructor(value?: any) { super(value === undefined ? fixed : value); } static now() { return fixed; } }
+  const timers: number[] = [];
+  const context: any = {
+    Date: Clock, Intl, currentUser: { id: 1, timeZone: "UTC" },
+    medsCache: [{ id: 2, name: "test", scheduleVersion: 1, times: ["08:00"] }],
+    logs: [{ medId: 2, date: "2026-12-05", time: "08:00", snooze_until: "2026-12-05T08:20:00.000Z" }],
+    _lastScheduledDate: "", _doseTimers: {}, MISSED_GRACE_MIN: 60,
+    firedReminderKeys: new Set(), firedMissedAlertKeys: new Set(),
+    _clearDoseTimers() {}, isMedicationActiveToday: () => true, getDoseStatus: () => "PENDING",
+    triggerDoseNotification() {}, _handleMissedDoseCheck() {}, renderDashboard: async () => {},
+    setTimeout: (_callback: Function, delay: number) => { timers.push(delay); return timers.length; },
+    console: { log() {}, warn() {}, error(message: string) { throw new Error(message); } }
+  };
+  runInNewContext(`${helpers}\n${scheduler}\nscheduleMedicineReminders();`, context);
+  assert.deepEqual(timers, [15 * 60_000, 55 * 60_000]);
 });
 
 test("dashboard removes late taking and treats each scheduled slot independently", async () => {

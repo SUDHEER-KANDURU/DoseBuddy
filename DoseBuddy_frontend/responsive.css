@@ -3178,3 +3178,6 @@ body.view-ai #ai-view > .ai-emergency-panel:not([hidden]) { flex: 0 1 auto; min-
   .quick-symptom-modal-box .modal-footer { position: static; }
 }
 
+/* Keep the optional Snooze action usable even in the compact phone cards. */
+#schedule-table tbody td:nth-child(6) .action-btn-snooze,
+#schedule-table tbody td:nth-child(6) .snooze-select { min-height: 44px; }

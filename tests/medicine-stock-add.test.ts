@@ -62,14 +62,14 @@ const basePayload = {
   times: ["09:00"]
 };
 
-test("tracking disabled: medicine creation succeeds with no medicine_stock_transactions SQL", async () => {
+test("tracking disabled: medicine creation never touches optional stock tables", async () => {
   const db = new BaseDb();
   const { accessToken } = await login(db);
   const response = await worker.fetch(addMedicine(accessToken, basePayload), env(db));
   assert.equal(response.status, 200);
   assert.equal(db.commits, 1);
-  assert.equal(db.calls.some(([sql]) => sql.startsWith("INSERT INTO medicine_stock_transactions")), false,
-    "must not write initial stock transaction when tracking is disabled");
+  assert.equal(db.calls.some(([sql]) => /medicine_tracking|medicine_stock_transactions|medicine_refill_reminders/.test(sql)), false,
+    "plain medicines must not depend on any optional stock table");
 });
 
 test("tracking enabled with all tables present and valid input: commits both medicine and tracking rows", async () => {

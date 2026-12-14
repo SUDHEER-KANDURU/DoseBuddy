@@ -92,6 +92,35 @@ test("processDueReminders finds due occurrences from the database alone (no HTTP
   } finally { mutableWorker.sendDoseNotification = originalSend; }
 });
 
+test("due discovery carries the saved Snooze time into its distinct reminder event", async () => {
+  const snoozeUntil = "2026-10-11T08:15:00.000Z";
+  const dueRow = {
+    medication_id: 2, user_id: 3, medication_name: "Medicine", dosage: "5mg",
+    start_date: "2026-10-11", end_date: "2026-10-11", schedule_version: 7,
+    time_zone: "UTC", time_str: "08:00"
+  };
+  const db: any = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM medications m JOIN medication_times")) return [[dueRow], undefined];
+      if (sql.includes("SELECT snooze_until FROM dose_occurrences")) return [[{ snooze_until: snoozeUntil }], undefined];
+      if (sql.includes("FROM intake_logs")) return [[], undefined];
+      return [{ affectedRows: 1, insertId: 1 }, undefined];
+    },
+    beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, end: async () => {}
+  };
+  const mutableWorker: any = worker;
+  const originalSend = mutableWorker.sendDoseNotification;
+  let sentDose: any;
+  mutableWorker.sendDoseNotification = async (_env: unknown, _db: unknown, dose: any) => { sentDose = dose; };
+  try {
+    const env = { TEST_DB_FACTORY: async () => db } as any;
+    await worker.processDueReminders(env, new Date("2026-10-11T08:10:00Z"));
+    assert.equal(sentDose, undefined, "an active Snooze must not create a delivery claim");
+    await worker.processDueReminders(env, new Date("2026-10-11T08:16:00Z"));
+    assert.equal(sentDose.snooze_until, snoozeUntil);
+  } finally { mutableWorker.sendDoseNotification = originalSend; }
+});
+
 test("two concurrent sends for the same occurrence yield exactly one provider POST and one SENT", async () => {
   const fixture = await webPushFixture();
   const originalFetch = globalThis.fetch;

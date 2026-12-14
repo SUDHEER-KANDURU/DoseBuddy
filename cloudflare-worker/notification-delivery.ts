@@ -9,6 +9,7 @@ export interface DeliveryOccurrence {
   localDate: string;
   localTime: string;
   eventType: NotificationEventType;
+  snoozeUntil?: string | null;
 }
 
 export interface DeliveryClaim {
@@ -39,7 +40,8 @@ export const DELIVERY_MAX_RETRIES = 3;
 type QueryDb = { query(sql: string, values: unknown[]): Promise<[any, unknown]> };
 
 export function notificationEventId(event: DeliveryOccurrence): string {
-  return [event.eventType, event.userId, event.medicationId, event.scheduleVersion, event.localDate, event.localTime].join(":");
+  const base = [event.eventType, event.userId, event.medicationId, event.scheduleVersion, event.localDate, event.localTime].join(":");
+  return event.eventType === "REMINDER" && event.snoozeUntil ? `${base}:SNOOZE:${event.snoozeUntil}` : base;
 }
 
 /** Canonical OS-level notification `tag` shared by the foreground and background paths.
@@ -60,6 +62,13 @@ export function missedNotificationBody(name: string, dosage: string, date: strin
   return `You missed ${name.slice(0, 150)} — ${dosage.slice(0, 100)}, scheduled for ${displayTime} on ${date}.`;
 }
 
+export function reminderNotificationBody(name: string, dosage: string, time: string): string {
+  const [hours, minutes] = time.slice(0, 5).split(":").map(Number);
+  const displayTime = Number.isFinite(hours) && Number.isFinite(minutes)
+    ? `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}` : time;
+  return `${name.slice(0, 150)} — ${dosage.slice(0, 100)}. Your scheduled dose is due at ${displayTime}.`;
+}
+
 /** Build the Web Push payload without asset URLs the frontend does not ship.
  * The service worker supplies its bundled fallback icon and badge when omitted.
  */
@@ -68,8 +77,8 @@ export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: Do
   const tag = canonicalDoseTag(event.userId, event.medicationId, event.localDate, event.localTime);
   if (event.eventType === "REMINDER") {
     return {
-      title: "DoseBuddy - Medication Reminder",
-      body: "A scheduled dose is due. Open DoseBuddy to review it.",
+      title: "DoseBuddy – Medication Reminder",
+      body: reminderNotificationBody(dose.medicationName, dose.dosage, event.localTime),
       tag,
       data: { type: "dose-reminder", doseId: eventId, userId: event.userId, medicationId: event.medicationId, url: "/" },
       expiresAt: Date.now() + 300000,

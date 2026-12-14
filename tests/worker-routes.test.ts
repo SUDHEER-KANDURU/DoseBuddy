@@ -371,7 +371,7 @@ test("symptom detail rejects a missing or non-numeric symptom ID", async () => {
   const db = new RouteDbAdapter();
   const { accessToken } = await login(db);
   const nanResponse = await worker.fetch(authorized("/api/quick-symptoms/abc", accessToken), env(db));
-  assert.equal(nanResponse.status, 404, "non-numeric ID falls through to 404");
+  assert.equal(nanResponse.status, 400, "non-numeric ID is invalid input");
   const zeroResponse = await worker.fetch(authorized("/api/quick-symptoms/0", accessToken), env(db));
   assert.equal(zeroResponse.status, 400, "zero ID rejected with 400");
 });
@@ -677,6 +677,41 @@ test("today logs degrade gracefully when dose_occurrences lacks snooze_until col
     occurrence_state: "PENDING",
     snooze_until: null
   }]);
+});
+
+test("today read materializes a current pending occurrence for Snooze when Cron has not run", async () => {
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const time = now.toISOString().slice(11, 16);
+  class PendingDoseDb extends RouteDbAdapter {
+    inserted = false;
+    scheduleEffectiveAt: Date = new Date(now.getTime() - 86_400_000);
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.includes("FROM medications m JOIN medication_times") && sql.includes("m.user_id=?"))
+        return [[{ med_id: 7, med_name: "Current med", dosage: "5mg", schedule_version: 3,
+          schedule_effective_at: this.scheduleEffectiveAt, time_of_day: `${time}:00` }], undefined];
+      if (sql.startsWith("SELECT id, medication_id, DATE_FORMAT(date")) return [[], undefined];
+      if (sql.includes("SELECT id FROM dose_occurrences") && sql.includes("FOR UPDATE")) return [[], undefined];
+      if (sql.startsWith("INSERT INTO dose_occurrences")) { this.inserted = true; return [{ insertId: 91, affectedRows: 1 }, undefined]; }
+      if (sql.includes("SELECT id AS occurrence_id") && sql.includes("FROM dose_occurrences"))
+        return [this.inserted ? [{ occurrence_id: 91, medication_id: 7, local_time: time, state: "PENDING", snooze_until: null }] : [], undefined];
+      return super.query(sql, values);
+    }
+  }
+  const db = new PendingDoseDb();
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized(`/api/logs/today/1?date=${today}`, accessToken), env(db));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json() as any[])[0].occurrence_id, 91);
+  assert.equal(db.inserted, true);
+
+  const addedAfterSlot = new PendingDoseDb();
+  addedAfterSlot.scheduleEffectiveAt = new Date(now.getTime() + 60_000);
+  const laterSession = await login(addedAfterSlot);
+  const lateResponse = await worker.fetch(authorized(`/api/logs/today/1?date=${today}`, laterSession.accessToken), env(addedAfterSlot));
+  assert.equal(lateResponse.status, 200);
+  assert.equal((await lateResponse.json() as any[])[0].occurrence_id, null);
+  assert.equal(addedAfterSlot.inserted, false, "a past slot added later must not become a new occurrence");
 });
 
 test("today logs returns HTTP 200 with empty array when user has zero scheduled medications even if snooze_until is missing", async () => {

@@ -931,18 +931,20 @@ p  { color: var(--text-secondary); }
 .action-btn-take     { background: var(--success-light); color: var(--success); border-color: #bbf7d0; }
 .action-btn-disabled { background: var(--border-light);  color: var(--text-muted); cursor: default; border-color: var(--border); }
 .action-btn-delete   { background: var(--danger-light);  color: var(--danger); border-color: #fecaca; }
-.action-btn-skip     { background: var(--warning-light); color: var(--warning); border-color: #fcd34d; }
-.action-btn-skip:hover:not(:disabled) { background: var(--warning); color: #fff; }
+.action-btn-snooze   { background: var(--warning-light); color: var(--warning); border-color: var(--warning); }
+.action-btn-snooze:hover:not(:disabled) { background: var(--warning); color: #fff; }
 
 .dose-action-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .snooze-select {
   font-size: 0.8rem; padding: 4px 6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   border: 1px solid var(--border);
   background: var(--surface); color: var(--text-primary);
   cursor: pointer;
 }
 .snooze-select:hover { border-color: var(--warning); }
+.schedule-table .action-btn-snooze,
+.schedule-table .snooze-select { min-height: 44px; }
 .snooze-badge {
   display: inline-flex; align-items: center; margin-left: 6px;
   font-size: 0.68rem; font-weight: 600; color: var(--warning);
@@ -2552,7 +2554,7 @@ body.dark-mode .status-skipped::before { background: #fbbf24; }
 body.dark-mode .action-btn-take     { background: rgba(34,197,94,0.15);  color: #4ade80; border-color: rgba(34,197,94,0.25); }
 body.dark-mode .action-btn-delete   { background: rgba(239,68,68,0.15);  color: #f87171; border-color: rgba(239,68,68,0.25); }
 body.dark-mode .action-btn-disabled { background: rgba(255,255,255,0.05); color: var(--text-muted); border-color: var(--border); }
-body.dark-mode .action-btn-skip { background: rgba(245,158,11,0.15); color: #fbbf24; border-color: rgba(245,158,11,0.25); }
+body.dark-mode .action-btn-snooze { background: rgba(245,158,11,0.15); color: #fbbf24; border-color: rgba(245,158,11,0.4); }
 
 body.dark-mode .greeting-row {
   background: linear-gradient(135deg, #1a1a1a 0%, #111111 60%, #0a0a0a 100%);
@@ -2882,10 +2884,11 @@ input:focus-visible, select:focus-visible { outline: none; border-color: var(--p
   }
   .schedule-table .snooze-select {
     width: 100%;
-    min-height: 28px;
+    min-height: 44px;
     text-align: center;
     box-sizing: border-box;
   }
+  .schedule-table .action-btn-snooze { min-height: 44px; }
 }
 
 @media (max-width: 480px) {

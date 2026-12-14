@@ -223,11 +223,16 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     const [intakeOccurrenceColumns]: any = await db.query("SELECT COLUMN_NAME AS column_name,IS_NULLABLE AS is_nullable FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='intake_logs' AND column_name='occurrence_id'");
     assert.deepEqual(intakeOccurrenceColumns, [{ column_name: "occurrence_id", is_nullable: "YES" }]);
     const [inserted]: any = await db.query("INSERT INTO dose_occurrences (medication_id,user_id,schedule_version,local_date,local_time,scheduled_at_utc,state) VALUES (1,1,1,'2026-06-01','08:00:00','2026-06-01 08:00:00.000','PENDING')");
+    await db.query("UPDATE dose_occurrences SET snooze_until=LEAST(?,DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)) WHERE id=?",
+      ["2026-06-01 10:00:00.000", inserted.insertId]);
+    const [[capped]]: any = await db.query("SELECT DATE_FORMAT(snooze_until,'%Y-%m-%d %H:%i:%s') AS until_text FROM dose_occurrences WHERE id=?", [inserted.insertId]);
+    assert.equal(capped.until_text, "2026-06-01 09:00:00", "snooze must stop at the original one-hour deadline");
     assert.equal(await markOccurrenceMissed(db as any, inserted.insertId), true);
-    const [missed]: any = await db.query("SELECT state,taken_at,missed_at FROM dose_occurrences WHERE id=?", [inserted.insertId]);
+    const [missed]: any = await db.query("SELECT state,taken_at,missed_at,snooze_until FROM dose_occurrences WHERE id=?", [inserted.insertId]);
     assert.equal(missed[0].state, "MISSED");
     assert.equal(missed[0].taken_at, null);
     assert.notEqual(missed[0].missed_at, null);
+    assert.equal(missed[0].snooze_until, null, "a MISSED dose must not retain an actionable snooze");
     assert.equal(await markOccurrenceTaken(db as any, inserted.insertId), false, "MISSED is terminal");
     const [taken]: any = await db.query("SELECT state,taken_at,missed_at FROM dose_occurrences WHERE id=?", [inserted.insertId]);
     assert.equal(taken[0].state, "MISSED");

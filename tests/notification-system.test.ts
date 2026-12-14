@@ -21,7 +21,8 @@ test("reminder and missed push payloads leave icons to the service worker fallba
   assert.equal("badge" in missed, false);
 
   const reminder = buildDoseNotificationPayload({ ...event, eventType: "REMINDER" }, { medicationName: "Medicine", dosage: "5mg" });
-  assert.equal(reminder.title, "DoseBuddy - Medication Reminder");
+  assert.equal(reminder.title, "DoseBuddy – Medication Reminder");
+  assert.equal(reminder.body, "Medicine — 5mg. Your scheduled dose is due at 8:00 AM.");
   assert.equal("icon" in reminder, false);
   assert.equal("badge" in reminder, false);
 });

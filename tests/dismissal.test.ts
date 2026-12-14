@@ -72,7 +72,7 @@ test("reminder does not exist (affectedRows=0): returns 404", async () => {
   assert.ok(body.message);
 });
 
-test("medicine_refill_reminders table missing: returns 404 (not 500)", async () => {
+test("medicine_refill_reminders table missing: returns a documented 503", async () => {
   class MissingTableDb extends BaseDb {
     override async query(sql: string, values: unknown[] = []): Promise<any> {
       if (sql.startsWith("UPDATE medicine_refill_reminders SET dismissed_at")) {
@@ -85,9 +85,9 @@ test("medicine_refill_reminders table missing: returns 404 (not 500)", async () 
   const db = new MissingTableDb();
   const { accessToken } = await login(db);
   const response = await worker.fetch(dismissRequest(45, accessToken), env(db));
-  assert.equal(response.status, 404, "missing table must return 404 not 500");
+  assert.equal(response.status, 503);
   const body = await response.json() as any;
-  assert.ok(body.message);
+  assert.equal(body.code, "STOCK_SCHEMA_UNAVAILABLE");
 });
 
 test("repeated dismissal is idempotent: second POST on already-dismissed reminder returns { dismissed: true }", async () => {

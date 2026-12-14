@@ -37,16 +37,25 @@ test("ledger identity (doseId) still carries the schedule-version event id", () 
   assert.ok(!reminder.tag.includes("7"));
 });
 
+test("a snoozed reminder gets one new delivery identity without changing the dose tag", () => {
+  const original = buildDoseNotificationPayload({ ...base, scheduleVersion: 7, eventType: "REMINDER" }, dose);
+  const snoozed = buildDoseNotificationPayload({ ...base, scheduleVersion: 7, eventType: "REMINDER", snoozeUntil: "2026-10-11T08:15:00.000Z" }, dose);
+  const repeated = buildDoseNotificationPayload({ ...base, scheduleVersion: 7, eventType: "REMINDER", snoozeUntil: "2026-10-11T08:15:00.000Z" }, dose);
+  assert.notEqual(snoozed.data.doseId, original.data.doseId);
+  assert.equal(snoozed.data.doseId, repeated.data.doseId);
+  assert.equal(snoozed.tag, original.tag);
+});
+
 test("colon is stripped from HH:MM regardless of a passed-in longer time string", () => {
   assert.equal(workerTag(3, 2, "2026-10-11", "08:00:00"), "dose-3-2-2026-10-11-0800");
   assert.equal(frontendTag(3, 2, "2026-10-11", "08:00:00"), "dose-3-2-2026-10-11-0800");
 });
 
 
-test("reminders stay generic while missed-dose pushes include the requested details and bounded expiry", () => {
+test("reminder and missed-dose pushes include the scheduled medicine details and bounded expiry", () => {
   for (const eventType of ["REMINDER", "MISSED"] as const) {
     const payload = buildDoseNotificationPayload({...base, scheduleVersion:1, eventType}, {medicationName:"Private medicine", dosage:"Private dosage"});
-    if (eventType === "REMINDER") assert.equal(JSON.stringify(payload).includes("Private"), false);
+    if (eventType === "REMINDER") assert.equal(payload.body, "Private medicine — Private dosage. Your scheduled dose is due at 8:00 AM.");
     else assert.match(payload.body, /Private medicine.*Private dosage.*8:00 AM.*2026-10-11/);
     assert.ok(payload.expiresAt > Date.now());
     assert.ok(payload.expiresAt <= Date.now() + (eventType === "REMINDER" ? 300000 : 86400000));
