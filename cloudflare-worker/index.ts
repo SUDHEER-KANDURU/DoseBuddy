@@ -3603,22 +3603,38 @@ const worker = {
       // endpoint intentionally has no userId parameter, so a caller cannot
       // substitute another account's records in a report URL.
       if (path === "/api/health-reports" && request.method === "GET") {
-        const from = url.searchParams.get("from") || "";
+        let from = url.searchParams.get("from") || "";
         const to = url.searchParams.get("to") || "";
+        const allTime = from === "all";
         const validDate = (value: string) => {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
           const [year, month, day] = value.split("-").map(Number);
           const check = new Date(Date.UTC(year, month - 1, day));
           return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day;
         };
-        if (!validDate(from) || !validDate(to) || from > to) {
+        if ((!allTime && !validDate(from)) || !validDate(to) || (!allTime && from > to)) {
           return json({ message: "Provide a valid date range using YYYY-MM-DD with start on or before end." }, 400);
         }
 
         const zone = canonicalTimeZone(actor.time_zone) || "UTC";
         const today = zonedParts(Date.now(), zone).date;
+        if (allTime) {
+          const candidates: string[] = [];
+          for (const [table, column] of [["medications", "start_date"], ["intake_logs", "date"], ["symptom_entries", "onset_at"], ["vital_records", "recorded_at"], ["bmi_records", "created_at"]]) {
+            try {
+              const [rows] = await query<Json[]>(env, `SELECT MIN(${column}) AS first_record FROM ${table} WHERE ${table === "intake_logs" ? "marker_user_id" : "user_id"}=?`, [actor.id]);
+              const firstValue = rows[0]?.first_record;
+              const firstInstant = ["symptom_entries", "vital_records", "bmi_records"].includes(table) ? safeIsoDateTime(firstValue) : null;
+              const first = firstInstant ? zonedParts(new Date(firstInstant).getTime(), zone).date : safeIsoDate(firstValue);
+              if (first && first <= to) candidates.push(first);
+            } catch (error) {
+              if (!optionalTableMissing(error, table)) throw error;
+            }
+          }
+          from = candidates.sort()[0] || to;
+        }
         const dayCount = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
-        if (to > today || dayCount > 366) {
+        if (to > today || (!allTime && dayCount > 366)) {
           return json({ message: "Report dates cannot be in the future and the range cannot exceed 366 days." }, 400);
         }
 
@@ -3628,11 +3644,11 @@ const worker = {
         const onsetToUtc = localToSqlUtc(nextDate);
         const dateNotes: string[] = [];
         const [medicationRows] = await query<Json[]>(env,
-          "SELECT m.id,m.name,m.dosage,m.start_date,m.end_date,GROUP_CONCAT(TIME_FORMAT(mt.time_of_day,'%H:%i') ORDER BY mt.time_of_day SEPARATOR ',') AS scheduled_times FROM medications m LEFT JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL) GROUP BY m.id",
+          "SELECT m.id,m.name,m.dosage,m.instructions,m.start_date,m.end_date,GROUP_CONCAT(TIME_FORMAT(mt.time_of_day,'%H:%i') ORDER BY mt.time_of_day SEPARATOR ',') AS scheduled_times FROM medications m LEFT JOIN medication_times mt ON mt.medication_id=m.id WHERE m.user_id=? AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL) GROUP BY m.id",
           [actor.id, to, from]);
 
         const medications = medicationRows.map(row => ({
-          id: Number(row.id), name: String(row.name || "Medication"), dosage: row.dosage || null,
+          id: Number(row.id), name: String(row.name || "Medication"), dosage: row.dosage || null, instructions: row.instructions || null,
           startDate: safeIsoDate(row.start_date), endDate: safeIsoDate(row.end_date),
           times: typeof row.scheduled_times === "string" ? row.scheduled_times.split(",").filter(Boolean) : []
         }));
@@ -3649,6 +3665,50 @@ const worker = {
         const [doseRows] = await query<Json[]>(env,
           "SELECT l.id,DATE_FORMAT(l.date,'%Y-%m-%d') AS date,TIME_FORMAT(l.time,'%H:%i') AS time,l.medication_id AS medicationId,m.name AS medicineName,m.dosage,l.status FROM intake_logs l LEFT JOIN medications m ON m.id=l.medication_id AND m.user_id=l.marker_user_id WHERE l.marker_user_id=? AND l.date BETWEEN ? AND ? ORDER BY l.date,l.time,l.id",
           [actor.id, from, to]);
+        // Current-day schedule is a separate, read-only snapshot. It includes
+        // upcoming doses that have no intake log or materialized occurrence yet.
+        const [todayMedicationRows] = await query<Json[]>(env,
+          `SELECT m.id,m.name,m.dosage,m.instructions,m.schedule_version,TIME_FORMAT(mt.time_of_day,'%H:%i') AS scheduled_time,
+            (SELECT MAX(a.created_at) FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION'
+              AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')) AS schedule_effective_at
+           FROM medications m JOIN medication_times mt ON mt.medication_id=m.id
+           WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL) ORDER BY mt.time_of_day,m.id`,
+          [actor.id, today, today]);
+        const [todayLogRows] = await query<Json[]>(env,
+          "SELECT medication_id,TIME_FORMAT(time,'%H:%i') AS scheduled_time,status FROM intake_logs WHERE marker_user_id=? AND date=?",
+          [actor.id, today]);
+        let todayOccurrenceRows: Json[] = [];
+        try {
+          [todayOccurrenceRows] = await query<Json[]>(env,
+            "SELECT medication_id,schedule_version,TIME_FORMAT(local_time,'%H:%i') AS scheduled_time,state,snooze_until FROM dose_occurrences WHERE user_id=? AND local_date=?",
+            [actor.id, today]);
+        } catch (error) {
+          if (columnMissing(error, "snooze_until")) {
+            [todayOccurrenceRows] = await query<Json[]>(env,
+              "SELECT medication_id,schedule_version,TIME_FORMAT(local_time,'%H:%i') AS scheduled_time,state FROM dose_occurrences WHERE user_id=? AND local_date=?",
+              [actor.id, today]);
+          } else if (!optionalTableMissing(error, "dose_occurrences")) throw error;
+        }
+        const todayLogMap = new Map(todayLogRows.map(row => [`${row.medication_id}:${row.scheduled_time}`, String(row.status || "").toUpperCase()]));
+        const todayOccurrenceMap = new Map(todayOccurrenceRows.map(row => [`${row.medication_id}:${row.scheduled_time}:${row.schedule_version ?? 1}`, row]));
+        const nowInstant = Date.now();
+        const todayMedicines = todayMedicationRows.map(row => {
+          const time = String(row.scheduled_time || "").slice(0, 5);
+          const key = `${row.id}:${time}`;
+          const occurrence = todayOccurrenceMap.get(`${key}:${row.schedule_version ?? 1}`);
+          const occurrenceState = String(occurrence?.state || "").toUpperCase();
+          const logState = todayLogMap.get(key) || "";
+          const storedState = ["TAKEN", "MISSED", "SKIPPED"].includes(occurrenceState) ? occurrenceState : logState;
+          const scheduledAt = resolveLocalOccurrence(today, time, zone).getTime();
+          if (!occurrence && !logState && row.schedule_effective_at &&
+              scheduledAt < new Date(safeIsoDateTime(row.schedule_effective_at) || "").getTime()) return null;
+          let status = ["TAKEN", "MISSED", "SKIPPED"].includes(storedState) ? storedState
+            : nowInstant < scheduledAt ? "UPCOMING"
+            : nowInstant >= scheduledAt + 60 * 60_000 ? "MISSED" : "PENDING";
+          if (status === "PENDING" && occurrence?.snooze_until && new Date(safeIsoDateTime(occurrence.snooze_until) || "").getTime() > nowInstant) status = "SNOOZED";
+          return { medicationId: Number(row.id), name: String(row.name || ""), dosage: row.dosage || null,
+            instructions: row.instructions || null, scheduledTime: time, status };
+        }).filter((dose): dose is NonNullable<typeof dose> => dose !== null);
         const counts = { taken: 0, skipped: 0, missed: 0 };
         const dailyMap = new Map<string, { taken: number; skipped: number; missed: number }>();
         for (const row of doseRows) {
@@ -3670,8 +3730,24 @@ const worker = {
           daily.push({ date, scheduled: dayScheduled, ...day,
             pending: Math.max(0, dayScheduled - day.taken - day.skipped - day.missed) });
         }
+        const trendGranularity = allTime && dayCount > 366 ? "month" : "day";
+        const trend = trendGranularity === "month" ? [...daily.reduce((months, day) => {
+          const key = day.date.slice(0, 7);
+          const month = months.get(key) || { date: key, scheduled: 0, taken: 0, skipped: 0, missed: 0, pending: 0 };
+          for (const field of ["scheduled", "taken", "skipped", "missed", "pending"] as const) month[field] += day[field];
+          months.set(key, month);
+          return months;
+        }, new Map<string, { date: string; scheduled: number; taken: number; skipped: number; missed: number; pending: number }>()).values()] : daily;
 
-        dateNotes.push("Legacy symptom diary records are not included in health reports after removal of the diary feature.");
+        let symptoms: Json[] = [];
+        try {
+          [symptoms] = await query<Json[]>(env,
+            "SELECT symptom,severity,onset_at,notes FROM symptom_entries WHERE user_id=? AND onset_at>=? AND onset_at<? ORDER BY onset_at",
+            [actor.id, onsetFromUtc, onsetToUtc]);
+        } catch (error) {
+          if (!optionalTableMissing(error, "symptom_entries")) throw error;
+          dateNotes.push("Symptom records are unavailable because the symptom table is not installed.");
+        }
 
         let vitals: Json[] = [];
         try {
@@ -3707,13 +3783,17 @@ const worker = {
           generatedAtUtc: new Date().toISOString(),
           from,
           to,
+          todayDate: today,
+          todayTimeZone: zone,
+          todayMedicines,
           medications: medications.map(medication => ({ ...medication, schedule: medication.times })),
           doseSummary: {
             scheduled, taken: counts.taken, skipped: counts.skipped, missed: counts.missed,
             pending: Math.max(0, scheduled - completed),
             adherencePercentage: completed ? Math.round((counts.taken * 1000) / completed) / 10 : 0
           },
-          dailyTrend: daily,
+          dailyTrend: trend,
+          trendGranularity,
           doseHistory: doseRows.map(row => ({
             date: String(row.date || ""),
             time: String(row.time || ""),
@@ -3721,6 +3801,8 @@ const worker = {
             dosage: row.dosage || null,
             status: String(row.status || "").toUpperCase()
           })),
+          symptoms: symptoms.map(row => ({ symptom: String(row.symptom || ""), severity: row.severity == null ? null : Number(row.severity),
+            onsetAt: safeIsoDateTime(row.onset_at), notes: row.notes || null })),
           vitals: vitals.map(row => ({
             recordedAt: safeIsoDateTime(row.recorded_at),
             bpSystolic: row.bp_systolic == null ? null : Number(row.bp_systolic),

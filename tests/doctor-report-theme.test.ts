@@ -10,6 +10,6 @@ test("doctor report controls and preview use theme-aware colors", async () => {
   assert.match(css, /\.doctor-preview-table-wrap th\s*\{[^}]*color:\s*var\(--text-primary/);
   assert.match(css, /\.doctor-preview-stats\s*\{[^}]*background:\s*var\(--bg-secondary/);
   assert.match(css, /\.doctor-preview-stats\s*\{[^}]*color:\s*var\(--text-primary/);
-  assert.match(css, /body\.dark-mode \.doctor-report-builder\s*\{\s*color-scheme:\s*dark/);
+  assert.match(css, /body\.dark-mode \.doctor-report-box\s*\{\s*color-scheme:\s*dark/);
   assert.doesNotMatch(css, /var\(--surface-muted,#f5f7f7\)/);
 });

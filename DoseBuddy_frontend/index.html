@@ -1415,42 +1415,15 @@
                     </div>
                     <!-- Export controls -->
                     <div class="export-controls" id="reports-export-controls">
-                        <button class="export-btn export-btn-pdf" id="export-reports-pdf" title="Export PDF report">
+                        <button class="export-btn export-btn-pdf" id="export-reports-pdf" type="button" aria-haspopup="dialog" aria-controls="doctor-report-modal">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
-                            Analytics PDF
+                            Doctor Health Report
                         </button>
                     </div>
                 </div>
             </div>
 
-            <section class="card doctor-report-builder" aria-labelledby="doctor-report-title">
-                <div class="doctor-report-builder-heading">
-                    <div>
-                        <h3 id="doctor-report-title">Doctor-ready health report</h3>
-                        <p>Preview your recorded health information before downloading or sharing it.</p>
-                    </div>
-                </div>
-                <div class="doctor-report-controls">
-                    <label for="doctor-report-period">Reporting period</label>
-                    <select id="doctor-report-period">
-                        <option value="7">Last 7 days</option>
-                        <option value="30">Last 30 days</option>
-                        <option value="90">Last 3 months</option>
-                        <option value="custom">Custom date range</option>
-                    </select>
-                    <div id="doctor-report-custom-range" class="doctor-report-custom-range" hidden>
-                        <label for="doctor-report-from">From</label><input id="doctor-report-from" type="date">
-                        <label for="doctor-report-to">To</label><input id="doctor-report-to" type="date">
-                    </div>
-                    <button type="button" class="secondary-btn" id="preview-health-report">Preview report</button>
-                    <button type="button" class="export-btn export-btn-pdf" id="download-health-report">Download PDF</button>
-                    <button type="button" class="secondary-btn" id="share-health-report">Share</button>
-                </div>
-                <p id="doctor-report-status" class="doctor-report-status" role="status" aria-live="polite">Choose a period and preview your report.</p>
-                <div id="doctor-report-preview" class="doctor-report-preview" aria-live="polite">
-                    <p class="doctor-report-empty">Your private report preview will appear here.</p>
-                </div>
-            </section>
+            <!-- Report configuration lives in the dialog below; chart filters remain independent. -->
 
             <!-- Overview Statistics Cards — Row 1: 4 cards -->
             <div class="adash-stats-row" id="adash-stats-row">
@@ -2491,6 +2464,52 @@
     </div>
 </div>
 
+<div id="doctor-report-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="doctor-report-title" aria-describedby="doctor-report-subtitle" aria-hidden="true">
+    <div class="modal-box doctor-report-box">
+        <div class="modal-header">
+            <div>
+                <h2 class="modal-title" id="doctor-report-title">Generate Doctor Health Report</h2>
+                <p class="modal-subtitle" id="doctor-report-subtitle">Configure the information you want included in your report.</p>
+            </div>
+            <button class="modal-close" type="button" data-modal="doctor-report-modal" aria-label="Close doctor health report">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="doctor-report-controls">
+                <label for="doctor-report-period">Reporting period</label>
+                <select id="doctor-report-period">
+                    <option value="7">Last 7 days</option>
+                    <option value="30">Last 30 days</option>
+                    <option value="90">Last 90 days</option>
+                    <option value="all">All time</option>
+                    <option value="custom">Custom date range</option>
+                </select>
+                <div id="doctor-report-custom-range" class="doctor-report-custom-range" hidden>
+                    <label for="doctor-report-from">From</label><input id="doctor-report-from" type="date">
+                    <label for="doctor-report-to">To</label><input id="doctor-report-to" type="date">
+                </div>
+            </div>
+            <fieldset class="doctor-report-sections">
+                <legend>Include in report</legend>
+                <label><input type="checkbox" data-report-section="profile" checked> Patient profile</label>
+                <label><input type="checkbox" data-report-section="medications" checked> Medication list and instructions</label>
+                <label><input type="checkbox" data-report-section="schedule" checked> Medication schedule</label>
+                <label><input type="checkbox" data-report-section="today" checked> Today's Medicines (current-day snapshot)</label>
+                <label><input type="checkbox" data-report-section="history" checked> Dose history</label>
+                <label><input type="checkbox" data-report-section="summary" checked> Taken, missed and skipped summaries</label>
+                <label><input type="checkbox" data-report-section="symptoms" checked> Recorded symptoms and severity</label>
+                <label><input type="checkbox" data-report-section="vitals" checked> Vitals and BMI</label>
+                <label><input type="checkbox" data-report-section="trends" checked> Recorded trends</label>
+            </fieldset>
+            <p id="doctor-report-status" class="doctor-report-status" role="status" aria-live="polite">Choose a period and preview your report.</p>
+            <div id="doctor-report-preview" class="doctor-report-preview" aria-live="polite" hidden></div>
+        </div>
+        <div class="modal-footer doctor-report-actions">
+            <button type="button" class="modal-btn-secondary" id="preview-health-report">Preview Report</button>
+            <button type="button" class="modal-btn-primary" id="download-health-report" disabled>Download PDF</button>
+            <button type="button" class="modal-btn-secondary" id="share-health-report" disabled>Share</button>
+        </div>
+    </div>
+</div>
 <div id="modal-backdrop" class="modal-backdrop" aria-hidden="true"></div>
 
 <!-- Past Conversations Modal (DoseBuddy Signature Cream Style) -->

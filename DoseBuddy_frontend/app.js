@@ -10146,6 +10146,7 @@ function closeModal(id) {
 
 function closeAllModals() {
     if (document.getElementById("modal-delete-conversation")?.classList.contains("modal-open")) return;
+    if (document.getElementById("doctor-report-modal")?.classList.contains("modal-open") && doctorReportDirty) return;
     document.querySelectorAll(".modal.modal-open").forEach(m => {
         if (m.dataset.submitting !== "true") {
             m.classList.remove("modal-open");
@@ -12642,10 +12643,38 @@ async function fetchAllHistoryPages(userId, maxRecords = 5000) {
 }
 
 let doctorHealthReport = null;
+let doctorReportDirty = false;
+let doctorReportRequest = 0;
+function doctorReportSections() {
+    return Object.fromEntries(Array.from(document.querySelectorAll("[data-report-section]"), input => [input.dataset.reportSection, input.checked]));
+}
+function invalidateDoctorHealthReport() {
+    doctorReportRequest++;
+    doctorHealthReport = null;
+    doctorReportDirty = true;
+    const preview = document.getElementById("doctor-report-preview");
+    if (preview) { preview.replaceChildren(); preview.hidden = true; }
+    for (const id of ["download-health-report", "share-health-report"]) {
+        const action = document.getElementById(id);
+        if (action) action.disabled = true;
+    }
+    const status = document.getElementById("doctor-report-status");
+    if (status) status.textContent = "Configuration changed. Preview the report to update it.";
+}
 function setupDoctorHealthReport() {
     const period = document.getElementById("doctor-report-period");
     const custom = document.getElementById("doctor-report-custom-range");
-    period?.addEventListener("change", () => { custom.hidden = period.value !== "custom"; doctorHealthReport = null; });
+    document.getElementById("export-reports-pdf")?.addEventListener("click", () => {
+        const today = doctorReportTodayDate();
+        for (const id of ["doctor-report-from", "doctor-report-to"]) document.getElementById(id).max = today;
+        openModal("doctor-report-modal");
+    });
+    document.getElementById("doctor-report-modal")?.addEventListener("click", event => {
+        if (event.target === event.currentTarget && !doctorReportDirty) closeModal("doctor-report-modal");
+    });
+    period?.addEventListener("change", () => { custom.hidden = period.value !== "custom"; invalidateDoctorHealthReport(); });
+    for (const id of ["doctor-report-from", "doctor-report-to"]) document.getElementById(id)?.addEventListener("change", invalidateDoctorHealthReport);
+    document.querySelectorAll("[data-report-section]").forEach(input => input.addEventListener("change", invalidateDoctorHealthReport));
     document.getElementById("preview-health-report")?.addEventListener("click", loadDoctorHealthReport);
     document.getElementById("download-health-report")?.addEventListener("click", downloadDoctorHealthReport);
     document.getElementById("share-health-report")?.addEventListener("click", shareDoctorHealthReport);
@@ -12666,12 +12695,8 @@ function doctorReportRange() {
         if ((selectedEnd - start) / 86400000 > 365) throw new Error("Choose a range of 366 days or less.");
         return {from:fromValue,to:toValue};
     }
-    if (period === "90") {
-        const year=end.getUTCFullYear(), month=end.getUTCMonth(), day=end.getUTCDate();
-        const targetMonth=new Date(Date.UTC(year,month-3,1));
-        const lastDay=new Date(Date.UTC(targetMonth.getUTCFullYear(),targetMonth.getUTCMonth()+1,0)).getUTCDate();
-        start=new Date(Date.UTC(targetMonth.getUTCFullYear(),targetMonth.getUTCMonth(),Math.min(day,lastDay)));
-    } else start.setUTCDate(start.getUTCDate()-Number(period)+1);
+    if (period === "all") return {from:"all",to:doctorLocalDateString(end)};
+    start.setUTCDate(start.getUTCDate()-Number(period)+1);
     return {from:doctorLocalDateString(start),to:doctorLocalDateString(end)};
 }
 
@@ -12704,14 +12729,21 @@ async function loadDoctorHealthReport() {
     const status=document.getElementById("doctor-report-status"), preview=document.getElementById("doctor-report-preview");
     try {
         if(!currentUser) throw new Error("Please sign in to generate a report.");
-        const range=doctorReportRange(); status.textContent="Preparing your report…"; preview.replaceChildren();
+        const range=doctorReportRange(), sections=doctorReportSections();
+        if (!Object.values(sections).some(Boolean)) throw new Error("Select at least one section to include.");
+        const requestId=++doctorReportRequest;
+        status.textContent="Preparing your report…"; preview.replaceChildren(); preview.hidden=true;
+        for (const id of ["download-health-report", "share-health-report"]) document.getElementById(id).disabled=true;
         const params=new URLSearchParams(range);
         const response=await authFetch(`${API_BASE}/health-reports?${params.toString()}`);
         const body=await response.json().catch(()=>({}));
+        if (requestId !== doctorReportRequest) return;
         if(!response.ok) throw new Error(body.message||"Could not prepare this report.");
-        doctorHealthReport=normalizeDoctorHealthReport(body); renderDoctorHealthReportPreview(doctorHealthReport);
-        status.textContent=`Report preview ready for ${range.from} to ${range.to}.`;
-    } catch(error) { doctorHealthReport=null; preview.replaceChildren(); status.textContent=error.message||"Could not prepare this report. Please try again."; }
+        doctorHealthReport={...normalizeDoctorHealthReport(body),sections}; renderDoctorHealthReportPreview(doctorHealthReport);
+        preview.hidden=false; doctorReportDirty=true;
+        for (const id of ["download-health-report", "share-health-report"]) document.getElementById(id).disabled=false;
+        status.textContent=`Report preview ready for ${doctorHealthReport.from} to ${doctorHealthReport.to}.`;
+    } catch(error) { doctorHealthReport=null; preview.replaceChildren(); preview.hidden=true; for (const id of ["download-health-report", "share-health-report"]) document.getElementById(id).disabled=true; status.textContent=error.message||"Could not prepare this report. Please try again."; }
 }
 
 function normalizeDoctorHealthReport(source) {
@@ -12720,8 +12752,9 @@ function normalizeDoctorHealthReport(source) {
             patientName:source.patientName||null,patientAge:Number.isFinite(source.patientAge)?source.patientAge:null,
             generatedAtUtc:source.generatedAtUtc,from:source.from,to:source.to,
             medications:(source.medications||[]).map(m=>({...m,schedule:m.schedule||m.times||[]})),
-            doseSummary:source.doseSummary||{},dailyTrend:(source.dailyTrend||[]).map(d=>({...d,pending:d.pending??Math.max(0,(d.scheduled||0)-(d.taken||0)-(d.skipped||0)-(d.missed||0))})),
-            doseHistory:source.doseHistory||[],vitals:source.vitals||[],bmi:source.bmi||[],
+            doseSummary:source.doseSummary||{},trendGranularity:source.trendGranularity||"day",dailyTrend:(source.dailyTrend||[]).map(d=>({...d,pending:d.pending??Math.max(0,(d.scheduled||0)-(d.taken||0)-(d.skipped||0)-(d.missed||0))})),
+            doseHistory:source.doseHistory||[],todayDate:source.todayDate,todayTimeZone:source.todayTimeZone,todayMedicines:source.todayMedicines||[],
+            symptoms:source.symptoms||[],vitals:source.vitals||[],bmi:source.bmi||[],
             dataNotes:source.dataNotes||[],disclaimer:source.disclaimer||"This report summarizes information recorded by the user in DoseBuddy. It is intended to support discussions with healthcare professionals and is not a medical diagnosis."
         };
     }
@@ -12742,10 +12775,10 @@ function normalizeDoctorHealthReport(source) {
     };
 }
 
-function doctorPreviewTable(title, headers, rows) {
+function doctorPreviewTable(title, headers, rows, emptyMessage="No records in this period.") {
     const section=document.createElement("section"); section.className="doctor-preview-section";
     const heading=document.createElement("h4"); heading.textContent=title; section.append(heading);
-    if(!rows.length){const p=document.createElement("p");p.className="doctor-preview-muted";p.textContent="No records in this period.";section.append(p);return section;}
+    if(!rows.length){const p=document.createElement("p");p.className="doctor-preview-muted";p.textContent=emptyMessage;section.append(p);return section;}
     const wrap=document.createElement("div");wrap.className="doctor-preview-table-wrap";
     const table=document.createElement("table");const thead=document.createElement("thead"),hr=document.createElement("tr");
     headers.forEach(h=>{const th=document.createElement("th");th.scope="col";th.textContent=h;hr.append(th);});thead.append(hr);table.append(thead);
@@ -12754,46 +12787,49 @@ function doctorPreviewTable(title, headers, rows) {
 
 function renderDoctorHealthReportPreview(report) {
     const root=document.getElementById("doctor-report-preview");root.replaceChildren();
+    const s=report.sections;
     const header=document.createElement("div");header.className="doctor-preview-header";
     const title=document.createElement("h3");title.textContent="DoseBuddy Health Summary";
-    const period=document.createElement("p");period.textContent=`${report.from} to ${report.to} · Generated ${doctorReportDateTime(report.generatedAtUtc)}`;header.append(title,period);root.append(header);
-    const patient=document.createElement("p");patient.className="doctor-preview-patient";patient.textContent=`Patient: ${report.patientName||"Not provided"}${report.patientAge==null?"":` · Age ${report.patientAge}`}`;root.append(patient);
+    const period=document.createElement("p");period.textContent=`${report.from} to ${report.to} · Generated ${doctorReportDateTime(report.generatedAtUtc,report.todayTimeZone)}`;header.append(title,period);root.append(header);
+    if(s.profile){const patient=document.createElement("p");patient.className="doctor-preview-patient";patient.textContent=`Patient: ${report.patientName||"Not provided"}${report.patientAge==null?"":` · Age ${report.patientAge}`}`;root.append(patient);}
     const d=report.doseSummary||{};
-    root.append(doctorPreviewTable("Medication summary",["Medicine","Dose","Schedule","Period"],(report.medications||[]).map(m=>[m.name,m.dosage,(m.schedule||[]).map(t=>String(t).slice(0,5)).join(", "),`${m.startDate||"—"} – ${m.endDate||"—"}`])));
-    const stats=document.createElement("p");stats.className="doctor-preview-stats";stats.textContent=`Doses scheduled: ${d.scheduled??0} · Taken: ${d.taken??0} · Skipped: ${d.skipped??0} · Missed: ${d.missed??0} · Pending: ${d.pending??0} · Adherence: ${d.adherencePercentage??0}%`;root.append(stats);
-    root.append(doctorPreviewTable("Daily dose trend",["Date","Scheduled","Taken","Skipped","Missed","Pending"],(report.dailyTrend||[]).map(x=>[x.date,x.scheduled,x.taken,x.skipped,x.missed,x.pending])));
-    const chart=document.createElement("div");chart.className="doctor-preview-chart";chart.setAttribute("role","img");chart.setAttribute("aria-label","Daily taken doses compared with scheduled doses");
-    (report.dailyTrend||[]).forEach(day=>{const item=document.createElement("div");item.className="doctor-preview-chart-item";const bar=document.createElement("span");bar.className="doctor-preview-chart-bar";bar.style.height=`${Math.max(3,Math.round(48*(day.scheduled?day.taken/day.scheduled:0)))}px`;bar.title=`${day.date}: ${day.taken} taken of ${day.scheduled} scheduled`;const label=document.createElement("small");label.textContent=String(day.date).slice(5);item.append(bar,label);chart.append(item);});root.append(chart);
-    root.append(doctorPreviewTable("Dose history",["Date","Time","Medicine","Dosage","Status"],(report.doseHistory||[]).map(x=>[x.date,x.time,x.medicationName,x.dosage,x.status])));
-    root.append(doctorPreviewTable("Vitals",["Recorded","Blood pressure","Glucose","Weight","Heart rate","Temperature","Notes"],(report.vitals||[]).map(x=>[doctorReportDateTime(x.recordedAt),x.bpSystolic==null?"":`${x.bpSystolic}/${x.bpDiastolic??"—"} mmHg`,x.bloodSugar==null?"":`${x.bloodSugar} mg/dL`,x.weightKg==null?"":`${x.weightKg} kg`,x.heartRate==null?"":`${x.heartRate} bpm`,x.temperatureC==null?"":`${x.temperatureC} °C`,x.notes])));
-    root.append(doctorPreviewTable("BMI records",["Recorded","BMI","Category","Height","Weight"],(report.bmi||[]).map(x=>[doctorReportDateTime(x.recordedAt),x.bmi,x.category,x.heightCm==null?"":`${x.heightCm} cm`,x.weightKg==null?"":`${x.weightKg} kg`])));
+    if(s.medications)root.append(doctorPreviewTable("Medication list and instructions",["Medicine","Dosage","Instructions","Start","End"],(report.medications||[]).map(m=>[m.name,m.dosage,m.instructions,m.startDate,m.endDate])));
+    if(s.schedule)root.append(doctorPreviewTable("Medication schedule",["Medicine","Scheduled times","Period"],(report.medications||[]).map(m=>[m.name,(m.schedule||[]).map(t=>String(t).slice(0,5)).join(", "),`${m.startDate||"—"} – ${m.endDate||"—"}`])));
+    if(s.today)root.append(doctorPreviewTable(`Today's Medicines · ${report.todayDate} (${report.todayTimeZone})`,["Medicine","Dosage","Time","Instructions","Status"],(report.todayMedicines||[]).map(m=>[m.name,m.dosage,m.scheduledTime,m.instructions,m.status]),"No medicines scheduled for today."));
+    if(s.summary){const stats=document.createElement("p");stats.className="doctor-preview-stats";stats.textContent=`Doses scheduled: ${d.scheduled??0} · Taken: ${d.taken??0} · Skipped: ${d.skipped??0} · Missed: ${d.missed??0} · Pending: ${d.pending??0} · Adherence: ${d.adherencePercentage??0}%`;root.append(stats);}
+    if(s.trends){root.append(doctorPreviewTable(report.trendGranularity==="month"?"Monthly dose trend":"Daily dose trend",["Date","Scheduled","Taken","Skipped","Missed","Pending"],(report.dailyTrend||[]).map(x=>[x.date,x.scheduled,x.taken,x.skipped,x.missed,x.pending])));
+        const chart=document.createElement("div");chart.className="doctor-preview-chart";chart.setAttribute("role","img");chart.setAttribute("aria-label","Daily taken doses compared with scheduled doses");
+        (report.dailyTrend||[]).forEach(day=>{const item=document.createElement("div");item.className="doctor-preview-chart-item";const bar=document.createElement("span");bar.className="doctor-preview-chart-bar";bar.style.height=`${Math.max(3,Math.round(48*(day.scheduled?day.taken/day.scheduled:0)))}px`;bar.title=`${day.date}: ${day.taken} taken of ${day.scheduled} scheduled`;const label=document.createElement("small");label.textContent=String(day.date).slice(5);item.append(bar,label);chart.append(item);});root.append(chart);}
+    if(s.history)root.append(doctorPreviewTable("Dose history",["Date","Time","Medicine","Dosage","Status"],(report.doseHistory||[]).map(x=>[x.date,x.time,x.medicationName,x.dosage,x.status])));
+    if(s.symptoms)root.append(doctorPreviewTable("Recorded symptoms",["Onset","Symptom","Severity (0–10)","Notes"],(report.symptoms||[]).map(x=>[doctorReportDateTime(x.onsetAt,report.todayTimeZone),x.symptom,x.severity,x.notes])));
+    if(s.vitals){root.append(doctorPreviewTable("Vitals",["Recorded","Blood pressure","Glucose","Weight","Heart rate","Temperature","Notes"],(report.vitals||[]).map(x=>[doctorReportDateTime(x.recordedAt,report.todayTimeZone),x.bpSystolic==null?"":`${x.bpSystolic}/${x.bpDiastolic??"—"} mmHg`,x.bloodSugar==null?"":`${x.bloodSugar} mg/dL`,x.weightKg==null?"":`${x.weightKg} kg`,x.heartRate==null?"":`${x.heartRate} bpm`,x.temperatureC==null?"":`${x.temperatureC} °C`,x.notes])));
+        root.append(doctorPreviewTable("BMI records",["Recorded","BMI","Category","Height","Weight"],(report.bmi||[]).map(x=>[doctorReportDateTime(x.recordedAt,report.todayTimeZone),x.bmi,x.category,x.heightCm==null?"":`${x.heightCm} cm`,x.weightKg==null?"":`${x.weightKg} kg`])));}
     const notes=document.createElement("p");notes.className="doctor-preview-muted";notes.textContent=(report.dataNotes||[]).join(" ");root.append(notes);
-    const overview=document.createElement("p");overview.className="doctor-preview-muted";overview.textContent=`Recorded overview: ${(report.vitals||[]).length} vital records and ${(report.bmi||[]).length} BMI records in this period. Legacy symptom diary records are not included.`;root.append(overview);
     const disclaimer=document.createElement("p");disclaimer.className="doctor-report-disclaimer";disclaimer.textContent=report.disclaimer;root.append(disclaimer);
 }
 
-function doctorReportDateTime(value) {
+function doctorReportDateTime(value,zone) {
     if(!value)return "—";const normalized=String(value).replace(" ","T");const date=new Date(/[zZ]|[+-]\d\d:\d\d$/.test(normalized)?normalized:`${normalized}Z`);
-    return Number.isNaN(date.getTime())?String(value):date.toLocaleString();
+    return Number.isNaN(date.getTime())?String(value):new Intl.DateTimeFormat("en-GB",{timeZone:zone||undefined,dateStyle:"medium",timeStyle:"short"}).format(date);
 }
 
 function buildDoctorHealthReportPdf(report) {
     if(!window.jspdf?.jsPDF) throw new Error("PDF tools are unavailable. Refresh the page and try again.");
     const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a4"}),W=doc.internal.pageSize.getWidth();
-    let y=pdfHeader(doc,"Doctor-ready Health Report",`Period: ${report.from} to ${report.to} · Generated: ${doctorReportDateTime(report.generatedAtUtc)}`);
+    let y=pdfHeader(doc,"Doctor-ready Health Report",`Period: ${report.from} to ${report.to} · Generated: ${doctorReportDateTime(report.generatedAtUtc,report.todayTimeZone)}`);
+    const s=report.sections;
     const section=(name,needed=20)=>{if(y+needed>278){doc.addPage();y=pdfHeader(doc,"Health Report (continued)",`Period: ${report.from} to ${report.to}`);}y=pdfSection(doc,y,name);};
-    section("Patient information");y=pdfInfoRow(doc,y,"Name",report.patientName||"Not provided");if(report.patientAge!=null)y=pdfInfoRow(doc,y,"Age",`${report.patientAge} years`);y=pdfInfoRow(doc,y,"Report period",`${report.from} to ${report.to}`);y+=2;
-    section("Medication summary");
-    doc.autoTable({startY:y,margin:{left:10,right:10},head:[["Medicine","Dosage","Schedule","Start","End"]],body:(report.medications||[]).map(m=>[m.name||"—",m.dosage||"—",(m.schedule||[]).map(t=>String(t).slice(0,5)).join(", ")||"—",m.startDate||"—",m.endDate||"—"]),styles:{fontSize:7.5,cellPadding:2.2,overflow:"linebreak"},headStyles:{fillColor:PDF_BRAND,textColor:255},didDrawPage:()=>{}});y=doc.lastAutoTable.finalY+4;
-    section("Medication adherence",32);const d=report.doseSummary||{};for(const [label,value] of [["Scheduled",d.scheduled??0],["Taken",d.taken??0],["Skipped",d.skipped??0],["Missed",d.missed??0],["Pending",d.pending??0],["Adherence",`${d.adherencePercentage??0}%`]])y=pdfInfoRow(doc,y,label,value);y+=2;
-    section("Daily adherence trend",55);const trend=report.dailyTrend||[];if(trend.length){const chartLeft=20,chartWidth=W-40,barGap=chartWidth/trend.length,maximum=Math.max(1,...trend.map(x=>x.scheduled||0));trend.forEach((day,index)=>{const x=chartLeft+index*barGap+1,bh=30*(day.taken||0)/maximum;doc.setFillColor(...PDF_BRAND);doc.rect(x,y+32-bh,Math.max(1,barGap-2),bh,"F");if(trend.length<=14){doc.setFontSize(5.5);doc.setTextColor(...PDF_MUTED);doc.text(String(day.date).slice(5),x,y+36,{angle:45});}});doc.setFontSize(7);doc.setTextColor(...PDF_DARK);doc.text("Taken doses (bar height relative to scheduled doses)",20,y+44);y+=50;}else{doc.setFontSize(8);doc.text("No scheduled doses in this period.",14,y+4);y+=10;}
-    section("Dose history");doc.autoTable({startY:y,margin:{left:10,right:10},head:[["Date","Time","Medicine","Dosage","Status"]],body:(report.doseHistory||[]).map(x=>[x.date,x.time,x.medicationName,x.dosage||"—",x.status]),styles:{fontSize:7,cellPadding:2,overflow:"linebreak"},headStyles:{fillColor:PDF_BRAND,textColor:255}});y=doc.lastAutoTable.finalY+4;
-    const bmiTrend=(report.bmi||[]).filter(x=>Number.isFinite(Number(x.bmi)));if(bmiTrend.length>1){section("BMI trend",58);y=drawDoctorReportLineChart(doc,y,bmiTrend.map(x=>({date:x.recordedAt,value:Number(x.bmi)})),"BMI records",W);}
-    const weightTrend=(report.vitals||[]).filter(x=>Number.isFinite(Number(x.weightKg)));if(weightTrend.length>1){section("Weight trend",58);y=drawDoctorReportLineChart(doc,y,weightTrend.map(x=>({date:x.recordedAt,value:Number(x.weightKg)})),"Recorded weight (kg)",W);}
-    const systolicTrend=(report.vitals||[]).filter(x=>Number.isFinite(Number(x.bpSystolic)));if(systolicTrend.length>1){section("Blood pressure trend",58);y=drawDoctorReportLineChart(doc,y,systolicTrend.map(x=>({date:x.recordedAt,value:Number(x.bpSystolic)})),"Recorded systolic values (mmHg)",W);}
-    const glucoseTrend=(report.vitals||[]).filter(x=>Number.isFinite(Number(x.bloodSugar)));if(glucoseTrend.length>1){section("Blood glucose trend",58);y=drawDoctorReportLineChart(doc,y,glucoseTrend.map(x=>({date:x.recordedAt,value:Number(x.bloodSugar)})),"Recorded glucose values (mg/dL)",W);}
-    section("Vitals");doc.autoTable({startY:y,margin:{left:10,right:10},head:[["Recorded","BP (mmHg)","Glucose","Weight","Heart rate","Temp"]],body:(report.vitals||[]).map(x=>[doctorReportDateTime(x.recordedAt),x.bpSystolic==null?"—":`${x.bpSystolic}/${x.bpDiastolic??"—"}`,x.bloodSugar==null?"—":`${x.bloodSugar} mg/dL`,x.weightKg==null?"—":`${x.weightKg} kg`,x.heartRate==null?"—":`${x.heartRate} bpm`,x.temperatureC==null?"—":`${x.temperatureC} °C`]),styles:{fontSize:6.5,cellPadding:2,overflow:"linebreak"},headStyles:{fillColor:PDF_BRAND,textColor:255}});y=doc.lastAutoTable.finalY+4;
-    section("BMI records");doc.autoTable({startY:y,margin:{left:10,right:10},head:[["Recorded","BMI","Category","Height","Weight"]],body:(report.bmi||[]).map(x=>[doctorReportDateTime(x.recordedAt),x.bmi??"—",x.category||"—",x.heightCm==null?"—":`${x.heightCm} cm`,x.weightKg==null?"—":`${x.weightKg} kg`]),styles:{fontSize:7,cellPadding:2},headStyles:{fillColor:PDF_BRAND,textColor:255}});y=doc.lastAutoTable.finalY+5;
+    const table=(title,head,body,emptyMessage="None recorded in this period")=>{section(title);if(!body.length){y=pdfInfoRow(doc,y,"Records",emptyMessage);return;}doc.autoTable({startY:y,margin:{left:10,right:10},head:[head],body,styles:{fontSize:7,cellPadding:2,overflow:"linebreak"},headStyles:{fillColor:PDF_BRAND,textColor:255}});y=doc.lastAutoTable.finalY+4;};
+    if(s.profile){section("Patient information");y=pdfInfoRow(doc,y,"Name",report.patientName||"Not provided");if(report.patientAge!=null)y=pdfInfoRow(doc,y,"Age",`${report.patientAge} years`);y=pdfInfoRow(doc,y,"Report period",`${report.from} to ${report.to}`);y+=2;}
+    if(s.medications)table("Medication list and instructions",["Medicine","Dosage","Instructions","Start","End"],(report.medications||[]).map(m=>[m.name||"—",m.dosage||"—",m.instructions||"—",m.startDate||"—",m.endDate||"—"]));
+    if(s.schedule)table("Medication schedule",["Medicine","Scheduled times","Start","End"],(report.medications||[]).map(m=>[m.name||"—",(m.schedule||[]).map(t=>String(t).slice(0,5)).join(", ")||"—",m.startDate||"—",m.endDate||"—"]));
+    if(s.today)table(`Today's Medicines — ${report.todayDate} (${report.todayTimeZone})`,["Medicine","Dosage","Time","Instructions","Status"],(report.todayMedicines||[]).map(m=>[m.name||"—",m.dosage||"—",m.scheduledTime||"—",m.instructions||"—",m.status]),"No medicines scheduled for today.");
+    if(s.summary){section("Medication adherence",32);const d=report.doseSummary||{};for(const [label,value] of [["Scheduled",d.scheduled??0],["Taken",d.taken??0],["Skipped",d.skipped??0],["Missed",d.missed??0],["Pending",d.pending??0],["Adherence",`${d.adherencePercentage??0}%`]])y=pdfInfoRow(doc,y,label,value);y+=2;}
+    if(s.trends){section(report.trendGranularity==="month"?"Monthly adherence trend":"Daily adherence trend",55);const trend=report.dailyTrend||[];if(trend.length){const chartLeft=20,chartWidth=W-40,barGap=chartWidth/trend.length,maximum=Math.max(1,...trend.map(x=>x.scheduled||0));trend.forEach((day,index)=>{const x=chartLeft+index*barGap+1,bh=30*(day.taken||0)/maximum;doc.setFillColor(...PDF_BRAND);doc.rect(x,y+32-bh,Math.max(1,barGap-2),bh,"F");if(trend.length<=14){doc.setFontSize(5.5);doc.setTextColor(...PDF_MUTED);doc.text(String(day.date).slice(5),x,y+36,{angle:45});}});doc.setFontSize(7);doc.setTextColor(...PDF_DARK);doc.text("Taken doses (bar height relative to scheduled doses)",20,y+44);y+=50;}else{doc.setFontSize(8);doc.text("No scheduled doses in this period.",14,y+4);y+=10;}}
+    if(s.history)table("Dose history",["Date","Time","Medicine","Dosage","Status"],(report.doseHistory||[]).map(x=>[x.date,x.time,x.medicationName,x.dosage||"—",x.status]));
+    if(s.symptoms)table("Recorded symptoms",["Onset","Symptom","Severity (0–10)","Notes"],(report.symptoms||[]).map(x=>[doctorReportDateTime(x.onsetAt,report.todayTimeZone),x.symptom,x.severity??"—",x.notes||"—"]));
+    if(s.vitals){table("Vitals",["Recorded","BP (mmHg)","Glucose","Weight","Heart rate","Temp"],(report.vitals||[]).map(x=>[doctorReportDateTime(x.recordedAt,report.todayTimeZone),x.bpSystolic==null?"—":`${x.bpSystolic}/${x.bpDiastolic??"—"}`,x.bloodSugar==null?"—":`${x.bloodSugar} mg/dL`,x.weightKg==null?"—":`${x.weightKg} kg`,x.heartRate==null?"—":`${x.heartRate} bpm`,x.temperatureC==null?"—":`${x.temperatureC} °C`]));
+        table("BMI records",["Recorded","BMI","Category","Height","Weight"],(report.bmi||[]).map(x=>[doctorReportDateTime(x.recordedAt,report.todayTimeZone),x.bmi??"—",x.category||"—",x.heightCm==null?"—":`${x.heightCm} cm`,x.weightKg==null?"—":`${x.weightKg} kg`]));}
     section("Notes");doc.setFontSize(8);doc.setTextColor(...PDF_DARK);(report.dataNotes||[]).forEach(n=>{if(y>275){doc.addPage();y=pdfHeader(doc,"Health Report (continued)",`Period: ${report.from} to ${report.to}`);}const lines=doc.splitTextToSize(`• ${n}`,W-28);doc.text(lines,14,y);y+=lines.length*4+2;});
     if(y>260){doc.addPage();y=pdfHeader(doc,"Health Report (continued)",`Period: ${report.from} to ${report.to}`);}section("Disclaimer",20);doc.setFontSize(8);doc.setTextColor(...PDF_DARK);doc.text(doc.splitTextToSize(report.disclaimer||"This report summarizes information recorded by the user in DoseBuddy. It is intended to support discussions with healthcare professionals and is not a medical diagnosis.",W-28),14,y+2);
     pdfFooter(doc);return doc;
@@ -13148,8 +13184,6 @@ async function exportVitalsPDF() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-    document.getElementById("export-reports-pdf")
-        ?.addEventListener("click", exportReportsPDF);
     document.getElementById("export-history-pdf")
         ?.addEventListener("click", exportHistoryPDF);
     document.getElementById("export-vitals-pdf")

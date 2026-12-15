@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createConnection } from "mysql2/promise";
+import bcrypt from "bcryptjs";
+import worker from "../../cloudflare-worker/index.ts";
+import { disposableMysqlConfig, disposableMysqlUrl } from "./safe-db.ts";
+
+const config = disposableMysqlConfig();
+const url = disposableMysqlUrl();
+
+test("doctor report reads current and historical owned rows on disposable MySQL", { skip: !url }, async t => {
+  assert.equal(config?.host, "127.0.0.1");
+  assert.match(config?.database ?? "", /^dosebuddy_test_report_[0-9]{8}_[a-f0-9]{8}$/);
+  const db = await createConnection({ ...config!, timezone: "Z", multipleStatements: true });
+  try {
+    const [[identity]]: any = await db.query("SELECT DATABASE() AS db,@@port AS port");
+    assert.equal(identity.db, config!.database);
+    assert.equal(Number(identity.port), 3306);
+    const [[{ n }]]: any = await db.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE()");
+    assert.equal(Number(n), 0, "refusing fixtures unless the disposable schema is empty");
+    await db.query(`CREATE TABLE users (id BIGINT PRIMARY KEY,name VARCHAR(100),email VARCHAR(255),password_hash VARCHAR(255),role VARCHAR(20),time_zone VARCHAR(64),dob DATE NULL);
+      CREATE TABLE medications (id BIGINT PRIMARY KEY,user_id BIGINT,name VARCHAR(255),dosage VARCHAR(255),instructions TEXT,start_date DATE,end_date DATE,active TINYINT DEFAULT 1,schedule_version INT DEFAULT 1);
+      CREATE TABLE medication_times (id BIGINT AUTO_INCREMENT PRIMARY KEY,medication_id BIGINT,time_of_day TIME);
+      CREATE TABLE activities (id BIGINT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT,related_entity_type VARCHAR(40),related_entity_id BIGINT,type VARCHAR(40),created_at DATETIME(3));
+      CREATE TABLE intake_logs (id BIGINT PRIMARY KEY,marker_user_id BIGINT,medication_id BIGINT,date DATE,time TIME,status VARCHAR(20));
+      CREATE TABLE dose_occurrences (id BIGINT PRIMARY KEY,user_id BIGINT,medication_id BIGINT,schedule_version INT,local_date DATE,local_time TIME,state VARCHAR(20),snooze_until DATETIME(3) NULL);
+      CREATE TABLE symptom_entries (id BIGINT PRIMARY KEY,user_id BIGINT,symptom VARCHAR(120),severity INT,onset_at DATETIME(6),notes VARCHAR(500));
+      CREATE TABLE vital_records (id BIGINT PRIMARY KEY,user_id BIGINT,bp_systolic INT,bp_diastolic INT,blood_sugar DECIMAL(8,2),weight DECIMAL(8,2),heart_rate INT,temperature DECIMAL(8,2),notes TEXT,recorded_at DATETIME);
+      CREATE TABLE bmi_records (id BIGINT PRIMARY KEY,user_id BIGINT,height DECIMAL(8,2),weight DECIMAL(8,2),bmi_value DECIMAL(8,2),bmi_category VARCHAR(30),created_at DATETIME);`);
+    const hash = await bcrypt.hash("disposable-report-test", 10);
+    await db.query("INSERT INTO users(id,name,email,password_hash,role,time_zone) VALUES (1,'Report patient','patient@example.test',?,'PATIENT','Asia/Kolkata'),(2,'Other patient','other@example.test',?,'PATIENT','UTC')", [hash, hash]);
+    await db.query("INSERT INTO medications(id,user_id,name,dosage,instructions,start_date,end_date,active,schedule_version) VALUES (10,1,'Example med','5 mg','After food','2026-12-01','2026-12-31',1,2),(20,2,'Private med','10 mg',NULL,'2026-12-01','2026-12-31',1,1)");
+    await db.query("INSERT INTO medication_times(medication_id,time_of_day) VALUES (10,'08:00'),(10,'12:00'),(10,'17:00'),(10,'18:00'),(20,'09:00')");
+    await db.query("INSERT INTO intake_logs(id,marker_user_id,medication_id,date,time,status) VALUES (1,1,10,'2026-12-15','08:00','TAKEN'),(2,1,10,'2026-12-15','12:00','SKIPPED'),(3,2,20,'2026-12-15','09:00','TAKEN')");
+    await db.query("INSERT INTO symptom_entries(id,user_id,symptom,severity,onset_at,notes) VALUES (1,1,'Headache',4,'2026-12-14 07:00:00','Synthetic note'),(2,2,'Private symptom',9,'2026-12-14 07:00:00',NULL)");
+    const env = { JWT_SECRET: "disposable-report-secret", TEST_DB_FACTORY: async () => createConnection({ ...config!, timezone: "Z", multipleStatements: false }) } as any;
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T12:00:00Z") });
+    const login = await worker.fetch(new Request("https://dosebuddy.test/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "patient@example.test", password: "disposable-report-test" }) }), env);
+    assert.equal(login.status, 200);
+    const { accessToken } = await login.json() as any;
+    const request = (range: string) => worker.fetch(new Request(`https://dosebuddy.test/api/health-reports?${range}`, { headers: { authorization: `Bearer ${accessToken}` } }), env);
+    const response = await request("from=2026-12-01&to=2026-12-10");
+    assert.equal(response.status, 200, await response.clone().text());
+    const report = await response.json() as any;
+    assert.equal(report.todayDate, "2026-12-15");
+    assert.equal(report.todayMedicines.length, 4);
+    assert.deepEqual(report.todayMedicines.map((dose: any) => dose.status), ["TAKEN", "SKIPPED", "PENDING", "UPCOMING"]);
+    assert.equal(report.todayMedicines.every((dose: any) => dose.name === "Example med" && dose.instructions === "After food"), true);
+    assert.equal(report.doseSummary.taken, 0, "current-day snapshot must not alter a past report period");
+    assert.equal(report.medications[0].instructions, "After food");
+    assert.equal(report.symptoms.length, 0);
+    const historical = await request("from=2026-12-14&to=2026-12-15");
+    assert.equal(historical.status, 200);
+    const inRange = await historical.json() as any;
+    assert.equal(inRange.symptoms.length, 1);
+    assert.equal(inRange.symptoms[0].severity, 4);
+    assert.equal(inRange.doseSummary.taken, 1);
+    const all = await request("from=all&to=2026-12-15");
+    assert.equal(all.status, 200);
+    assert.equal((await all.json() as any).from, "2026-12-01");
+  } finally { await db.end(); }
+});

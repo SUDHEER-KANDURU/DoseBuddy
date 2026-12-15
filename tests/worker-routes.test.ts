@@ -29,7 +29,11 @@ class RouteDbAdapter {
   quickSymptomInsertValues: unknown[] | null = null;
   quickMedicationOwners: any[] = [{ id: 7, user_id: 1 }, { id: 8, user_id: 2 }];
   missingPushSubscriptionTable = false;
-  reportMedications: any[] = [{ id: 7, name: "Current med", dosage: "5mg", start_date: "2020-01-01", end_date: null, scheduled_times: "08:00,20:00" }];
+  reportMedications: any[] = [{ id: 7, name: "Current med", dosage: "5mg", instructions: "After food", start_date: "2020-01-01", end_date: null, scheduled_times: "08:00,20:00" }];
+  reportTodayRows: any[] = [{ id: 7, name: "Current med", dosage: "5mg", instructions: "After food", scheduled_time: "08:00" }, { id: 7, name: "Current med", dosage: "5mg", instructions: "After food", scheduled_time: "20:00" }];
+  reportTodayLogs: any[] = [];
+  reportTodayOccurrences: any[] = [];
+  reportSymptoms: any[] = [];
   reportDoseRows: any[] = [{ id: 4, date: utcDateOffset(-3), time: "09:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "TAKEN" }];
   reportVitals: any[] = [{ recorded_at: `${utcDateOffset(-3)} 05:00:00`, bp_systolic: 118, bp_diastolic: 76, blood_sugar: null, weight: 64.5, heart_rate: 72, temperature: 36.8, notes: "Recorded at home" }];
   reportBmi: any[] = [{ created_at: `${utcDateOffset(-3)} 05:00:00`, bmi_value: 22.4, bmi_category: "NORMAL", height: 170, weight: 64.5 }];
@@ -84,7 +88,12 @@ class RouteDbAdapter {
       return [[{ ...this.medication, times: [{ id: 1, timeOfDay: "08:00:00" }] }], undefined];
     }
     if (statement.includes("FROM medications m LEFT JOIN medication_times")) return [this.reportMedications, undefined];
+    if (statement.includes("SELECT MIN(") && statement.includes("AS first_record")) return [[{ first_record: "2020-01-01" }], undefined];
+    if (statement.includes("FROM medications m JOIN medication_times") && statement.includes("AS scheduled_time")) return [this.reportTodayRows, undefined];
+    if (statement.includes("FROM intake_logs WHERE marker_user_id=? AND date=?") && statement.includes("AS scheduled_time")) return [this.reportTodayLogs, undefined];
+    if (statement.includes("FROM dose_occurrences WHERE user_id=? AND local_date=?") && statement.includes("AS scheduled_time")) return [this.reportTodayOccurrences, undefined];
     if (statement.includes("FROM intake_logs l LEFT JOIN medications")) return [this.reportDoseRows, undefined];
+    if (statement.includes("FROM symptom_entries WHERE user_id=? AND onset_at")) return [this.reportSymptoms, undefined];
     if (statement.includes("FROM vital_records WHERE user_id=? AND recorded_at")) return [this.reportVitals, undefined];
     if (statement.includes("FROM bmi_records WHERE user_id=? AND created_at")) return [this.reportBmi, undefined];
     if (statement.includes("FROM intake_logs l JOIN medications m")) {
@@ -476,8 +485,10 @@ test("health report matches the frontend DTO, date-bounds records, and uses auth
   assert.equal(report.doseHistory[0].status, "TAKEN");
   assert.equal(report.medications[0].schedule.length, 2);
   assert.equal(report.dailyTrend[0].pending, 2);
-  assert.equal(Object.hasOwn(report, "symptoms"), false);
-  assert.ok(report.dataNotes.some((note: string) => note.includes("Legacy symptom diary records")));
+  assert.deepEqual(report.symptoms, []);
+  assert.equal(report.medications[0].instructions, "After food");
+  assert.equal(report.todayMedicines.length, 2);
+  assert.equal(report.todayDate, to);
   assert.deepEqual(report.vitals[0], {
     recordedAt: new Date(`${utcDateOffset(-3)}T05:00:00+05:30`).toISOString(), bpSystolic: 118, bpDiastolic: 76,
     bloodSugar: null, weightKg: 64.5, heartRate: 72, temperatureC: 36.8, notes: "Recorded at home"
@@ -486,7 +497,7 @@ test("health report matches the frontend DTO, date-bounds records, and uses auth
     recordedAt: new Date(`${utcDateOffset(-3)}T05:00:00+05:30`).toISOString(), bmi: 22.4, category: "NORMAL", heightCm: 170, weightKg: 64.5
   });
   assert.match(report.disclaimer, /not a medical diagnosis/);
-  assert.equal(db.calls.some(([sql]) => sql.includes("FROM symptom_entries")), false);
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM symptom_entries WHERE user_id=?") && values[0] === patient.id));
   assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM intake_logs l LEFT JOIN medications") && values[0] === patient.id));
   assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM vital_records") && values[0] === patient.id));
   assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM bmi_records") && values[0] === patient.id));
@@ -511,6 +522,72 @@ test("health report rejects invalid, reversed, future, and excessive date ranges
   assert.equal(db.calls.some(([sql]) => sql.includes("FROM symptom_entries")), false);
 });
 
+test("doctor report includes each of today's scheduled doses with real states and no summary double count", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T09:30:00Z") });
+  const db = new RouteDbAdapter();
+  db.reportDoseRows = [];
+  db.reportTodayRows = ["07:00", "08:00", "09:00", "10:00", "11:00", "12:00"].map(scheduled_time =>
+    ({ id: 7, name: "Current med", dosage: "5mg", instructions: "After food", scheduled_time }));
+  db.reportTodayLogs = [{ medication_id: 7, scheduled_time: "08:00", status: "TAKEN" },
+    { medication_id: 7, scheduled_time: "11:00", status: "SKIPPED" }];
+  db.reportTodayOccurrences = [{ medication_id: 7, scheduled_time: "12:00", state: "MISSED" }];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/health-reports?from=2026-12-01&to=2026-12-10", accessToken), env(db));
+  assert.equal(response.status, 200);
+  const report = await response.json() as any;
+  assert.equal(report.todayDate, "2026-12-15");
+  assert.deepEqual(report.todayMedicines.map((dose: any) => dose.status), ["MISSED", "TAKEN", "PENDING", "UPCOMING", "SKIPPED", "MISSED"]);
+  assert.equal(report.todayMedicines.every((dose: any) => dose.medicationId === 7 && dose.instructions === "After food"), true);
+  assert.equal(report.doseSummary.taken, 0);
+  assert.deepEqual(db.calls.find(([sql]) => sql.includes("AS scheduled_time") && sql.includes("FROM medications m JOIN medication_times"))?.[1], [patient.id, "2026-12-15", "2026-12-15"]);
+});
+
+test("doctor report all-time period resolves first owned record and an empty current-day schedule", async () => {
+  const db = new RouteDbAdapter();
+  db.reportTodayRows = [];
+  const { accessToken } = await login(db);
+  const to = dateOffsetInZone(0, "UTC");
+  const response = await worker.fetch(authorized(`/api/health-reports?from=all&to=${to}`, accessToken), env(db));
+  assert.equal(response.status, 200);
+  const report = await response.json() as any;
+  assert.equal(report.from, "2020-01-01");
+  assert.deepEqual(report.todayMedicines, []);
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("SELECT MIN(start_date)") && values[0] === patient.id));
+});
+
+test("today's report snapshot ignores past newly added slots and stale schedule versions", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T17:00:00Z") });
+  const db = new RouteDbAdapter();
+  db.reportTodayRows = [
+    { id: 7, name: "Current med", dosage: "5mg", scheduled_time: "09:00", schedule_version: 2, schedule_effective_at: "2026-12-15T16:00:00Z" },
+    { id: 7, name: "Current med", dosage: "5mg", scheduled_time: "19:00", schedule_version: 2, schedule_effective_at: "2026-12-15T16:00:00Z" }
+  ];
+  db.reportTodayOccurrences = [{ medication_id: 7, scheduled_time: "19:00", schedule_version: 1, state: "MISSED" }];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/health-reports?from=2026-12-01&to=2026-12-15", accessToken), env(db));
+  assert.equal(response.status, 200);
+  const report = await response.json() as any;
+  assert.deepEqual(report.todayMedicines.map((dose: any) => [dose.scheduledTime, dose.status]), [["19:00", "UPCOMING"]]);
+});
+
+test("all-time report begins on the patient's local day of the earliest UTC symptom", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T12:00:00Z") });
+  class TimeZoneDb extends RouteDbAdapter {
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.includes("SELECT MIN(onset_at)")) { this.calls.push([sql, values]); return [[{ first_record: "2026-12-01T01:00:00Z" }], undefined]; }
+      if (sql.includes("SELECT MIN(")) { this.calls.push([sql, values]); return [[{ first_record: "2026-12-15" }], undefined]; }
+      return super.query(sql, values);
+    }
+  }
+  const db = new TimeZoneDb();
+  db.actor = { ...patient, time_zone: "America/Los_Angeles" };
+  db.reportMedications = [];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/health-reports?from=all&to=2026-12-15", accessToken), env(db));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json() as any).from, "2026-11-30");
+});
+
 test("health report uses the persisted timezone for date boundaries and calculates age only from a stored birth date", async () => {
   const db = new RouteDbAdapter();
   db.actor = { ...patient, time_zone: "Asia/Kolkata", dob: "1990-01-01" };
@@ -525,6 +602,8 @@ test("health report uses the persisted timezone for date boundaries and calculat
   assert.equal(response.status, 200);
   const report = await response.json() as any;
   assert.equal(report.patientAge, 36);
+  assert.equal(report.todayTimeZone, new Intl.DateTimeFormat("en", { timeZone: "Asia/Kolkata" }).resolvedOptions().timeZone);
+  assert.equal(report.todayDate, dateOffsetInZone(0, "Asia/Kolkata"));
   for (const table of ["vital_records", "bmi_records"]) {
     const query = db.calls.find(([sql]) => sql.includes(`FROM ${table}`));
     assert.ok(query, `${table} should be included in the report`);
