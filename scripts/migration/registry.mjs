@@ -55,6 +55,14 @@ export const MIGRATIONS = Object.freeze({
     approvalPhrase: "APPROVE_DOSEBUDDY_MEDICINE_STOCK_MIGRATION",
     preflightPath: new URL("./medicine-stock-preflight-readonly.sql", import.meta.url),
     postverifyPath: new URL("./medicine-stock-postverify-readonly.sql", import.meta.url)
+  }),
+  "streak-history": Object.freeze({
+    id: "streak-history",
+    path: new URL("./streak-history.sql", import.meta.url),
+    sha256: "59B65BDE8E906F723999C96DD70E1C0C49A8FA38CB7CF6178693554AC7A2EADB",
+    approvalPhrase: "APPROVE_DOSEBUDDY_STREAK_HISTORY_MIGRATION",
+    preflightPath: new URL("./streak-history-preflight.sql", import.meta.url),
+    postverifyPath: new URL("./streak-history-postverify.sql", import.meta.url)
   })
 });
 

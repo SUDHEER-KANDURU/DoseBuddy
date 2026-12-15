@@ -1,5 +1,15 @@
 # Streak history migration (review before any deployment)
 
+## Production status (2026-12-15)
+
+Applied to the verified Aiven `defaultdb` target after a fresh 18-table backup was
+restored into a disposable local schema and all 733 backed-up rows matched.
+The controlled SQL run completed, but its first verification program failed on
+a result-column naming error. A separate SELECT-only MySQL Shell post-verification
+then confirmed both archive tables, their two primary keys, two unique keys,
+two checks, two user foreign keys with CASCADE delete, and all five named indexes.
+No production backfill was performed. Earlier missing dose history remains unknown.
+
 `streak-history.sql` creates two additive tables with primary keys and unique
 source-occurrence or legacy-log IDs, indexed `(user_id, local_date)` lookups, user-only
 foreign key with cascade on account deletion, and an allowed-state check. It
