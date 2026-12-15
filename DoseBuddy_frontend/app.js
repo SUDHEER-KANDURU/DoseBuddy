@@ -3370,10 +3370,8 @@ async function renderDashboard() {
         loadLatestBmi();
 
         renderRecentActivity();
-        // renderStreakPanel() REMOVED — renderReports() already calls
-        // renderReportsStreak() which calls applyStreakToUI().  Having both
-        // fire a POST /streaks/recalculate simultaneously created a race where
-        // two concurrent mutations could overwrite each other.
+        // renderReports() loads the streak once and updates both the visible
+        // streak panel and Analytics from that same response.
         renderReports(logs).catch(e => console.warn("[Dashboard] weekly-chart renderReports error:", e));
 
         // Report whether today's medications actually loaded. Callers (e.g. the
@@ -12180,11 +12178,7 @@ async function renderStreakPanel() {
     if (!currentUser) return;
 
     try {
-        // FIX: call the recalculate endpoint (POST) instead of the read-only
-        // GET endpoint.  The GET endpoint returns the last persisted value which
-        // stays at 0 until an explicit recalculate is triggered.  By always
-        // recalculating on dashboard load we guarantee the streak reflects the
-        // actual intake-log history, including doses marked since the last save.
+        // The server derives streaks from owned dose occurrences on each read.
         const res = await authFetch(`${API_BASE}/streaks/recalculate/${currentUser.id}`, {
             method: "POST"
         });
@@ -12227,7 +12221,7 @@ async function recalculateStreak() {
 
 function applyStreakToUI(data, animate) {
     const currentStreak  = data.currentStreak  || 0;
-    const longestStreak  = data.longestStreak  || 0;
+    const longestStreak  = Math.max(data.longestStreak || 0, currentStreak);
     const perfectWeek    = data.perfectDaysThisWeek  || 0;
     const perfectMonth   = data.perfectDaysThisMonth || 0;
     const allBadges      = data.allBadges || [];
@@ -12244,6 +12238,8 @@ function applyStreakToUI(data, animate) {
             requestAnimationFrame(() => { countEl.style.animation = "streakCountUp 0.4s ease"; });
     }
     if (bestEl)  bestEl.textContent  = longestStreak;
+    const unitEl = document.querySelector("#streak-main-card .streak-unit");
+    if (unitEl) unitEl.textContent = currentStreak === 1 ? "day" : "days";
     if (subEl) {
         if (currentStreak === 0) {
             subEl.textContent = "Take all doses today to start your streak";
@@ -12267,30 +12263,15 @@ function applyStreakToUI(data, animate) {
     const dotsRow = document.getElementById("streak-dots-row");
     if (dotsRow) {
         const dots = dotsRow.querySelectorAll(".streak-dot");
-        const today = new Date();
+        const weekDays = Array.isArray(data.weekDays) ? data.weekDays : [];
         dots.forEach((dot, i) => {
-            const dayOfWeek = today.getDay(); // 0=Sun,1=Mon...
-            const mondayOffset = (dayOfWeek === 0 ? -6 : 1 - dayOfWeek);
-            const dotDate = new Date(today);
-            dotDate.setDate(today.getDate() + mondayOffset + i);
-            dotDate.setHours(0, 0, 0, 0);
-
-            const todayMidnight = new Date(today);
-            todayMidnight.setHours(0, 0, 0, 0);
-
             dot.classList.remove("dot-perfect", "dot-missed", "dot-today");
-
-            if (dotDate.getTime() === todayMidnight.getTime()) {
-                dot.classList.add("dot-today");
-            } else if (dotDate < todayMidnight) {
-                const daysAgo = Math.round((todayMidnight - dotDate) / 86400000);
-                if (daysAgo <= currentStreak) {
-                    dot.classList.add("dot-perfect");
-                } else {
-                    dot.classList.add("dot-missed");
-                }
-            }
-            dot.title = dotDate.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+            const day = weekDays[i];
+            if (!day) { dot.title = "Not available"; return; }
+            if (day.state === "perfect") dot.classList.add("dot-perfect");
+            else if (day.state === "failed") dot.classList.add("dot-missed");
+            if (day.date === data.today) dot.classList.add("dot-today");
+            dot.title = `${day.date}: ${day.state}`;
         });
     }
 
@@ -12309,7 +12290,7 @@ function setMilestoneBar(barId, pctId, current, target) {
     const bar = document.getElementById(barId);
     const pct = document.getElementById(pctId);
     if (!bar || !pct) return;
-    const progress = Math.min(100, Math.round((current / target) * 100));
+    const progress = Math.max(0, Math.min(100, Math.round((current / target) * 100)));
     bar.style.width = progress + "%";
     pct.textContent = progress >= 100 ? "100%" : progress + "%";
 }
@@ -12354,7 +12335,7 @@ async function renderReportsStreak() {
         if (rptCurrent) rptCurrent.textContent = currentStreak;
         if (rptLongest) rptLongest.textContent = longestStreak;
         if (rptWeek)    rptWeek.textContent    = `${perfectWeek}/7`;
-        if (rptMonth)   rptMonth.textContent   = `${perfectMonth}/30`;
+        if (rptMonth)   rptMonth.textContent   = `${perfectMonth}/${data.daysInMonth || 30}`;
 
         const insightEl  = document.getElementById("rpt-ai-insight");
         const insightText = document.getElementById("rpt-ai-text");
@@ -12378,8 +12359,8 @@ async function renderReportsStreak() {
             }
         }
 
-        // Return the live streak DTO so renderReports() can thread it into
-        // renderAnalyticsDashboard(), eliminating the stale GET /streaks call.
+        applyStreakToUI(data, false);
+        // Reuse this same response in the analytics dashboard.
         return data;
     } catch (err) {
         console.warn("Reports streak load failed:", err);

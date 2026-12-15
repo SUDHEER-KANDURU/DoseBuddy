@@ -35,6 +35,7 @@ class RouteDbAdapter {
   reportTodayOccurrences: any[] = [];
   reportSymptoms: any[] = [];
   reportDoseRows: any[] = [{ id: 4, date: utcDateOffset(-3), time: "09:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "TAKEN" }];
+  reportArchiveRows: any[] = [];
   reportVitals: any[] = [{ recorded_at: `${utcDateOffset(-3)} 05:00:00`, bp_systolic: 118, bp_diastolic: 76, blood_sugar: null, weight: 64.5, heart_rate: 72, temperature: 36.8, notes: "Recorded at home" }];
   reportBmi: any[] = [{ created_at: `${utcDateOffset(-3)} 05:00:00`, bmi_value: 22.4, bmi_category: "NORMAL", height: 170, weight: 64.5 }];
 
@@ -73,6 +74,8 @@ class RouteDbAdapter {
     if (statement.includes("SELECT id FROM medications WHERE id=? AND user_id=?")) {
       return [this.quickMedicationOwners.filter(row => Number(row.id) === Number(values[0]) && Number(row.user_id) === Number(values[1])), undefined];
     }
+    if (statement.includes("SELECT id FROM medications WHERE user_id=? FOR UPDATE")) return [[{ id: this.medication.id }], undefined];
+    if (statement.startsWith("INSERT INTO streak_dose_history")) return [{ affectedRows: 0 }, undefined];
     if (statement.startsWith("INSERT INTO symptom_entries")) {
       this.quickSymptomInsertValues = [...values];
       return [{ insertId: 33, affectedRows: 1 }, undefined];
@@ -93,6 +96,8 @@ class RouteDbAdapter {
     if (statement.includes("FROM intake_logs WHERE marker_user_id=? AND date=?") && statement.includes("AS scheduled_time")) return [this.reportTodayLogs, undefined];
     if (statement.includes("FROM dose_occurrences WHERE user_id=? AND local_date=?") && statement.includes("AS scheduled_time")) return [this.reportTodayOccurrences, undefined];
     if (statement.includes("FROM intake_logs l LEFT JOIN medications")) return [this.reportDoseRows, undefined];
+    if (statement.includes("FROM streak_dose_history h LEFT JOIN dose_occurrences")) return [this.reportArchiveRows, undefined];
+    if (statement.includes("FROM streak_legacy_evidence h LEFT JOIN intake_logs")) return [[], undefined];
     if (statement.includes("FROM symptom_entries WHERE user_id=? AND onset_at")) return [this.reportSymptoms, undefined];
     if (statement.includes("FROM vital_records WHERE user_id=? AND recorded_at")) return [this.reportVitals, undefined];
     if (statement.includes("FROM bmi_records WHERE user_id=? AND created_at")) return [this.reportBmi, undefined];
@@ -1028,6 +1033,22 @@ test("time-zone API reports missing schema without assigning a fallback zone", a
     timeZone: null, schedulingAvailable: false, needsTimeZoneSetup: true,
     message: "Time-zone storage is not available yet; medication reminders cannot be scheduled until setup is completed."
   });
+});
+
+test("doctor report includes archived dose evidence without live medicine rows", async () => {
+  const db = new RouteDbAdapter();
+  const date = dateOffsetInZone(-1, "UTC");
+  db.reportMedications = [];
+  db.reportDoseRows = [];
+  db.reportArchiveRows = [{ date, time: "09:00", medicationId: 44, medicineName: "Removed medicine", dosage: "5mg", status: "TAKEN" }];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized(`/api/health-reports?from=${date}&to=${date}`, accessToken), env(db));
+  assert.equal(response.status, 200);
+  const report = await response.json() as any;
+  assert.equal(report.doseHistory.length, 1);
+  assert.equal(report.doseHistory[0].medicationName, "Removed medicine");
+  assert.equal(report.doseSummary.scheduled, 1);
+  assert.equal(report.doseSummary.taken, 1);
 });
 
 test("time-zone API preserves unrelated database errors", async () => {

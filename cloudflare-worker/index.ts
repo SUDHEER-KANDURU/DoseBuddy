@@ -11,6 +11,8 @@ import { detectEmergencyRisk } from "./emergency-risk.ts";
 import { dispatchEmergency, emergencySettings, saveEmergencySettings, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
 import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insertTracking, parseTrackingInput, STOCK_UNITS } from "./medicine-stock.ts";
 import { prescriptionCourse } from "./prescription-course.ts";
+import { calculateStreak, type DayCounts } from "./streaks.ts";
+import { archiveMedicationDoses } from "./streak-history.ts";
 
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -3620,7 +3622,7 @@ const worker = {
         const today = zonedParts(Date.now(), zone).date;
         if (allTime) {
           const candidates: string[] = [];
-          for (const [table, column] of [["medications", "start_date"], ["intake_logs", "date"], ["symptom_entries", "onset_at"], ["vital_records", "recorded_at"], ["bmi_records", "created_at"]]) {
+          for (const [table, column] of [["medications", "start_date"], ["intake_logs", "date"], ["streak_dose_history", "local_date"], ["streak_legacy_evidence", "local_date"], ["symptom_entries", "onset_at"], ["vital_records", "recorded_at"], ["bmi_records", "created_at"]]) {
             try {
               const [rows] = await query<Json[]>(env, `SELECT MIN(${column}) AS first_record FROM ${table} WHERE ${table === "intake_logs" ? "marker_user_id" : "user_id"}=?`, [actor.id]);
               const firstValue = rows[0]?.first_record;
@@ -3665,6 +3667,34 @@ const worker = {
         const [doseRows] = await query<Json[]>(env,
           "SELECT l.id,DATE_FORMAT(l.date,'%Y-%m-%d') AS date,TIME_FORMAT(l.time,'%H:%i') AS time,l.medication_id AS medicationId,m.name AS medicineName,m.dosage,l.status FROM intake_logs l LEFT JOIN medications m ON m.id=l.medication_id AND m.user_id=l.marker_user_id WHERE l.marker_user_id=? AND l.date BETWEEN ? AND ? ORDER BY l.date,l.time,l.id",
           [actor.id, from, to]);
+        try {
+          const [history] = await query<Json[]>(env,
+            `SELECT DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
+                    h.medication_id AS medicationId,h.medication_name AS medicineName,h.dosage,
+                    h.final_state AS status
+             FROM streak_dose_history h LEFT JOIN dose_occurrences o ON o.id=h.source_occurrence_id
+             WHERE h.user_id=? AND h.local_date BETWEEN ? AND ? AND o.id IS NULL`,
+            [actor.id, from, to]);
+          for (const row of history) {
+            doseRows.push(row);
+            scheduledByDate.set(row.date, (scheduledByDate.get(row.date) || 0) + 1);
+          }
+        } catch (error) { if (!optionalTableMissing(error, "streak_dose_history")) throw error; }
+        try {
+          const [legacy] = await query<Json[]>(env,
+            `SELECT DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
+                    h.medication_id AS medicationId,h.medication_name AS medicineName,NULL AS dosage,
+                    h.recorded_state AS status
+             FROM streak_legacy_evidence h LEFT JOIN intake_logs l ON l.id=h.source_log_id
+             WHERE h.user_id=? AND h.local_date BETWEEN ? AND ? AND l.id IS NULL`,
+            [actor.id, from, to]);
+          const knownSlots = new Set(doseRows.map(row => `${row.medicationId}:${row.date}:${row.time}`));
+          for (const row of legacy) {
+            const slot = `${row.medicationId}:${row.date}:${row.time}`;
+            if (!knownSlots.has(slot)) { doseRows.push(row); knownSlots.add(slot); }
+          }
+          if (legacy.length) dateNotes.push("Legacy dose actions are shown, but their full historical schedule could not be verified.");
+        } catch (error) { if (!optionalTableMissing(error, "streak_legacy_evidence")) throw error; }
         // Current-day schedule is a separate, read-only snapshot. It includes
         // upcoming doses that have no intake log or materialized occurrence yet.
         const [todayMedicationRows] = await query<Json[]>(env,
@@ -4413,6 +4443,8 @@ const worker = {
           const medication = rows[0];
           if (!medication) { await db.rollback(); return new Response(null, { status: 404, headers: cors }); }
           if (Number(medication.user_id) !== actor.id) { await db.rollback(); return plain("Access denied", 403); }
+          await archiveMedicationDoses(db, Number(del[1]), actor.id, canonicalTimeZone(actor.time_zone) || "UTC",
+            zonedParts(Date.now(), canonicalTimeZone(actor.time_zone) || "UTC").date);
           const times = Array.isArray(b.times) ? b.times : null;
           await query(db,
             "UPDATE medications SET name=?,dosage=?,instructions=?,start_date=?,end_date=?,active=?,schedule_version=schedule_version+1 WHERE id=?",
@@ -4438,6 +4470,7 @@ const worker = {
           return plain("Medication updated");
         } catch (error) {
           if (db) await db.rollback();
+          if (optionalTableMissing(error, "streak_dose_history")) return json({ message: "Streak history migration is required before editing a medicine" }, 503);
           throw error;
         } finally {
           if (db) await db.end();
@@ -4452,6 +4485,8 @@ const worker = {
           const [rows] = await query<Json[]>(db, "SELECT * FROM medications WHERE id=? FOR UPDATE", [del[1]]);
           if (!rows[0]) { await db.rollback(); return new Response(null, { status: 404, headers: cors }); }
           if (Number(rows[0].user_id) !== actor.id) { await db.rollback(); return plain("Access denied", 403); }
+          await archiveMedicationDoses(db, Number(del[1]), actor.id, canonicalTimeZone(actor.time_zone) || "UTC",
+            zonedParts(Date.now(), canonicalTimeZone(actor.time_zone) || "UTC").date);
           await deleteMedicationAux(db, del[1]);
           await query(db, "DELETE FROM intake_logs WHERE medication_id=?", [del[1]]);
           await query(db, "DELETE FROM medication_times WHERE medication_id=?", [del[1]]);
@@ -4460,6 +4495,7 @@ const worker = {
           return new Response(null, { status: 204, headers: cors });
         } catch (error) {
           if (db) await db.rollback();
+          if (optionalTableMissing(error, "streak_dose_history")) return json({ message: "Streak history migration is required before deleting a medicine" }, 503);
           throw error;
         } finally {
           if (db) {
@@ -5058,9 +5094,19 @@ const worker = {
         const timeZone = canonicalTimeZone(b.timeZone);
         if (!timeZone) return json({ message: "A valid IANA time zone is required" }, 400);
         try {
-          await query(env, "UPDATE users SET time_zone=?,updated_at=NOW() WHERE id=?", [timeZone, actor.id]);
+          const db = await getDbConnection(env);
+          try {
+            await transact(db, async () => {
+              const [medicines] = await query<Json[]>(db, "SELECT id FROM medications WHERE user_id=? FOR UPDATE", [actor.id]);
+              const priorZone = canonicalTimeZone(actor.time_zone) || "UTC";
+              const localToday = zonedParts(Date.now(), priorZone).date;
+              for (const medicine of medicines) await archiveMedicationDoses(db, Number(medicine.id), actor.id, priorZone, localToday, false);
+              await query(db, "UPDATE users SET time_zone=?,updated_at=NOW() WHERE id=?", [timeZone, actor.id]);
+            });
+          } finally { await db.end(); }
           return json({ timeZone });
         } catch (error) {
+          if (optionalTableMissing(error, "streak_dose_history")) return json({ message: "Streak history migration is required before changing time zones" }, 503);
           if (!timeZoneSchemaNotReady(error)) throw error;
           // Do not guess UTC/India: this deployment's schema cannot persist a zone,
           // so server scheduling remains unavailable until the additive column exists.
@@ -5658,21 +5704,74 @@ const worker = {
         if (!target) return json({ message: "User not found" }, 404);
         if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
-        const [rows] = await query<Json[]>(env, "SELECT * FROM user_streaks WHERE user_id=? LIMIT 1", [target.id]);
-        let streak = rows[0];
-        if (!streak) {
-          await query(env, "INSERT IGNORE INTO user_streaks (user_id,current_streak,longest_streak,unlocked_badges,updated_at) VALUES (?,0,0,'',NOW())", [target.id]);
-          const [created] = await query<Json[]>(env, "SELECT * FROM user_streaks WHERE user_id=? LIMIT 1", [target.id]);
-          streak = created[0] || { current_streak: 0, longest_streak: 0, last_perfect_date: null };
+        const [rows] = await query<Json[]>(env, "SELECT longest_streak,unlocked_badges FROM user_streaks WHERE user_id=? LIMIT 1", [target.id]);
+        const priorKeys = String(rows[0]?.unlocked_badges || "").split(",").filter(Boolean);
+        const now = Date.now();
+        const zone = canonicalTimeZone(target.time_zone) || "UTC";
+        const localNow = zonedParts(now, zone);
+        const [dailyRows] = await query<Json[]>(env,
+          `WITH ranked AS (
+             SELECT o.local_date,o.state,
+                    ROW_NUMBER() OVER (PARTITION BY o.medication_id,o.local_date,o.local_time
+                      ORDER BY o.schedule_version DESC,o.id DESC) AS slot_rank
+             FROM dose_occurrences o JOIN medications m ON m.id=o.medication_id
+             WHERE o.user_id=? AND o.local_date<=?
+               AND (o.local_date<? OR o.schedule_version=m.schedule_version)
+           )
+           SELECT DATE_FORMAT(local_date,'%Y-%m-%d') AS localDate,
+                  COUNT(*) AS total,
+                  SUM(state='TAKEN') AS taken,SUM(state='MISSED') AS missed,
+                  SUM(state='SKIPPED') AS skipped,SUM(state='PENDING') AS pending
+           FROM ranked WHERE slot_rank=1 GROUP BY local_date ORDER BY local_date`,
+          [target.id, localNow.date, localNow.date]);
+        // The scheduler materializes occurrences as they become due. Count
+        // later slots today as pending so an early TAKEN dose cannot make the
+        // whole day perfect before its remaining scheduled doses are due.
+        const [futureRows] = await query<Json[]>(env,
+          `SELECT COUNT(*) AS n FROM medication_times mt JOIN medications m ON m.id=mt.medication_id
+           WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?)
+             AND TIME_FORMAT(mt.time_of_day,'%H:%i')>?
+             AND NOT EXISTS (SELECT 1 FROM dose_occurrences o WHERE o.medication_id=m.id
+               AND o.schedule_version=m.schedule_version AND o.local_date=?
+               AND TIME_FORMAT(o.local_time,'%H:%i')=TIME_FORMAT(mt.time_of_day,'%H:%i'))`,
+          [target.id, localNow.date, localNow.date, localNow.time, localNow.date]);
+        const daily = dailyRows.map(row => ({
+          localDate: String(row.localDate), total: Number(row.total), taken: Number(row.taken),
+          missed: Number(row.missed), skipped: Number(row.skipped), pending: Number(row.pending), unknown: 0
+        } as DayCounts));
+        // Archived evidence survives the medication's cascading delete. Rows
+        // still present in the live ledger are excluded to avoid double credit.
+        let archived: Json[] = [];
+        try { [archived] = await query<Json[]>(env,
+          `SELECT DATE_FORMAT(h.local_date,'%Y-%m-%d') AS localDate,COUNT(*) AS total,
+                  SUM(h.final_state='TAKEN') AS taken,SUM(h.final_state='MISSED') AS missed,
+                  SUM(h.final_state='SKIPPED') AS skipped,SUM(h.final_state='PENDING') AS unknown
+           FROM streak_dose_history h LEFT JOIN dose_occurrences o ON o.id=h.source_occurrence_id
+           WHERE h.user_id=? AND h.local_date<=? AND o.id IS NULL GROUP BY h.local_date`,
+          [target.id, localNow.date]); }
+        catch (error) { if (!optionalTableMissing(error, "streak_dose_history")) throw error; }
+        for (const row of archived) {
+          let date = daily.find(day => day.localDate === row.localDate);
+          if (!date) { date = { localDate: String(row.localDate), total: 0, taken: 0, missed: 0, skipped: 0, pending: 0, unknown: 0 }; daily.push(date); }
+          date.total += Number(row.total); date.taken += Number(row.taken);
+          date.missed += Number(row.missed); date.skipped += Number(row.skipped);
+          date.unknown = (date.unknown || 0) + Number(row.unknown);
         }
-
-        return json({
-          currentStreak: Number(streak.current_streak || 0),
-          longestStreak: Number(streak.longest_streak || 0),
-          lastTakenDate: streak.last_perfect_date || null,
-          perfectDaysCount: Number(streak.current_streak || 0),
-          completionRate: 100.0
-        });
+        const future = Number(futureRows[0]?.n || 0);
+        if (future) {
+          let todayRow = daily.find(row => row.localDate === localNow.date);
+          if (!todayRow) { todayRow = { localDate: localNow.date, total: 0, taken: 0, missed: 0, skipped: 0, pending: 0, unknown: 0 }; daily.push(todayRow); }
+          todayRow.total += future; todayRow.pending += future;
+        }
+        const result = calculateStreak(daily, zone, now, priorKeys, Number(rows[0]?.longest_streak || 0));
+        await query(env,
+          `INSERT INTO user_streaks (user_id,current_streak,longest_streak,last_perfect_date,unlocked_badges,updated_at)
+           VALUES (?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE current_streak=VALUES(current_streak),
+           longest_streak=GREATEST(longest_streak,VALUES(longest_streak)),last_perfect_date=VALUES(last_perfect_date),
+           unlocked_badges=VALUES(unlocked_badges),updated_at=NOW()`,
+          [target.id, result.currentStreak, result.longestStreak, result.lastTakenDate, result.earnedKeys.join(",")]);
+        const newlyUnlockedBadge = result.earnedKeys.find(key => !priorKeys.includes(key)) || null;
+        return json({ ...result, newlyUnlockedBadge, perfectDaysCount: result.currentStreak });
       }
 
       // ── Activities ──────────────────────────────────────────────────────

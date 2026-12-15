@@ -209,13 +209,16 @@ test("DELETE scopes every destructive statement to the target medication id only
   assert.equal(res.status, 204);
   // Every DELETE/UPDATE that touches history or dependents is bound to id 7.
   for (const [sql, values] of db.calls) {
-    if (sql.includes("FROM intake_logs") || sql.includes("FROM medication_times") || sql.includes("FROM dose_occurrences") || (sql.includes("push_delivery_attempts") && sql.startsWith("UPDATE"))) {
+    if (sql.startsWith("DELETE FROM intake_logs") || sql.startsWith("DELETE FROM medication_times") || sql.startsWith("DELETE FROM dose_occurrences") || (sql.includes("push_delivery_attempts") && sql.startsWith("UPDATE"))) {
       assert.deepEqual(values, ["7"], `expected ${sql} to be scoped to med 7`);
     }
     if (sql.startsWith("DELETE FROM medications")) {
       assert.deepEqual(values, ["7"]);
     }
   }
+  const archive = db.calls.find(([sql]) => sql.includes("INSERT INTO streak_dose_history"));
+  assert.ok(archive, "dose evidence must be archived before deleting the medicine");
+  assert.deepEqual(archive[1].slice(1, 3), [7, 1]);
 });
 
 // ── Mark as Taken ─────────────────────────────────────────────────────────
