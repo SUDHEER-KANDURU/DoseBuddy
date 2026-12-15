@@ -53,6 +53,11 @@ test("streak route derives owned occurrence days and persists earned badges", { 
     assert.equal((await again.json() as any).newlyUnlockedBadge, null);
     const [[stored]]: any = await db.query("SELECT current_streak,longest_streak,unlocked_badges FROM user_streaks WHERE user_id=1");
     assert.equal(stored.current_streak, 3); assert.match(stored.unlocked_badges, /three_day/);
+    await db.query("UPDATE user_streaks SET longest_streak=99 WHERE user_id=1");
+    const corrected = await request(1); assert.equal(corrected.status, 200);
+    assert.equal((await corrected.json() as any).longestStreak, 3, "stored best cannot exceed verified evidence");
+    const [[correctedStore]]: any = await db.query("SELECT longest_streak FROM user_streaks WHERE user_id=1");
+    assert.equal(correctedStore.longest_streak, 3);
     assert.equal((await request(2)).status, 403);
     await db.query("UPDATE dose_occurrences SET state='MISSED' WHERE id=7");
     const broken = await request(1); assert.equal((await broken.json() as any).currentStreak, 0);

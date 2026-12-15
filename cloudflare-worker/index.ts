@@ -5704,7 +5704,7 @@ const worker = {
         if (!target) return json({ message: "User not found" }, 404);
         if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
 
-        const [rows] = await query<Json[]>(env, "SELECT longest_streak,unlocked_badges FROM user_streaks WHERE user_id=? LIMIT 1", [target.id]);
+        const [rows] = await query<Json[]>(env, "SELECT unlocked_badges FROM user_streaks WHERE user_id=? LIMIT 1", [target.id]);
         const priorKeys = String(rows[0]?.unlocked_badges || "").split(",").filter(Boolean);
         const now = Date.now();
         const zone = canonicalTimeZone(target.time_zone) || "UTC";
@@ -5763,11 +5763,11 @@ const worker = {
           if (!todayRow) { todayRow = { localDate: localNow.date, total: 0, taken: 0, missed: 0, skipped: 0, pending: 0, unknown: 0 }; daily.push(todayRow); }
           todayRow.total += future; todayRow.pending += future;
         }
-        const result = calculateStreak(daily, zone, now, priorKeys, Number(rows[0]?.longest_streak || 0));
+        const result = calculateStreak(daily, zone, now, priorKeys);
         await query(env,
           `INSERT INTO user_streaks (user_id,current_streak,longest_streak,last_perfect_date,unlocked_badges,updated_at)
            VALUES (?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE current_streak=VALUES(current_streak),
-           longest_streak=GREATEST(longest_streak,VALUES(longest_streak)),last_perfect_date=VALUES(last_perfect_date),
+           longest_streak=VALUES(longest_streak),last_perfect_date=VALUES(last_perfect_date),
            unlocked_badges=VALUES(unlocked_badges),updated_at=NOW()`,
           [target.id, result.currentStreak, result.longestStreak, result.lastTakenDate, result.earnedKeys.join(",")]);
         const newlyUnlockedBadge = result.earnedKeys.find(key => !priorKeys.includes(key)) || null;

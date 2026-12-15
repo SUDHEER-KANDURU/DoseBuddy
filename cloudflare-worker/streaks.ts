@@ -10,7 +10,7 @@ export const STREAK_BADGES = [
 ];
 
 /** SKIPPED is a non-perfect day. A date without scheduled occurrences is not a perfect day. */
-export function calculateStreak(days: DayCounts[], zone: string, now: number, earnedKeys: string[] = [], recordedBest = 0) {
+export function calculateStreak(days: DayCounts[], zone: string, now: number, earnedKeys: string[] = []) {
   const timeZone = canonicalTimeZone(zone) || "UTC";
   const today = zonedParts(now, timeZone).date;
   const byDate = new Map<string, "perfect" | "incomplete" | "failed" | "unknown">();
@@ -37,7 +37,7 @@ export function calculateStreak(days: DayCounts[], zone: string, now: number, ea
   if (byDate.get(today) !== "failed") {
     while (byDate.get(cursor) === "perfect") { currentStreak++; cursor = addLocalDays(cursor, -1); }
   }
-  longestStreak = Math.max(longestStreak, currentStreak, recordedBest);
+  longestStreak = Math.max(longestStreak, currentStreak);
   const monday = addLocalDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   const firstEvidence = dates[0], lastEvidence = dates[dates.length - 1];
   const weekDays = Array.from({ length: 7 }, (_, i) => {
