@@ -3103,16 +3103,6 @@ async function renderDashboard() {
                 const timeCell = document.createElement("td");
                 timeCell.textContent = displayTime;
                 const nameCell = document.createElement("td");
-                if (currentUser.role?.toUpperCase() === "PATIENT") {
-                    const detailsBtn = document.createElement("button");
-                    detailsBtn.type = "button";
-                    detailsBtn.textContent = "i";
-                    detailsBtn.className = "medicine-info-button";
-                    detailsBtn.setAttribute("aria-label", `View and edit details for ${med.name}`);
-                    detailsBtn.setAttribute("title", "View and edit medicine details");
-                    detailsBtn.addEventListener("click", () => openStockModal(Number(med.id), med));
-                    nameCell.appendChild(detailsBtn);
-                }
                 const medicineName = document.createElement("span");
                 medicineName.textContent = med.name;
                 nameCell.appendChild(medicineName);
@@ -3253,6 +3243,16 @@ async function renderDashboard() {
                     }
                 }
 
+                if (currentUser.role?.toUpperCase() === "PATIENT") {
+                    const detailsBtn = document.createElement("button");
+                    detailsBtn.type = "button";
+                    detailsBtn.textContent = "i";
+                    detailsBtn.className = "medicine-info-button";
+                    detailsBtn.setAttribute("aria-label", `View and edit details for ${med.name}`);
+                    detailsBtn.setAttribute("title", "View and edit medicine details");
+                    detailsBtn.addEventListener("click", () => openStockModal(Number(med.id), med));
+                    actionWrapper.appendChild(detailsBtn);
+                }
                 let deleteBtn = null;
 
                 if (timeObj === medTimes[0]) {
@@ -3884,10 +3884,6 @@ async function renderReports(preloadedHistory) {
     // Guard on rptCtx (the reports-view canvas), not dashCtx.
     // dashCtx lives inside dashboard-view and may be hidden when reports is active.
     if (!rptCtx && !dashCtx) return;
-
-    // ── Update the period badge in the reports header ─────────────────────
-    const periodBadgeEl = document.getElementById("reports-period-badge");
-    if (periodBadgeEl) periodBadgeEl.textContent = periodLabel;
 
     // Hoisted so the try block can populate them and the finally call below
     // can pass them into renderAnalyticsDashboard(), eliminating duplicate
@@ -12645,6 +12641,7 @@ async function fetchAllHistoryPages(userId, maxRecords = 5000) {
 let doctorHealthReport = null;
 let doctorReportDirty = false;
 let doctorReportRequest = 0;
+let doctorReportBusy = false;
 function doctorReportSections() {
     return Object.fromEntries(Array.from(document.querySelectorAll("[data-report-section]"), input => [input.dataset.reportSection, input.checked]));
 }
@@ -12654,12 +12651,10 @@ function invalidateDoctorHealthReport() {
     doctorReportDirty = true;
     const preview = document.getElementById("doctor-report-preview");
     if (preview) { preview.replaceChildren(); preview.hidden = true; }
-    for (const id of ["download-health-report", "share-health-report"]) {
-        const action = document.getElementById(id);
-        if (action) action.disabled = true;
-    }
+    const shareAction = document.getElementById("share-health-report");
+    if (shareAction) shareAction.disabled = true;
     const status = document.getElementById("doctor-report-status");
-    if (status) status.textContent = "Configuration changed. Preview the report to update it.";
+    if (status) status.textContent = "Configuration changed. Preview or download the updated report.";
 }
 function setupDoctorHealthReport() {
     const period = document.getElementById("doctor-report-period");
@@ -12725,25 +12720,39 @@ function doctorLocalDateString(date) {
     return `${date.getUTCFullYear()}-${pad(date.getUTCMonth()+1)}-${pad(date.getUTCDate())}`;
 }
 
+async function prepareDoctorHealthReport() {
+    if (!currentUser) throw new Error("Please sign in to generate a report.");
+    const range = doctorReportRange(), sections = doctorReportSections();
+    if (!Object.values(sections).some(Boolean)) throw new Error("Select at least one section to include.");
+    const requestId = ++doctorReportRequest;
+    const response = await authFetch(`${API_BASE}/health-reports?${new URLSearchParams(range)}`);
+    const body = await response.json().catch(() => ({}));
+    if (requestId !== doctorReportRequest) throw new Error("Report settings changed. Please try again.");
+    if (!response.ok) throw new Error(body.message || "Could not prepare this report.");
+    return {...normalizeDoctorHealthReport(body), sections};
+}
+
 async function loadDoctorHealthReport() {
-    const status=document.getElementById("doctor-report-status"), preview=document.getElementById("doctor-report-preview");
+    if (doctorReportBusy) return;
+    const status = document.getElementById("doctor-report-status"), preview = document.getElementById("doctor-report-preview");
+    doctorReportBusy = true;
+    const button = document.getElementById("preview-health-report");
+    button.disabled = true;
+    status.textContent = "Preparing your preview…";
     try {
-        if(!currentUser) throw new Error("Please sign in to generate a report.");
-        const range=doctorReportRange(), sections=doctorReportSections();
-        if (!Object.values(sections).some(Boolean)) throw new Error("Select at least one section to include.");
-        const requestId=++doctorReportRequest;
-        status.textContent="Preparing your report…"; preview.replaceChildren(); preview.hidden=true;
-        for (const id of ["download-health-report", "share-health-report"]) document.getElementById(id).disabled=true;
-        const params=new URLSearchParams(range);
-        const response=await authFetch(`${API_BASE}/health-reports?${params.toString()}`);
-        const body=await response.json().catch(()=>({}));
-        if (requestId !== doctorReportRequest) return;
-        if(!response.ok) throw new Error(body.message||"Could not prepare this report.");
-        doctorHealthReport={...normalizeDoctorHealthReport(body),sections}; renderDoctorHealthReportPreview(doctorHealthReport);
-        preview.hidden=false; doctorReportDirty=true;
-        for (const id of ["download-health-report", "share-health-report"]) document.getElementById(id).disabled=false;
-        status.textContent=`Report preview ready for ${doctorHealthReport.from} to ${doctorHealthReport.to}.`;
-    } catch(error) { doctorHealthReport=null; preview.replaceChildren(); preview.hidden=true; for (const id of ["download-health-report", "share-health-report"]) document.getElementById(id).disabled=true; status.textContent=error.message||"Could not prepare this report. Please try again."; }
+        const report = await prepareDoctorHealthReport();
+        renderDoctorHealthReportPreview(report);
+        doctorHealthReport = report;
+        preview.hidden = false;
+        doctorReportDirty = true;
+        document.getElementById("share-health-report").disabled = false;
+        status.textContent = `Report preview ready for ${report.from} to ${report.to}.`;
+    } catch (error) {
+        doctorHealthReport = null;
+        preview.replaceChildren(); preview.hidden = true;
+        document.getElementById("share-health-report").disabled = true;
+        status.textContent = error.message || "Could not prepare this report. Please try again.";
+    } finally { doctorReportBusy = false; button.disabled = false; }
 }
 
 function normalizeDoctorHealthReport(source) {
@@ -12844,8 +12853,16 @@ function drawDoctorReportLineChart(doc,y,points,label,pageWidth) {
 }
 
 async function downloadDoctorHealthReport() {
-    const status=document.getElementById("doctor-report-status");if(!doctorHealthReport){status.textContent="Preview the report before downloading.";return;}
-    try{const doc=buildDoctorHealthReportPdf(doctorHealthReport);doc.save(`DoseBuddy_Health_Report_${doctorHealthReport.from}_${doctorHealthReport.to}.pdf`);status.textContent="Your PDF report has been downloaded.";}catch(e){status.textContent=e.message||"Could not create the PDF.";}
+    if (doctorReportBusy) return;
+    const status = document.getElementById("doctor-report-status"), button = document.getElementById("download-health-report");
+    doctorReportBusy = true; button.disabled = true; status.textContent = "Preparing your PDF…";
+    try {
+        const report = await prepareDoctorHealthReport();
+        const doc = buildDoctorHealthReportPdf(report);
+        doc.save(`DoseBuddy_Health_Report_${report.from}_${report.to}.pdf`);
+        status.textContent = "Your PDF report has been downloaded.";
+    } catch (error) { status.textContent = error.message || "Could not create the PDF."; }
+    finally { doctorReportBusy = false; button.disabled = false; }
 }
 
 async function shareDoctorHealthReport() {

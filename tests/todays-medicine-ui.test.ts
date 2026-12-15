@@ -8,14 +8,15 @@ const html = readFileSync(new URL("../DoseBuddy_frontend/index.html", import.met
 const style = readFileSync(new URL("../DoseBuddy_frontend/style.css", import.meta.url), "utf8");
 const responsive = readFileSync(new URL("../DoseBuddy_frontend/responsive.css", import.meta.url), "utf8");
 
-test("each patient medicine row puts the compact information control before its name", () => {
-  const info = app.indexOf('detailsBtn.className = "medicine-info-button"');
-  const name = app.indexOf("nameCell.appendChild(medicineName);", info);
-  assert.ok(info > 0 && name > info);
-  assert.match(app.slice(info, name), /openStockModal\(Number\(med\.id\), med\)/);
-  assert.match(app.slice(info, name), /View and edit details for/);
-  assert.doesNotMatch(app.slice(info, name), /contentEditable|designMode/);
-  assert.match(style, /\.medicine-info-button\s*\{[^}]*width:\s*28px;[^}]*height:\s*28px/);
+test("patient medicine rows keep the name clean and put Info before Delete in Actions", () => {
+  const name = app.indexOf("nameCell.appendChild(medicineName);");
+  const info = app.indexOf('detailsBtn.className = "medicine-info-button"', name);
+  const deleteAction = app.indexOf("if (deleteBtn) actionWrapper.appendChild(deleteBtn);", info);
+  assert.ok(name > 0 && info > name && deleteAction > info);
+  assert.doesNotMatch(app.slice(name - 100, info), /nameCell\.appendChild\(detailsBtn\)/);
+  assert.match(app.slice(info, deleteAction), /actionWrapper\.appendChild\(detailsBtn\)/);
+  assert.match(app.slice(info, deleteAction), /openStockModal\(Number\(med\.id\), med\)/);
+  assert.match(style, /\.medicine-info-button\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px/);
   assert.match(html, /id="medicine-edit-form" hidden/);
 });
 

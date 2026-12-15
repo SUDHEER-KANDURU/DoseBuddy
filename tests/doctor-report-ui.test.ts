@@ -106,3 +106,45 @@ test("preview and PDF use the same selected sections, including today's separate
   vm.runInContext("renderDoctorHealthReportPreview(report)", context);
   assert.ok(texts(preview).includes("No medicines scheduled for today."));
 });
+
+test("Download PDF fetches the selected report without Preview and ignores a second click", async () => {
+  const { context, controls, preview, headings } = harness();
+  const saved: string[] = [];
+  const requested: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  controls["doctor-report-status"] = { textContent: "" };
+  controls["download-health-report"] = { disabled: false };
+  (context as any).document.querySelectorAll = () => [{ dataset: { reportSection: "today" }, checked: true }];
+  (context as any).doctorReportSections = () => ({ today: true });
+  (context as any).API_BASE = "/api";
+  (context as any).authFetch = async (url: string) => {
+    requested.push(url);
+    await pending;
+    return { ok: true, json: async () => ({
+      from: "2026-12-09", to: "2026-12-15", todayDate: "2026-12-15", todayTimeZone: "UTC",
+      generatedAtUtc: "2026-12-15T12:00:00Z", doseSummary: {},
+      todayMedicines: [{ name: "Example", dosage: "5mg", scheduledTime: "09:00", status: "TAKEN" }]
+    }) };
+  };
+  (context as any).window.jspdf.jsPDF = class {
+    constructor() { return {
+      internal: { pageSize: { getWidth: () => 210 } }, lastAutoTable: { finalY: 30 },
+      autoTable() {}, setFontSize() {}, setTextColor() {}, text() {}, splitTextToSize: (s: string) => [s],
+      addPage() {}, setFillColor() {}, rect() {}, setDrawColor() {}, line() {}, circle() {}, setPage() {},
+      save: (name: string) => saved.push(name)
+    }; }
+  };
+  vm.runInContext("let doctorReportRequest=0, doctorReportBusy=false, doctorHealthReport=null;", context);
+  const first = vm.runInContext("downloadDoctorHealthReport()", context);
+  const second = vm.runInContext("downloadDoctorHealthReport()", context);
+  assert.equal(controls["download-health-report"].disabled, true);
+  release();
+  await Promise.all([first, second]);
+  assert.equal(requested.length, 1, controls["doctor-report-status"].textContent);
+  assert.match(requested[0], /\/api\/health-reports\?from=2026-12-09&to=2026-12-15/);
+  assert.deepEqual(saved, ["DoseBuddy_Health_Report_2026-12-09_2026-12-15.pdf"]);
+  assert.ok(headings.some(text => text.startsWith("Today's Medicines")));
+  assert.equal(preview.children.length, 0);
+  assert.equal(controls["download-health-report"].disabled, false);
+});

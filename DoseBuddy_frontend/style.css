@@ -893,8 +893,8 @@ p  { color: var(--text-secondary); }
 
 .medicine-info-button {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; margin-right: 8px; padding: 0;
-  border: 1px solid var(--border); border-radius: 50%;
+  width: 32px; min-width: 32px; height: 32px; margin: 0; padding: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-full);
   background: var(--bg-secondary); color: var(--text-primary);
   font-family: inherit; font-size: 0.8rem; font-weight: 700; line-height: 1;
   vertical-align: middle; cursor: pointer;
@@ -2151,16 +2151,6 @@ tr.due-now { animation: pulse-row 2s ease infinite; }
 }
 
 .reports-header-icon svg { width: 22px; height: 22px; }
-
-.reports-period-badge {
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 14px;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  font-size: 0.75rem; font-weight: 500; color: var(--text-secondary);
-  box-shadow: var(--shadow-sm);
-  transition: background var(--transition), border-color var(--transition);
-}
 
 .reports-stats-row {
   display: grid; grid-template-columns: repeat(4, 1fr);
@@ -5872,12 +5862,6 @@ body.dark-mode .dot-pending {
 body.dark-mode .dot-missed {
   background: var(--danger);
   box-shadow: 0 0 0 3px rgba(248,113,113,0.15);
-}
-
-body.dark-mode .reports-period-badge {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--text-secondary);
 }
 
 body.dark-mode .upload-dropzone:hover,

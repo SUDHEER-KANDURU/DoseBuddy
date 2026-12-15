@@ -304,7 +304,6 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
   .reports-header-right { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
 }
 @media (max-width: 768px) {
-  .reports-period-badge { font-size: 0.7rem; padding: 5px 10px; }
   .reports-stat-card    { padding: var(--space-3); gap: var(--space-2); }
   .reports-header-right,
   .history-header-right {
@@ -3032,12 +3031,6 @@ body.dark-mode .warning-text {
     display: none;
   }
 
-  .reports-period-badge {
-    flex-shrink: 0;
-    font-size: 0.75rem;
-    padding: 6px 12px;
-    white-space: nowrap;
-  }
 }
 
 /* ── Settings and profile page mobile improvements ─────────────── */
