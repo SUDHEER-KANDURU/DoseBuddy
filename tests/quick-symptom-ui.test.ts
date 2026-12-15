@@ -36,14 +36,20 @@ test("quick symptom save sends only the authenticated endpoint payload and prese
   assert.match(app, /authFetch\(`\$\{API_BASE\}\/quick-symptoms`/);
   assert.match(app, /JSON\.stringify\(\{ symptom, severity, onsetAt, timeZone:/);
   assert.doesNotMatch(app, /JSON\.stringify\(\{[^}]*userId[^}]*symptom/);
-  assert.match(app, /item\.append\(title, detail\)/);
+  assert.match(app, /item\.append\(detailsBtn, title, detail\)/);
 });
 
-test("recent symptoms card renders a Details button for each symptom entry", () => {
+test("recent symptoms card renders a small accessible info control for each symptom entry", () => {
   assert.match(app, /quick-symptom-details/);
   assert.match(app, /openSymptomDetail\(Number\(entry\.id\)\)/);
   assert.match(app, /aria-label.*View full details/);
   assert.match(css, /\.quick-symptom-details \{/);
+  assert.match(app, /detailsBtn\.textContent = "i"/);
+  assert.match(html, /id="symptom-detail-edit"/);
+  assert.match(html, /id="symptom-detail-delete"/);
+  assert.match(html, /id="symptom-delete-confirm"/);
+  assert.match(app, /method: quickSymptomEditId \? "PUT" : "POST"/);
+  assert.match(app, /method: "DELETE"/);
 });
 
 test("symptom detail modal exists in HTML with correct structure and accessibility", () => {

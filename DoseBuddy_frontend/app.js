@@ -3,7 +3,7 @@ import { clearHospitalMap, renderHospitalResults } from "./hospital-ui.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
-import { wallTimeToIso } from "./symptom-time.js";
+import { wallTimeToIso, formatWallDateTime } from "./symptom-time.js";
 
 const API_BASE = resolveApiBase(typeof window !== "undefined" ? window.APP_CONFIG : undefined);
 const LS_CURRENT_USER_KEY = "dosebuddy_current_user";
@@ -2470,6 +2470,17 @@ function updateUserMenuInfo() {
     }
 }
 
+function validateMedicineTimeSlots(time1, time2, time3) {
+    for (const [value, first, last, label] of [
+        [time1, "00:00", "11:59", "Morning"],
+        [time2, "12:00", "16:59", "Afternoon"],
+        [time3, "17:00", "23:59", "Evening"]
+    ]) {
+        if (value && (value < first || value > last)) return `${label} time must be between ${first} and ${last}.`;
+    }
+    return "";
+}
+
 function setupMedicineForm() {
     const medForm = document.getElementById("medicine-form");
     if (!medForm) return;
@@ -2521,6 +2532,9 @@ function setupMedicineForm() {
             errorText.textContent = "End date cannot be before start date.";
             return;
         }
+
+        const timeError = validateMedicineTimeSlots(time1, time2, time3);
+        if (timeError) { errorText.textContent = timeError; return; }
 
         const times = [time1, time2, time3].filter(Boolean);
         if (times.length === 0) {
@@ -10078,6 +10092,9 @@ function closeAllModals() {
 
 const QUICK_SYMPTOM_MODAL_ID = "quick-symptom-modal";
 let quickSymptomSubmitInFlight = false;
+let quickSymptomEditId = null;
+let quickSymptomEditZone = null;
+let selectedQuickSymptom = null;
 
 function quickSymptomZone() {
     const zone = String(currentUser?.timeZone || currentUser?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
@@ -10105,7 +10122,7 @@ function setQuickSymptomLocalNow() {
     if (zoneNote) zoneNote.textContent = `Times are entered in ${zone} and stored as UTC.`;
 }
 
-async function loadQuickSymptomMedications() {
+async function loadQuickSymptomMedications(selectedId = null, selectedName = null) {
     const select = document.getElementById("quick-symptom-medication");
     if (!select) return;
     select.replaceChildren(new Option("None selected", ""));
@@ -10120,18 +10137,30 @@ async function loadQuickSymptomMedications() {
             const option = new Option(String(medication.name || "Medication"), String(medication.id));
             select.add(option);
         }
+        if (selectedId != null) {
+            if (![...select.options].some(option => option.value === String(selectedId))) {
+                select.add(new Option(String(selectedName || "Previously selected medication"), String(selectedId)));
+            }
+            select.value = String(selectedId);
+        }
     } catch (error) {
         console.warn("Could not load optional symptom medication choices", error);
+        if (selectedId != null) {
+            select.add(new Option(String(selectedName || "Previously selected medication"), String(selectedId)));
+            select.value = String(selectedId);
+        }
         setQuickSymptomStatus("Medication choices could not be loaded. You can still save without selecting one.", true);
     }
 }
 
-function openQuickSymptomModal() {
+function openQuickSymptomModal(editEntry = null) {
     if (!currentUser || currentUser.role?.toUpperCase() !== "PATIENT") return;
     const form = document.getElementById("quick-symptom-capture");
     if (!form) return;
     form.reset();
     quickSymptomSubmitInFlight = false;
+    quickSymptomEditId = editEntry ? Number(editEntry.id) : null;
+    quickSymptomEditZone = editEntry?.timeZone || null;
     const modal = document.getElementById(QUICK_SYMPTOM_MODAL_ID);
     if (modal) modal.dataset.submitting = "false";
     const severity = document.getElementById("quick-symptom-severity");
@@ -10142,9 +10171,23 @@ function openQuickSymptomModal() {
     if (noteCount) noteCount.textContent = "0 / 500";
     setQuickSymptomStatus("");
     setQuickSymptomLocalNow();
+    const title = document.getElementById("quick-symptom-title");
+    if (title) title.textContent = editEntry ? "Edit symptom" : "Log a symptom";
+    const save = document.getElementById("quick-symptom-save");
+    if (save) save.textContent = editEntry ? "Save changes" : "Save symptom";
+    if (editEntry) {
+        document.getElementById("quick-symptom-text").value = String(editEntry.symptom || "");
+        if (severity) severity.value = String(editEntry.severity);
+        if (severityValue) severityValue.value = String(editEntry.severity);
+        document.getElementById("quick-symptom-onset").value = formatWallDateTime(editEntry.onsetAt, quickSymptomEditZone || quickSymptomZone());
+        document.getElementById("quick-symptom-notes").value = String(editEntry.notes || "");
+        if (noteCount) noteCount.textContent = `${String(editEntry.notes || "").length} / 500`;
+        const zoneNote = document.getElementById("quick-symptom-zone-note");
+        if (zoneNote) zoneNote.textContent = `Times are entered in ${quickSymptomEditZone || quickSymptomZone()} and stored as UTC.`;
+    }
     openModal(QUICK_SYMPTOM_MODAL_ID);
     setTimeout(() => document.getElementById("quick-symptom-text")?.focus(), 60);
-    loadQuickSymptomMedications();
+    loadQuickSymptomMedications(editEntry?.medicationId, editEntry?.medicationName);
 }
 
 function formatQuickSymptomTime(value, zone) {
@@ -10183,26 +10226,20 @@ async function refreshQuickSymptomSection() {
             title.textContent = String(entry.symptom || "Symptom");
             const detail = document.createElement("span");
             detail.textContent = `Severity ${Number(entry.severity)}/10 · ${formatQuickSymptomTime(entry.onsetAt, entry.timeZone)}`;
-            item.append(title, detail);
+            const detailsBtn = document.createElement("button");
+            detailsBtn.type = "button";
+            detailsBtn.className = "btn btn-secondary quick-symptom-details";
+            detailsBtn.textContent = "i";
+            detailsBtn.setAttribute("aria-label", `View full details for ${String(entry.symptom || "symptom")} record`);
+            detailsBtn.setAttribute("title", "View symptom details");
+            detailsBtn.addEventListener("click", () => openSymptomDetail(Number(entry.id)));
+            item.append(detailsBtn, title, detail);
             if (entry.medicationName) {
                 const medication = document.createElement("span");
                 medication.className = "quick-symptom-muted";
                 medication.textContent = `Medication selected: ${entry.medicationName}`;
                 item.append(medication);
             }
-            if (entry.notes) {
-                const notes = document.createElement("span");
-                notes.className = "quick-symptom-muted";
-                notes.textContent = String(entry.notes);
-                item.append(notes);
-            }
-            const detailsBtn = document.createElement("button");
-            detailsBtn.type = "button";
-            detailsBtn.className = "btn btn-secondary quick-symptom-details";
-            detailsBtn.textContent = "Details";
-            detailsBtn.setAttribute("aria-label", `View full details for ${String(entry.symptom || "symptom")} record`);
-            detailsBtn.addEventListener("click", () => openSymptomDetail(Number(entry.id)));
-            item.append(detailsBtn);
             list.append(item);
         }
         content.append(list);
@@ -10229,6 +10266,11 @@ async function openSymptomDetail(id) {
     if (!body || !modal) { showToast("Symptom details are unavailable on this page. Please refresh and try again.", "error"); return; }
     if (!Number.isSafeInteger(id) || id < 1) { showToast("Invalid symptom record.", "error"); return; }
     const requestId = ++symptomDetailRequestId;
+    selectedQuickSymptom = null;
+    for (const action of ["symptom-detail-edit", "symptom-detail-delete"]) {
+        const button = document.getElementById(action);
+        if (button) button.disabled = true;
+    }
     body.setAttribute("aria-busy", "true");
     body.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted", textContent: "Loading…" }));
     openModal("symptom-detail-modal");
@@ -10243,6 +10285,7 @@ async function openSymptomDetail(id) {
         }
         const entry = await response.json();
         if (requestId !== symptomDetailRequestId) return;
+        selectedQuickSymptom = entry;
         body.replaceChildren();
         const dl = document.createElement("dl");
         dl.className = "symptom-detail-list";
@@ -10260,10 +10303,57 @@ async function openSymptomDetail(id) {
         if (entry.medicationName) addRow("Medication", entry.medicationName);
         if (entry.notes) addRow("Notes", entry.notes);
         body.append(dl);
+        for (const action of ["symptom-detail-edit", "symptom-detail-delete"]) {
+            const button = document.getElementById(action);
+            if (button) button.disabled = false;
+        }
     } catch (error) {
         if (requestId === symptomDetailRequestId) body.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted is-error", textContent: error.message || "Could not load symptom record." }));
     } finally {
         if (requestId === symptomDetailRequestId) body.setAttribute("aria-busy", "false");
+    }
+}
+
+function editSelectedQuickSymptom() {
+    if (!selectedQuickSymptom) return;
+    const entry = selectedQuickSymptom;
+    closeModal("symptom-detail-modal");
+    openQuickSymptomModal(entry);
+}
+
+function confirmQuickSymptomDelete() {
+    if (!selectedQuickSymptom) return;
+    const status = document.getElementById("symptom-delete-status");
+    if (status) status.textContent = "";
+    openModal("symptom-delete-modal");
+}
+
+let quickSymptomDeleteInFlight = false;
+async function deleteSelectedQuickSymptom() {
+    const id = Number(selectedQuickSymptom?.id);
+    if (quickSymptomDeleteInFlight || !Number.isSafeInteger(id) || id < 1) return;
+    const button = document.getElementById("symptom-delete-confirm");
+    const modal = document.getElementById("symptom-delete-modal");
+    const status = document.getElementById("symptom-delete-status");
+    quickSymptomDeleteInFlight = true;
+    if (modal) modal.dataset.submitting = "true";
+    if (button) button.disabled = true;
+    if (status) status.textContent = "Deleting…";
+    try {
+        const response = await authFetch(`${API_BASE}/quick-symptoms/${id}`, { method: "DELETE" });
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Could not delete symptom record.");
+        if (modal) modal.dataset.submitting = "false";
+        closeModal("symptom-delete-modal");
+        closeModal("symptom-detail-modal");
+        selectedQuickSymptom = null;
+        showToast("Symptom record deleted.", "success");
+        refreshQuickSymptomSection();
+    } catch (error) {
+        if (status) status.textContent = error.message || "Could not delete symptom record.";
+    } finally {
+        quickSymptomDeleteInFlight = false;
+        if (modal) modal.dataset.submitting = "false";
+        if (button) button.disabled = false;
     }
 }
 
@@ -10282,7 +10372,7 @@ async function submitQuickSymptom(event) {
     if (!Number.isInteger(severity) || severity < 1 || severity > 10) { setQuickSymptomStatus("Choose a severity from 1 to 10.", true); severityField?.focus(); return; }
     let onsetAt;
     try {
-        onsetAt = wallTimeToIso(onsetField?.value || "", quickSymptomZone());
+        onsetAt = wallTimeToIso(onsetField?.value || "", quickSymptomEditZone || quickSymptomZone());
     } catch (error) {
         setQuickSymptomStatus(error.message || "Choose a valid start date and time.", true);
         onsetField?.focus();
@@ -10297,15 +10387,17 @@ async function submitQuickSymptom(event) {
     form?.querySelectorAll("button, input, select, textarea").forEach(control => { control.disabled = true; });
     setQuickSymptomStatus("Saving your record…");
     try {
-        const response = await authFetch(`${API_BASE}/quick-symptoms`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ symptom, severity, onsetAt, timeZone: quickSymptomZone(), medicationId: medicationField?.value ? Number(medicationField.value) : null, notes: notesField?.value || null })
+        const response = await authFetch(`${API_BASE}/quick-symptoms${quickSymptomEditId ? `/${quickSymptomEditId}` : ""}`, {
+            method: quickSymptomEditId ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ symptom, severity, onsetAt, timeZone: quickSymptomEditZone || quickSymptomZone(), medicationId: medicationField?.value ? Number(medicationField.value) : null, notes: notesField?.value || null })
         });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.message || "Your symptom record could not be saved. Try again.");
         if (modal) modal.dataset.submitting = "false";
         closeModal(QUICK_SYMPTOM_MODAL_ID);
-        showToast("Symptom record saved.", "success");
+        showToast(quickSymptomEditId ? "Symptom record updated." : "Symptom record saved.", "success");
+        quickSymptomEditId = null;
+        quickSymptomEditZone = null;
         refreshQuickSymptomSection();
     } catch (error) {
         setQuickSymptomStatus(`${error.message || "Save failed."} Your entries are still here; you can retry.`, true);
@@ -10313,12 +10405,15 @@ async function submitQuickSymptom(event) {
         quickSymptomSubmitInFlight = false;
         if (modal) modal.dataset.submitting = "false";
         form?.querySelectorAll("button, input, select, textarea").forEach(control => { control.disabled = false; });
-        if (saveButton) { saveButton.disabled = false; saveButton.textContent = "Save symptom"; }
+        if (saveButton) { saveButton.disabled = false; saveButton.textContent = quickSymptomEditId ? "Save changes" : "Save symptom"; }
     }
 }
 
 function setupQuickSymptomLogging() {
-    document.querySelectorAll("[data-open-quick-symptom]").forEach(button => button.addEventListener("click", openQuickSymptomModal));
+    document.querySelectorAll("[data-open-quick-symptom]").forEach(button => button.addEventListener("click", () => openQuickSymptomModal()));
+    document.getElementById("symptom-detail-edit")?.addEventListener("click", editSelectedQuickSymptom);
+    document.getElementById("symptom-detail-delete")?.addEventListener("click", confirmQuickSymptomDelete);
+    document.getElementById("symptom-delete-confirm")?.addEventListener("click", deleteSelectedQuickSymptom);
     document.getElementById("quick-symptom-capture")?.addEventListener("submit", submitQuickSymptom);
     document.getElementById("quick-symptom-severity")?.addEventListener("input", event => {
         const value = document.getElementById("quick-symptom-severity-value");
@@ -10329,6 +10424,7 @@ function setupQuickSymptomLogging() {
         if (count) count.textContent = `${event.currentTarget.value.length} / 500`;
     });
     document.querySelectorAll(`#${QUICK_SYMPTOM_MODAL_ID} [data-modal]`).forEach(button => button.addEventListener("click", () => closeModal(QUICK_SYMPTOM_MODAL_ID)));
+    document.querySelectorAll("#symptom-detail-modal [data-modal], #symptom-delete-modal [data-modal]").forEach(button => button.addEventListener("click", () => closeModal(button.dataset.modal)));
 }
 
 function setupProfileDropdown() {

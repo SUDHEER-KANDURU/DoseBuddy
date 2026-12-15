@@ -3154,13 +3154,41 @@ const worker = {
       }
 
       const symptomDetailMatch = path.match(/^\/api\/quick-symptoms\/([^/]+)$/);
-      if (symptomDetailMatch && request.method === "GET") {
+      if (symptomDetailMatch && ["GET", "PUT", "DELETE"].includes(request.method)) {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Only patients can access their symptom records" }, 403);
         const rawSymptomId = symptomDetailMatch[1];
         const symptomId = Number(rawSymptomId);
         if (!/^\d+$/.test(rawSymptomId) || !Number.isSafeInteger(symptomId) || symptomId < 1)
           return json({ message: "Invalid symptom record identifier" }, 400);
         try {
+          if (request.method === "DELETE") {
+            const [deleted] = await query<Json>(env,
+              "DELETE FROM symptom_entries WHERE id=? AND user_id=?", [symptomId, actor.id]);
+            if (!Number(deleted.affectedRows)) return json({ message: "Symptom record not found" }, 404);
+            return json({ deleted: true });
+          }
+          if (request.method === "PUT") {
+            const { body, error } = await requestBody(request);
+            if (error) return json({ message: "Invalid JSON request body" }, 400);
+            const parsed = parseQuickSymptomInput(body, actor.time_zone);
+            if (!parsed.value) return json({ message: parsed.error || "Invalid symptom record" }, 400);
+            const input = parsed.value;
+            const [owned] = await query<Json[]>(env,
+              "SELECT id FROM symptom_entries WHERE id=? AND user_id=? LIMIT 1", [symptomId, actor.id]);
+            if (!owned.length) return json({ message: "Symptom record not found" }, 404);
+            if (input.medicationId !== null) {
+              const [medications] = await query<Json[]>(env,
+                "SELECT id FROM medications WHERE id=? AND user_id=? LIMIT 1", [input.medicationId, actor.id]);
+              if (!medications.length) return json({ message: "Choose one of your own medications" }, 400);
+            }
+            await query(env,
+              `UPDATE symptom_entries SET medication_id=?,symptom=?,severity=?,onset_at=?,time_zone=?,notes=?,updated_at=UTC_TIMESTAMP(6)
+               WHERE id=? AND user_id=?`,
+              [input.medicationId, input.symptom, input.severity, mysqlUtcDateTime(input.onsetAt), input.timeZone, input.notes, symptomId, actor.id]);
+            return json({ id: symptomId, symptom: input.symptom, severity: input.severity,
+              onsetAt: input.onsetAt.toISOString(), timeZone: input.timeZone,
+              medicationId: input.medicationId, notes: input.notes });
+          }
           const [rows] = await query<Json[]>(env,
             `SELECT se.id,se.symptom,se.severity,
               DATE_FORMAT(se.onset_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS onsetAt,

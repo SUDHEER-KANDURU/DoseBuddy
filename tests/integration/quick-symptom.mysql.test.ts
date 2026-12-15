@@ -61,11 +61,32 @@ test("quick symptom saves and reads on the deployed no-default diary schema", { 
     const detail = await worker.fetch(new Request(`https://dosebuddy.test/api/quick-symptoms/${(await db.query("SELECT id FROM symptom_entries"))[0][0].id}`, { headers }), env);
     assert.equal(detail.status, 200);
     assert.equal((await detail.json() as any).notes, payload.notes);
+    const symptomId = (await db.query("SELECT id FROM symptom_entries"))[0][0].id;
+    const revised = { ...payload, symptom: "Updated test symptom", severity: 7, notes: "Updated synthetic note", medicationId: null };
+    const edited = await worker.fetch(new Request(`https://dosebuddy.test/api/quick-symptoms/${symptomId}`, {
+      method: "PUT", headers, body: JSON.stringify(revised)
+    }), env);
+    assert.equal(edited.status, 200, await edited.text());
+    const [[updatedRow]]: any = await db.query("SELECT symptom,severity,notes,medication_id FROM symptom_entries WHERE id=?", [symptomId]);
+    assert.equal(updatedRow.symptom, revised.symptom);
+    assert.equal(updatedRow.severity, 7);
+    assert.equal(updatedRow.notes, revised.notes);
+    assert.equal(updatedRow.medication_id, null);
+    const foreignEdit = await worker.fetch(new Request(`https://dosebuddy.test/api/quick-symptoms/${symptomId}`, {
+      method: "PUT", headers, body: JSON.stringify({ ...revised, medicationId: 20 })
+    }), env);
+    assert.equal(foreignEdit.status, 400);
+    await db.query("INSERT INTO symptom_entries(user_id,symptom,severity,onset_at,time_zone,notes,possible_side_effect,status,created_at,updated_at) VALUES(2,'Other patient symptom',3,UTC_TIMESTAMP(6),'UTC',NULL,0,'ONGOING',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))");
+    const [[foreignRow]]: any = await db.query("SELECT id FROM symptom_entries WHERE user_id=2");
+    assert.equal((await worker.fetch(new Request(`https://dosebuddy.test/api/quick-symptoms/${foreignRow.id}`, { method: "DELETE", headers }), env)).status, 404);
+    assert.equal((await worker.fetch(new Request(`https://dosebuddy.test/api/quick-symptoms/${foreignRow.id}`, { method: "PUT", headers, body: JSON.stringify(revised) }), env)).status, 404);
+    assert.equal((await worker.fetch(new Request(`https://dosebuddy.test/api/quick-symptoms/${symptomId}`, { method: "DELETE", headers }), env)).status, 200);
+    assert.equal((await worker.fetch(new Request(`https://dosebuddy.test/api/quick-symptoms/${symptomId}`, { headers }), env)).status, 404);
     const foreignMedicine = await worker.fetch(new Request("https://dosebuddy.test/api/quick-symptoms", {
       method: "POST", headers, body: JSON.stringify({ ...payload, medicationId: 20 })
     }), env);
     assert.equal(foreignMedicine.status, 400);
     const [[{ count }]]: any = await db.query("SELECT COUNT(*) AS count FROM symptom_entries");
-    assert.equal(Number(count), 1);
+    assert.equal(Number(count), 1, "another patient's record remains after owned deletion");
   } finally { await db.end(); }
 });

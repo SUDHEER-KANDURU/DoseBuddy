@@ -53,6 +53,19 @@ class RouteDbAdapter {
       }
       return [this.quickSymptomRows, undefined];
     }
+    if (statement.startsWith("SELECT id FROM symptom_entries WHERE id=? AND user_id=?")) {
+      return [this.quickSymptomRows.filter(r => Number(r.id) === Number(values[0]) && Number(values[1]) === patient.id), undefined];
+    }
+    if (statement.startsWith("UPDATE symptom_entries SET")) {
+      const row = this.quickSymptomRows.find(r => Number(r.id) === Number(values[6]) && Number(values[7]) === patient.id);
+      if (row) Object.assign(row, { medicationId: values[0], symptom: values[1], severity: values[2], notes: values[5] });
+      return [{ affectedRows: row ? 1 : 0 }, undefined];
+    }
+    if (statement.startsWith("DELETE FROM symptom_entries")) {
+      const before = this.quickSymptomRows.length;
+      this.quickSymptomRows = this.quickSymptomRows.filter(r => !(Number(r.id) === Number(values[0]) && Number(values[1]) === patient.id));
+      return [{ affectedRows: before - this.quickSymptomRows.length }, undefined];
+    }
     if (statement.includes("SELECT id FROM medications WHERE id=? AND user_id=?")) {
       return [this.quickMedicationOwners.filter(row => Number(row.id) === Number(values[0]) && Number(row.user_id) === Number(values[1])), undefined];
     }
@@ -378,6 +391,31 @@ test("symptom detail rejects a missing or non-numeric symptom ID", async () => {
   assert.equal(nanResponse.status, 400, "non-numeric ID is invalid input");
   const zeroResponse = await worker.fetch(authorized("/api/quick-symptoms/0", accessToken), env(db));
   assert.equal(zeroResponse.status, 400, "zero ID rejected with 400");
+});
+
+test("symptom edit and delete enforce patient ownership, validation, and medication ownership", async () => {
+  const db = new RouteDbAdapter();
+  db.quickSymptomRows = [{ id: 3, symptom: "Headache", severity: 4, medicationId: null, notes: null }];
+  const { accessToken } = await login(db);
+  const update = { symptom: "Body ache", severity: 6, onsetAt: "2020-12-09T15:30:00.000Z", timeZone: "UTC", medicationId: 7, notes: "Better now" };
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/3", accessToken, "PUT", { ...update, severity: 12 }), env(db))).status, 400);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/3", accessToken, "PUT", { ...update, medicationId: 8 }), env(db))).status, 400);
+  const changed = await worker.fetch(authorized("/api/quick-symptoms/3", accessToken, "PUT", update), env(db));
+  assert.equal(changed.status, 200);
+  assert.equal((await changed.json() as any).symptom, "Body ache");
+  assert.equal(db.quickSymptomRows[0].symptom, "Body ache");
+  assert.deepEqual(db.calls.find(([sql]) => sql.startsWith("UPDATE symptom_entries SET"))?.[1]?.slice(-2), [3, patient.id]);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/99", accessToken, "PUT", update), env(db))).status, 404);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/99", accessToken, "DELETE"), env(db))).status, 404);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/abc", accessToken, "PUT", update), env(db))).status, 400);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/0", accessToken, "DELETE"), env(db))).status, 400);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/3", accessToken, "DELETE"), env(db))).status, 200);
+  assert.equal(db.quickSymptomRows.length, 0);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/3", accessToken), env(db))).status, 404);
+  db.actor = caregiver;
+  const caregiverSession = await login(db, caregiver.email);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/3", caregiverSession.accessToken, "PUT", update), env(db))).status, 403);
+  assert.equal((await worker.fetch(authorized("/api/quick-symptoms/3", caregiverSession.accessToken, "DELETE"), env(db))).status, 403);
 });
 
 test("recent symptoms list still loads after adding detail route", async () => {
