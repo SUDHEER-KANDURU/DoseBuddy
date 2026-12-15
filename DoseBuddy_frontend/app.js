@@ -6,6 +6,7 @@ import { resolveApiBase } from "./api-base.js";
 import { wallTimeToIso, formatWallDateTime } from "./symptom-time.js";
 
 const API_BASE = resolveApiBase(typeof window !== "undefined" ? window.APP_CONFIG : undefined);
+const DELETE_ICON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>';
 const LS_CURRENT_USER_KEY = "dosebuddy_current_user";
 
 const LS_ACCESS_TOKEN_KEY  = "dosebuddy_access_token";
@@ -2623,6 +2624,7 @@ let activeStockMedicineId = null;
 let pendingStockRequestKey = null;
 let refillDockRequestId = 0;
 let stockModalReturnFocus = null;
+let stockModalRequestId = 0;
 
 function setupRefillDock() {
     const dock = document.getElementById("refill-dock");
@@ -2645,6 +2647,7 @@ function setupRefillDock() {
         if (view) await openStockModal(Number(view.dataset.refillView));
     });
     const close = () => {
+        ++stockModalRequestId;
         modal.hidden = true; activeStockMedicineId = null; pendingStockRequestKey = null;
         stockModalReturnFocus?.isConnected && stockModalReturnFocus.focus();
     };
@@ -2668,6 +2671,40 @@ function setupRefillDock() {
         document.getElementById("stock-reason-required").textContent = correcting ? "(required)" : "(optional)";
         document.getElementById("stock-update-quantity").min = correcting ? "0" : "0.001";
         document.getElementById("stock-update-notes").required = correcting;
+    });
+    const medicineEditForm = document.getElementById("medicine-edit-form");
+    medicineEditForm?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!activeStockMedicineId) return;
+        const button = medicineEditForm.querySelector('button[type="submit"]');
+        if (button.disabled) return;
+        const error = document.getElementById("medicine-edit-error");
+        error.textContent = "";
+        const name = document.getElementById("medicine-edit-name").value.trim();
+        const dosage = document.getElementById("medicine-edit-dosage").value.trim();
+        const instructions = document.getElementById("medicine-edit-instructions").value.trim();
+        const startDate = document.getElementById("medicine-edit-start").value;
+        const endDate = document.getElementById("medicine-edit-end").value;
+        if (!name || !dosage || !startDate || !endDate || endDate < startDate) {
+            error.textContent = "Enter a name, dosage, and valid start and end dates.";
+            return;
+        }
+        button.disabled = true;
+        try {
+            const response = await authFetch(`${API_BASE}/medications/${activeStockMedicineId}`, {
+                method: "PUT", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name, dosage, instructions, startDate, endDate })
+            });
+            if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Could not save medicine changes.");
+            invalidateDataCache("/medications/", "/logs/", "/refill-reminders");
+            medsCache = [];
+            medsCacheDate = null;
+            close();
+            showToast("Medicine changes saved.", "success");
+            renderDashboard().catch(refreshError => console.warn("Dashboard refresh after medicine edit failed:", refreshError));
+            loadRefillDock().catch(refreshError => console.warn("Refill refresh after medicine edit failed:", refreshError));
+        } catch (failure) { error.textContent = failure.message || "Could not save medicine changes."; }
+        finally { button.disabled = false; }
     });
     form.addEventListener("input", () => { pendingStockRequestKey = null; });
     form.addEventListener("submit", async (event) => {
@@ -2729,17 +2766,37 @@ async function loadRefillDock() {
     } catch (error) { console.warn("Refill reminder unavailable", error); }
 }
 
-async function openStockModal(medicationId) {
+async function openStockModal(medicationId, editMedicine = null) {
     const modal = document.getElementById("stock-modal");
     const summary = document.getElementById("stock-modal-summary");
     const course = document.getElementById("stock-modal-course");
     const list = document.getElementById("stock-transaction-list");
+    const editForm = document.getElementById("medicine-edit-form");
+    const requestId = ++stockModalRequestId;
     try {
         if (modal.hidden) stockModalReturnFocus = document.activeElement;
+        activeStockMedicineId = medicationId;
+        editForm.hidden = !editMedicine;
+        if (editMedicine) {
+            document.getElementById("medicine-edit-name").value = editMedicine.name || "";
+            document.getElementById("medicine-edit-dosage").value = editMedicine.dosage || "";
+            document.getElementById("medicine-edit-instructions").value = editMedicine.instructions || "";
+            document.getElementById("medicine-edit-start").value = editMedicine.startDate || "";
+            document.getElementById("medicine-edit-end").value = editMedicine.endDate || "";
+            document.getElementById("medicine-edit-error").textContent = "";
+            document.getElementById("stock-modal-title").textContent = editMedicine.name;
+            summary.textContent = "Loading stock details…";
+            course.textContent = "";
+            document.getElementById("stock-update-form").hidden = true;
+            list.replaceChildren();
+            modal.hidden = false;
+            document.getElementById("medicine-edit-name")?.focus();
+        }
         const response = await authFetch(`${API_BASE}/medications/${medicationId}/stock`);
+        if (requestId !== stockModalRequestId) return;
         if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Medicine details unavailable");
         const { medicine, transactions } = await response.json();
-        activeStockMedicineId = medicationId;
+        if (requestId !== stockModalRequestId) return;
         document.getElementById("stock-modal-title").textContent = medicine.name;
         summary.textContent = medicine.stockEnabled ? `Available: ${medicine.quantity} ${medicine.unit.toLowerCase()}` : "Stock tracking is off for this medicine.";
         course.textContent = medicine.courseEndDate ? `Prescribed course ends ${medicine.courseEndDate}.` : "No course end date was recorded.";
@@ -2753,8 +2810,15 @@ async function openStockModal(medicationId) {
             list.append(li);
         }
         modal.hidden = false;
-        document.getElementById("stock-modal-close")?.focus();
-    } catch (error) { showToast(error.message || "Medicine details unavailable", "error"); }
+        if (!editMedicine) document.getElementById("stock-modal-close")?.focus();
+    } catch (error) {
+        if (requestId !== stockModalRequestId) return;
+        if (editMedicine) {
+            summary.textContent = "Stock details are unavailable. You can still edit this medicine.";
+            course.textContent = "";
+            document.getElementById("stock-update-form").hidden = true;
+        } else showToast(error.message || "Medicine details unavailable", "error");
+    }
 }
 
 /**
@@ -3039,7 +3103,19 @@ async function renderDashboard() {
                 const timeCell = document.createElement("td");
                 timeCell.textContent = displayTime;
                 const nameCell = document.createElement("td");
-                nameCell.textContent = med.name;
+                if (currentUser.role?.toUpperCase() === "PATIENT") {
+                    const detailsBtn = document.createElement("button");
+                    detailsBtn.type = "button";
+                    detailsBtn.textContent = "i";
+                    detailsBtn.className = "medicine-info-button";
+                    detailsBtn.setAttribute("aria-label", `View and edit details for ${med.name}`);
+                    detailsBtn.setAttribute("title", "View and edit medicine details");
+                    detailsBtn.addEventListener("click", () => openStockModal(Number(med.id), med));
+                    nameCell.appendChild(detailsBtn);
+                }
+                const medicineName = document.createElement("span");
+                medicineName.textContent = med.name;
+                nameCell.appendChild(medicineName);
                 const dosageCell = document.createElement("td");
                 dosageCell.textContent = med.dosage;
                 const instrCell = document.createElement("td");
@@ -3180,18 +3256,12 @@ async function renderDashboard() {
                 let deleteBtn = null;
 
                 if (timeObj === medTimes[0]) {
-                    if (currentUser.role?.toUpperCase() === "PATIENT") {
-                        const detailsBtn = document.createElement("button");
-                        detailsBtn.type = "button";
-                        detailsBtn.textContent = "Details";
-                        detailsBtn.className = "action-btn";
-                        detailsBtn.setAttribute("aria-label", `View details and stock for ${med.name}`);
-                        detailsBtn.addEventListener("click", () => openStockModal(Number(med.id)));
-                        actionWrapper.appendChild(detailsBtn);
-                    }
                     deleteBtn = document.createElement("button");
-                    deleteBtn.textContent = "Delete";
-                    deleteBtn.className = "action-btn action-btn-delete";
+                    deleteBtn.type = "button";
+                    deleteBtn.innerHTML = DELETE_ICON_SVG;
+                    deleteBtn.className = "action-btn action-btn-delete medicine-delete-icon";
+                    deleteBtn.setAttribute("aria-label", `Delete medicine ${med.name}`);
+                    deleteBtn.setAttribute("title", "Delete medicine");
                     deleteBtn.dataset.medId = med.id;
 
                     if (currentUser.role && currentUser.role.toUpperCase() === "PATIENT") {
@@ -3338,7 +3408,7 @@ async function deleteMedication(medId) {
     // 2. Mark ONLY this medicine as deleting without hiding the rest of the list
     delBtns.forEach(btn => {
         btn.disabled = true;
-        btn.textContent = "Deleting...";
+        btn.setAttribute("aria-busy", "true");
     });
     medRows.forEach(row => {
         if (row.tagName === "TR") {
@@ -3358,7 +3428,7 @@ async function deleteMedication(medId) {
             // Restore UI state for this medicine
             delBtns.forEach(btn => {
                 btn.disabled = false;
-                btn.textContent = "Delete";
+                btn.removeAttribute("aria-busy");
             });
             medRows.forEach(row => {
                 if (row.tagName === "TR") {
@@ -3399,7 +3469,7 @@ async function deleteMedication(medId) {
         showToast("Failed to delete medicine.", "error");
         delBtns.forEach(btn => {
             btn.disabled = false;
-            btn.textContent = "Delete";
+            btn.removeAttribute("aria-busy");
         });
         medRows.forEach(row => {
             if (row.tagName === "TR") {
@@ -10222,24 +10292,37 @@ async function refreshQuickSymptomSection() {
         list.className = "quick-symptom-list";
         for (const entry of entries.slice(0, 3)) {
             const item = document.createElement("li");
+            const summary = document.createElement("div");
+            summary.className = "quick-symptom-summary";
             const title = document.createElement("strong");
             title.textContent = String(entry.symptom || "Symptom");
             const detail = document.createElement("span");
             detail.textContent = `Severity ${Number(entry.severity)}/10 · ${formatQuickSymptomTime(entry.onsetAt, entry.timeZone)}`;
-            const detailsBtn = document.createElement("button");
-            detailsBtn.type = "button";
-            detailsBtn.className = "btn btn-secondary quick-symptom-details";
-            detailsBtn.textContent = "i";
-            detailsBtn.setAttribute("aria-label", `View full details for ${String(entry.symptom || "symptom")} record`);
-            detailsBtn.setAttribute("title", "View symptom details");
-            detailsBtn.addEventListener("click", () => openSymptomDetail(Number(entry.id)));
-            item.append(detailsBtn, title, detail);
+            summary.append(title, detail);
             if (entry.medicationName) {
                 const medication = document.createElement("span");
                 medication.className = "quick-symptom-muted";
                 medication.textContent = `Medication selected: ${entry.medicationName}`;
-                item.append(medication);
+                summary.append(medication);
             }
+            const actions = document.createElement("div");
+            actions.className = "quick-symptom-actions";
+            const detailsBtn = document.createElement("button");
+            detailsBtn.type = "button";
+            detailsBtn.className = "quick-symptom-icon quick-symptom-details";
+            detailsBtn.textContent = "i";
+            detailsBtn.setAttribute("aria-label", `View full details for ${String(entry.symptom || "symptom")} record`);
+            detailsBtn.setAttribute("title", "View symptom details");
+            detailsBtn.addEventListener("click", () => openSymptomDetail(Number(entry.id)));
+            const deleteBtn = document.createElement("button");
+            deleteBtn.type = "button";
+            deleteBtn.className = "quick-symptom-icon quick-symptom-delete";
+            deleteBtn.innerHTML = DELETE_ICON_SVG;
+            deleteBtn.setAttribute("aria-label", `Delete ${String(entry.symptom || "symptom")} record`);
+            deleteBtn.setAttribute("title", "Delete symptom record");
+            deleteBtn.addEventListener("click", () => confirmQuickSymptomDelete(Number(entry.id)));
+            actions.append(detailsBtn, deleteBtn);
+            item.append(summary, actions);
             list.append(item);
         }
         content.append(list);
@@ -10267,10 +10350,8 @@ async function openSymptomDetail(id) {
     if (!Number.isSafeInteger(id) || id < 1) { showToast("Invalid symptom record.", "error"); return; }
     const requestId = ++symptomDetailRequestId;
     selectedQuickSymptom = null;
-    for (const action of ["symptom-detail-edit", "symptom-detail-delete"]) {
-        const button = document.getElementById(action);
-        if (button) button.disabled = true;
-    }
+    const editButton = document.getElementById("symptom-detail-edit");
+    if (editButton) editButton.disabled = true;
     body.setAttribute("aria-busy", "true");
     body.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted", textContent: "Loading…" }));
     openModal("symptom-detail-modal");
@@ -10303,10 +10384,7 @@ async function openSymptomDetail(id) {
         if (entry.medicationName) addRow("Medication", entry.medicationName);
         if (entry.notes) addRow("Notes", entry.notes);
         body.append(dl);
-        for (const action of ["symptom-detail-edit", "symptom-detail-delete"]) {
-            const button = document.getElementById(action);
-            if (button) button.disabled = false;
-        }
+        if (editButton) editButton.disabled = false;
     } catch (error) {
         if (requestId === symptomDetailRequestId) body.replaceChildren(Object.assign(document.createElement("p"), { className: "quick-symptom-muted is-error", textContent: error.message || "Could not load symptom record." }));
     } finally {
@@ -10321,8 +10399,9 @@ function editSelectedQuickSymptom() {
     openQuickSymptomModal(entry);
 }
 
-function confirmQuickSymptomDelete() {
-    if (!selectedQuickSymptom) return;
+function confirmQuickSymptomDelete(id) {
+    if (!Number.isSafeInteger(id) || id < 1) return;
+    selectedQuickSymptom = { id };
     const status = document.getElementById("symptom-delete-status");
     if (status) status.textContent = "";
     openModal("symptom-delete-modal");
@@ -10344,7 +10423,6 @@ async function deleteSelectedQuickSymptom() {
         if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Could not delete symptom record.");
         if (modal) modal.dataset.submitting = "false";
         closeModal("symptom-delete-modal");
-        closeModal("symptom-detail-modal");
         selectedQuickSymptom = null;
         showToast("Symptom record deleted.", "success");
         refreshQuickSymptomSection();
@@ -10412,7 +10490,6 @@ async function submitQuickSymptom(event) {
 function setupQuickSymptomLogging() {
     document.querySelectorAll("[data-open-quick-symptom]").forEach(button => button.addEventListener("click", () => openQuickSymptomModal()));
     document.getElementById("symptom-detail-edit")?.addEventListener("click", editSelectedQuickSymptom);
-    document.getElementById("symptom-detail-delete")?.addEventListener("click", confirmQuickSymptomDelete);
     document.getElementById("symptom-delete-confirm")?.addEventListener("click", deleteSelectedQuickSymptom);
     document.getElementById("quick-symptom-capture")?.addEventListener("submit", submitQuickSymptom);
     document.getElementById("quick-symptom-severity")?.addEventListener("input", event => {

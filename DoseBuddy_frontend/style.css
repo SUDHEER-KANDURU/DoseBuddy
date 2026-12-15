@@ -891,6 +891,17 @@ p  { color: var(--text-secondary); }
   flex-wrap: nowrap;
 }
 
+.medicine-info-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; margin-right: 8px; padding: 0;
+  border: 1px solid var(--border); border-radius: 50%;
+  background: var(--bg-secondary); color: var(--text-primary);
+  font-family: inherit; font-size: 0.8rem; font-weight: 700; line-height: 1;
+  vertical-align: middle; cursor: pointer;
+}
+.medicine-info-button:hover { border-color: var(--primary); color: var(--primary); }
+.medicine-info-button:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
 .schedule-table tbody tr { transition: background var(--transition); }
 .schedule-table tbody tr:last-child td { border-bottom: none; }
 .schedule-table tbody tr:hover { background: var(--bg); }
@@ -931,12 +942,17 @@ p  { color: var(--text-secondary); }
 .action-btn-take     { background: var(--success-light); color: var(--success); border-color: #bbf7d0; }
 .action-btn-disabled { background: var(--border-light);  color: var(--text-muted); cursor: default; border-color: var(--border); }
 .action-btn-delete   { background: var(--danger-light);  color: var(--danger); border-color: #fecaca; }
+.schedule-table .medicine-delete-icon { width: 32px; min-width: 32px; max-width: 32px; height: 32px; min-height: 32px; padding: 0; }
+.schedule-table .medicine-delete-icon svg { display: block; }
+.schedule-table .medicine-delete-icon:focus-visible { outline: 3px solid var(--danger); outline-offset: 2px; }
+body.dark-mode .schedule-table .medicine-delete-icon:hover:not(:disabled) { background: var(--danger-light); color: var(--danger); }
 .action-btn-snooze   { background: var(--warning-light); color: var(--warning); border-color: var(--warning); }
 .action-btn-snooze:hover:not(:disabled) { background: var(--warning); color: #fff; }
 
 .dose-action-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .snooze-select {
-  font-size: 0.8rem; font-weight: 600; padding: 4px 10px;
+  font-size: 0.72rem; font-weight: 600; padding: 5px 12px;
+  min-height: 32px; box-sizing: border-box;
   border-radius: var(--radius-full);
   border: 1px solid var(--warning);
   background: var(--warning-light); color: var(--warning);
@@ -944,7 +960,7 @@ p  { color: var(--text-secondary); }
 }
 .snooze-select:hover { border-color: var(--warning); }
 .schedule-table .action-btn-snooze,
-.schedule-table .snooze-select { min-height: 44px; }
+.schedule-table .snooze-select { min-height: 32px; }
 .snooze-badge {
   display: inline-flex; align-items: center; margin-left: 6px;
   font-size: 0.68rem; font-weight: 600; color: var(--warning);
@@ -2886,11 +2902,13 @@ input:focus-visible, select:focus-visible { outline: none; border-color: var(--p
   }
   .schedule-table .snooze-select {
     width: 100%;
-    min-height: 44px;
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 0.7rem;
     text-align: center;
     box-sizing: border-box;
   }
-  .schedule-table .action-btn-snooze { min-height: 44px; }
+  .schedule-table .action-btn-snooze { min-height: 30px; }
 }
 
 @media (max-width: 480px) {
@@ -3113,8 +3131,7 @@ body.dark-mode .sidebar-theme-knob {
 .modal-backdrop {
   display: none;
   position: fixed; inset: 0;
-  background: rgba(0,0,0,0.45);
-  backdrop-filter: blur(3px);
+  background: rgba(0, 0, 0, 0.55);
   z-index: 600;
   transition: opacity 0.2s ease;
 }
@@ -3150,11 +3167,18 @@ body.dark-mode .quick-symptom-add:focus-visible { outline-color: #00A19B; }
 .quick-symptom-modal-box :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
 .quick-symptom-muted { color: var(--text-muted); margin: 6px 0; }
 .quick-symptom-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.quick-symptom-list li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
-.quick-symptom-list li > span { color: var(--text-muted); }
-.quick-symptom-details { flex: 0 0 auto; width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; font-size: 1rem; font-weight: 700; line-height: 1; }
-.quick-symptom-details:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
-.symptom-delete-action { margin-right: auto; color: var(--danger); }
+.quick-symptom-list li { display: flex; gap: 8px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.quick-symptom-summary { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.quick-symptom-summary > span { color: var(--text-muted); }
+.quick-symptom-actions { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; margin-left: auto; }
+.quick-symptom-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-width: 32px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text-primary); font: inherit; cursor: pointer; transition: background var(--transition), color var(--transition), border-color var(--transition), transform var(--transition); }
+.quick-symptom-icon:hover:not(:disabled) { background: var(--border-light); border-color: var(--primary); color: var(--primary); transform: translateY(-1px); }
+.quick-symptom-icon:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.quick-symptom-details { font-size: .85rem; font-weight: 700; line-height: 1; }
+.quick-symptom-delete { background: var(--danger-light); color: var(--danger); border-color: var(--danger); }
+.quick-symptom-delete:hover:not(:disabled) { background: var(--danger); color: #fff; border-color: var(--danger); }
+.quick-symptom-delete:focus-visible { outline-color: var(--danger); }
+.quick-symptom-delete svg { display: block; }
 .symptom-delete-confirm { background: var(--danger); border-color: var(--danger); }
 .symptom-detail-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
 .symptom-detail-list dt { font-weight: 600; color: var(--text-muted); white-space: nowrap; }
@@ -3198,12 +3222,12 @@ body.dark-mode .quick-symptom-add:focus-visible { outline-color: #00A19B; }
   display: flex;
   visibility: visible;
   pointer-events: auto;
-  animation: modalIn 0.2s ease forwards;
 }
+.modal.modal-open .modal-box { animation: modalIn 0.2s ease both; }
 
 @keyframes modalIn {
-  from { opacity: 0; transform: scale(0.96) translateY(8px); }
-  to   { opacity: 1; transform: scale(1)    translateY(0);   }
+  from { transform: scale(0.96) translateY(8px); }
+  to   { transform: scale(1) translateY(0); }
 }
 
 .modal-box {
@@ -10604,7 +10628,7 @@ body.dark-mode [role="alert"] {
 /* ═══════════════════════════════════════════════════════════════
    END BATCH 3 ADDITIONS
    ═══════════════════════════════════════════════════════════════ */
-.refill-dock[hidden], .stock-modal-overlay[hidden], #med-stock-fields[hidden], #stock-update-form[hidden] { display: none !important; }
+.refill-dock[hidden], .stock-modal-overlay[hidden], #med-stock-fields[hidden], #stock-update-form[hidden], #medicine-edit-form[hidden] { display: none !important; }
 .refill-dock { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:-8px 0 20px; padding:14px 18px; background:var(--surface); border:1px solid var(--border); border-left:4px solid #00a19b; border-radius:18px; box-shadow:var(--shadow-md); }
 .refill-dock-copy { display:flex; align-items:center; gap:12px; min-width:0; }
 .refill-dock-copy strong { color:var(--text-primary); font-size:.92rem; }
@@ -10626,5 +10650,7 @@ body.dark-mode [role="alert"] {
 .stock-modal-card form input, .stock-modal-card form select, .stock-modal-card form textarea { min-width:0; min-height:44px; padding:9px 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg-primary); color:var(--text-primary); font:inherit; }
 .stock-modal-card form textarea { min-height:72px; }
 .stock-modal-card form button, #stock-update-error { grid-column:1/-1; }
+.stock-modal-card #medicine-edit-error { grid-column:1/-1; color:var(--danger); }
 .stock-modal-card li { padding:8px 0; border-top:1px solid var(--border); list-style:none; }
 @media (max-width:640px) { .refill-dock { align-items:stretch; flex-direction:column; } .refill-dock-actions { justify-content:flex-end; } .stock-modal-card { padding:16px; } }
+@media (max-width:480px) { .stock-modal-card #medicine-edit-form { grid-template-columns:1fr; } }

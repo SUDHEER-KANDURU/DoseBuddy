@@ -900,6 +900,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
     flex-wrap: wrap;
     gap: 6px;
     width: 100%;
+    max-width: none;
     justify-content: flex-end;
   }
 
@@ -916,6 +917,24 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
     text-align: center;
     justify-content: center;
     border-radius: var(--radius-full);
+  }
+  #schedule-table tbody td:nth-child(6) .snooze-select {
+    flex: 1 1 90px;
+    min-width: 80px;
+    max-width: 120px;
+    min-height: 32px;
+    padding: 5px 12px;
+    font-size: 0.72rem;
+    border-radius: var(--radius-full);
+  }
+  #schedule-table tbody td:nth-child(6) .medicine-delete-icon {
+    flex: 0 0 32px;
+    width: 32px;
+    min-width: 32px;
+    max-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
   }
 
   /* ── 7. Dark mode — left accent stripe uses status color ── */
@@ -940,6 +959,12 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
     font-size: 0.68rem;
     padding: 4px 10px;
     min-height: 30px;
+  }
+  #schedule-table tbody td:nth-child(6) .snooze-select {
+    min-width: 72px;
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 0.68rem;
   }
 }
 
@@ -2757,24 +2782,6 @@ body.dark-mode .warning-text {
   }
 }
 
-/* ── Enhanced focus containment for modals ─────────────────────── */
-
-/* When modal is open, only modal content is focusable */
-body:has(.modal.modal-open) .topnav,
-body:has(.modal.modal-open) .sidebar,
-body:has(.modal.modal-open) .main-content > *:not(.modal) {
-  visibility: hidden; /* Hides from screen readers and tab order */
-}
-
-body:has(.modal.modal-open) .modal.modal-open {
-  visibility: visible;
-}
-
-/* Exception for modal backdrop */
-body:has(.modal.modal-open) .modal-backdrop {
-  visibility: visible;
-}
-
 /* ── Additional spacing improvements for readability ───────────── */
 
 @media (max-width: 768px) {
@@ -3178,6 +3185,10 @@ body.view-ai #ai-view > .ai-emergency-panel:not([hidden]) { flex: 0 1 auto; min-
   .quick-symptom-modal-box .modal-footer { position: static; }
 }
 
-/* Keep the optional Snooze action usable even in the compact phone cards. */
+/* Keep Snooze the same height as the other compact dose actions. */
 #schedule-table tbody td:nth-child(6) .action-btn-snooze,
-#schedule-table tbody td:nth-child(6) .snooze-select { min-height: 44px; }
+#schedule-table tbody td:nth-child(6) .snooze-select { min-height: 32px; }
+@media (max-width: 540px) {
+  #schedule-table tbody td:nth-child(6) .action-btn-snooze,
+  #schedule-table tbody td:nth-child(6) .snooze-select { min-height: 30px; }
+}

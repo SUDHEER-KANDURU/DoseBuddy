@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8");
 const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../DoseBuddy_frontend/style.css", import.meta.url), "utf8");
+const responsive = readFileSync(new URL("../DoseBuddy_frontend/responsive.css", import.meta.url), "utf8");
 
 test("dashboard exposes a single accessible symptom action in the recent symptoms card", () => {
   assert.doesNotMatch(html, /quick-symptom-open/);
@@ -36,7 +37,7 @@ test("quick symptom save sends only the authenticated endpoint payload and prese
   assert.match(app, /authFetch\(`\$\{API_BASE\}\/quick-symptoms`/);
   assert.match(app, /JSON\.stringify\(\{ symptom, severity, onsetAt, timeZone:/);
   assert.doesNotMatch(app, /JSON\.stringify\(\{[^}]*userId[^}]*symptom/);
-  assert.match(app, /item\.append\(detailsBtn, title, detail\)/);
+  assert.match(app, /item\.append\(summary, actions\)/);
 });
 
 test("recent symptoms card renders a small accessible info control for each symptom entry", () => {
@@ -46,8 +47,10 @@ test("recent symptoms card renders a small accessible info control for each symp
   assert.match(css, /\.quick-symptom-details \{/);
   assert.match(app, /detailsBtn\.textContent = "i"/);
   assert.match(html, /id="symptom-detail-edit"/);
-  assert.match(html, /id="symptom-detail-delete"/);
+  assert.doesNotMatch(html, /id="symptom-detail-delete"/);
   assert.match(html, /id="symptom-delete-confirm"/);
+  assert.match(app, /actions\.append\(detailsBtn, deleteBtn\)/);
+  assert.match(app, /confirmQuickSymptomDelete\(Number\(entry\.id\)\)/);
   assert.match(app, /method: quickSymptomEditId \? "PUT" : "POST"/);
   assert.match(app, /method: "DELETE"/);
 });
@@ -58,6 +61,19 @@ test("symptom detail modal exists in HTML with correct structure and accessibili
   assert.match(html, /id="symptom-detail-body"/);
   assert.match(html, /id="symptom-detail-title"/);
   assert.match(html, /data-modal="symptom-detail-modal"/);
+  const footer = html.slice(html.indexOf('id="symptom-detail-modal"'), html.indexOf('id="symptom-delete-modal"'));
+  assert.match(footer, /id="symptom-detail-edit"/);
+  assert.match(footer, />Close<\/button>/);
+  assert.doesNotMatch(footer, />Delete<\/button>/);
+});
+
+test("symptom actions stay at the right and modal backdrop leaves the dashboard visible", () => {
+  assert.match(css, /\.quick-symptom-actions\s*\{[^}]*margin-left:\s*auto/);
+  assert.match(css, /\.quick-symptom-icon\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px/);
+  assert.match(css, /\.modal-backdrop\s*\{[^}]*rgba\(0, 0, 0, 0\.55\)/);
+  assert.doesNotMatch(responsive, /body:has\(\.modal\.modal-open\) \.main-content > \*:not\(\.modal\)/);
+  assert.doesNotMatch(css, /\.modal\.modal-open\s*\{[^}]*opacity:/);
+  assert.match(css, /\.modal-box\s*\{[^}]*background:\s*var\(--surface\)/);
 });
 
 test("openSymptomDetail function fetches the authenticated detail endpoint", () => {

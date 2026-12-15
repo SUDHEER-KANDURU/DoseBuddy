@@ -27,24 +27,32 @@ function documentWith(elements: Record<string, Element>) {
 test("Recent Symptoms renders a compact info control bound to the selected record ID", async () => {
   const section = new Element(), content = new Element();
   let requestedId: number | null = null;
+  let deletedId: number | null = null;
   const code = source.slice(source.indexOf("async function refreshQuickSymptomSection()"), source.indexOf("let symptomDetailRequestId = 0;"));
   const refresh = runInNewContext(`${code}\nrefreshQuickSymptomSection`, {
     document: documentWith({ "quick-symptom-recent": section, "quick-symptom-recent-content": content }),
     currentUser: { role: "PATIENT" }, API_BASE: "/api",
     authFetch: async () => ({ ok: true, json: async () => [{ id: 37, symptom: "<img src=x>", severity: 4, onsetAt: "2026-12-14T09:00:00Z", timeZone: "UTC", notes: "<script>unsafe</script>" }] }),
-    formatQuickSymptomTime: () => "recorded time", openSymptomDetail: (id: number) => { requestedId = id; }
+    formatQuickSymptomTime: () => "recorded time", openSymptomDetail: (id: number) => { requestedId = id; },
+    confirmQuickSymptomDelete: (id: number) => { deletedId = id; }, DELETE_ICON_SVG: "<svg></svg>"
   }) as () => Promise<void>;
   await refresh();
   assert.equal(section.hidden, false);
   assert.equal(content.children[0]?.tag, "ul", JSON.stringify(content.children));
   const item = content.children[0]?.children[0];
-  const details = item?.children.find(node => node.tag === "button");
+  const summary = item?.children[0], actions = item?.children[1];
+  assert.equal(summary?.className, "quick-symptom-summary");
+  assert.equal(actions?.className, "quick-symptom-actions");
+  assert.equal(actions?.children.length, 2);
+  const [details, remove] = actions?.children || [];
   assert.equal(details?.textContent, "i");
   assert.equal(details?.attributes.get("title"), "View symptom details");
   details?.listeners.get("click")?.();
+  remove?.listeners.get("click")?.();
   assert.equal(requestedId, 37);
-  assert.equal(item?.children[1].textContent, "<img src=x>", "symptom text stays text, not markup");
-  assert.equal(item?.children.some(node => node.textContent.includes("<script>")), false, "private notes stay in the detail view");
+  assert.equal(deletedId, 37);
+  assert.equal(summary?.children[0].textContent, "<img src=x>", "symptom text stays text, not markup");
+  assert.equal(summary?.children.some(node => node.textContent.includes("<script>")), false, "private notes stay in the detail view");
 });
 
 test("Details loads through the authenticated route, renders notes as text, and handles missing markup", async () => {
@@ -100,24 +108,27 @@ test("Edit opens the existing symptom in the saved time zone and keeps its medic
   assert.equal(control.editId(), null, "new record must leave edit mode");
 });
 
-test("Delete uses the selected ID once, closes both dialogs, and refreshes the list", async () => {
+test("Delete uses the selected ID once, closes confirmation, and refreshes the list", async () => {
   const status = { textContent: "" }, button = { disabled: false }, modal = { dataset: { submitting: "false" } };
-  const closed: string[] = [], urls: string[] = [], toasts: string[] = [];
+  const opened: string[] = [], closed: string[] = [], urls: string[] = [], toasts: string[] = [];
   let refreshes = 0;
-  const start = source.indexOf("let quickSymptomDeleteInFlight = false;");
+  const start = source.indexOf("function confirmQuickSymptomDelete(");
   const end = source.indexOf("async function submitQuickSymptom", start);
-  const control = runInNewContext(`let selectedQuickSymptom={id:37};${source.slice(start, end)}\n({remove:deleteSelectedQuickSymptom,selected:()=>selectedQuickSymptom})`, {
+  const control = runInNewContext(`let selectedQuickSymptom=null;${source.slice(start, end)}\n({confirm:confirmQuickSymptomDelete,remove:deleteSelectedQuickSymptom,selected:()=>selectedQuickSymptom})`, {
     document: { getElementById: (id: string) => ({ "symptom-delete-confirm": button, "symptom-delete-modal": modal, "symptom-delete-status": status })[id] || null },
     API_BASE: "/api", authFetch: async (url: string, options: any) => {
       urls.push(`${options.method} ${url}`); return { ok: true };
     },
-    closeModal: (id: string) => closed.push(id), showToast: (message: string) => toasts.push(message),
+    openModal: (id: string) => opened.push(id), closeModal: (id: string) => closed.push(id),
+    showToast: (message: string) => toasts.push(message),
     refreshQuickSymptomSection: () => { refreshes++; }
-  }) as { remove: () => Promise<void>; selected: () => unknown };
+  }) as { confirm: (id: number) => void; remove: () => Promise<void>; selected: () => unknown };
+  control.confirm(37);
+  assert.deepEqual(opened, ["symptom-delete-modal"]);
   await control.remove();
   await control.remove();
   assert.deepEqual(urls, ["DELETE /api/quick-symptoms/37"]);
-  assert.deepEqual(closed, ["symptom-delete-modal", "symptom-detail-modal"]);
+  assert.deepEqual(closed, ["symptom-delete-modal"]);
   assert.equal(refreshes, 1);
   assert.equal(control.selected(), null);
   assert.match(toasts[0], /deleted/);

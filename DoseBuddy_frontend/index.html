@@ -2468,7 +2468,6 @@
             <p class="quick-symptom-muted">Loading…</p>
         </div>
         <div class="modal-footer">
-            <button id="symptom-detail-delete" class="modal-btn-secondary symptom-delete-action" type="button" disabled>Delete</button>
             <button id="symptom-detail-edit" class="modal-btn-secondary" type="button" disabled>Edit</button>
             <button class="modal-btn-secondary" type="button" data-modal="symptom-detail-modal">Close</button>
         </div>
@@ -2821,6 +2820,15 @@
 <div id="stock-modal" class="stock-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="stock-modal-title" hidden>
     <div class="stock-modal-card">
         <div class="stock-modal-heading"><h2 id="stock-modal-title">Medicine stock</h2><button type="button" id="stock-modal-close" aria-label="Close medicine stock details">✕</button></div>
+        <form id="medicine-edit-form" hidden>
+            <label for="medicine-edit-name">Medicine name</label><input id="medicine-edit-name" type="text" maxlength="255" required>
+            <label for="medicine-edit-dosage">Dosage</label><input id="medicine-edit-dosage" type="text" maxlength="255" required>
+            <label for="medicine-edit-instructions">Instructions</label><input id="medicine-edit-instructions" type="text" maxlength="1000">
+            <label for="medicine-edit-start">Start date</label><input id="medicine-edit-start" type="date" required>
+            <label for="medicine-edit-end">End date</label><input id="medicine-edit-end" type="date" required>
+            <p id="medicine-edit-error" role="alert"></p>
+            <button type="submit" class="primary-btn">Save medicine changes</button>
+        </form>
         <p id="stock-modal-summary"></p>
         <p id="stock-modal-course"></p>
         <form id="stock-update-form">
