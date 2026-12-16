@@ -1,6 +1,16 @@
 # Node / Cloudflare dependencies
 node_modules/
 .secrets/
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.pem
+*.p12
+client_secret*.json
+*service-account*.json
 cloudflare-worker/node_modules/
 .wrangler/
 dist/

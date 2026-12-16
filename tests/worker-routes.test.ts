@@ -1218,6 +1218,10 @@ test("signup defaults time_zone to UTC and honors a valid body zone", async () =
         this.calls.push([statement, values]);
         return [[], undefined];
       }
+      if (statement.startsWith("SELECT id FROM auth_otp_challenges")) {
+        this.calls.push([statement, values]);
+        return [[{ id: 9 }], undefined];
+      }
       if (statement.startsWith("SELECT * FROM users WHERE id=?")) {
         this.calls.push([statement, values]);
         return [[{ ...patient, id: 42, time_zone: String(values[0]) }], undefined];
@@ -1227,10 +1231,16 @@ test("signup defaults time_zone to UTC and honors a valid body zone", async () =
   }
 
   const db = new SignupAdapter();
+  const unverified = await worker.fetch(new Request("https://dosebuddy.test/api/auth/signup", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "New", email: "new@example.test", password: "password123", acceptedTerms: true })
+  }), env(db, { OTP_HMAC_SECRET: "disposable-test-secret" }));
+  assert.equal(unverified.status, 403);
+  assert.ok(!db.calls.some(([sql]) => sql.startsWith("INSERT INTO users")));
   const defaulted = await worker.fetch(new Request("https://dosebuddy.test/api/auth/signup", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "New", email: "new@example.test", password: "password123" })
-  }), env(db));
+    body: JSON.stringify({ name: "New", email: "new@example.test", password: "password123", registrationTicket: "verified-ticket", acceptedTerms: true })
+  }), env(db, { OTP_HMAC_SECRET: "disposable-test-secret" }));
   assert.equal(defaulted.status, 200);
   const defaultInsert = db.calls.find(([sql]) => sql.startsWith("INSERT INTO users"));
   assert.equal(defaultInsert?.[1][10], "UTC");
@@ -1238,8 +1248,8 @@ test("signup defaults time_zone to UTC and honors a valid body zone", async () =
   const db2 = new SignupAdapter();
   const zoned = await worker.fetch(new Request("https://dosebuddy.test/api/auth/signup", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "New", email: "new2@example.test", password: "password123", timeZone: "America/New_York" })
-  }), env(db2));
+    body: JSON.stringify({ name: "New", email: "new2@example.test", password: "password123", timeZone: "America/New_York", registrationTicket: "verified-ticket", acceptedTerms: true })
+  }), env(db2, { OTP_HMAC_SECRET: "disposable-test-secret" }));
   assert.equal(zoned.status, 200);
   const zonedInsert = db2.calls.find(([sql]) => sql.startsWith("INSERT INTO users"));
   assert.equal(zonedInsert?.[1][10], "America/New_York");

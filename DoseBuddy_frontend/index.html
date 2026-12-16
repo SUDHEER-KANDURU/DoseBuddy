@@ -181,6 +181,13 @@
 
         <!-- ── Right Authentication Panel ───────────────────────── -->
         <div class="auth-card">
+            <div id="google-auth-area" class="google-auth-area" hidden>
+                <div id="google-signin-button"></div>
+                <label class="google-terms"><input id="google-terms" type="checkbox"> I accept the Terms &amp; Conditions if this creates a new account.</label>
+                <button type="button" class="auth-link-btn" id="google-open-terms-btn">Read Terms &amp; Conditions</button>
+                <p id="google-auth-error" class="error-text" role="alert"></p>
+                <div class="google-email-divider" aria-hidden="true">or use email</div>
+            </div>
             <div class="tabs">
                 <button class="tab-btn active" data-mode="login">Login</button>
                 <button class="tab-btn" data-mode="signup">Sign Up</button>
@@ -266,7 +273,7 @@
                 <div class="form-group">
                     <label for="otp-input">Verification Code</label>
                     <div class="otp-input-wrap">
-                        <input type="text" id="otp-input" maxlength="6" placeholder="000000" autocomplete="one-time-code" style="text-align:center; font-size:24px; letter-spacing:8px; font-weight:700;">
+                        <input type="text" id="otp-input" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" autocomplete="one-time-code" style="text-align:center; font-size:24px; letter-spacing:8px; font-weight:700;">
                     </div>
                     <span class="field-error" id="otp-error"></span>
                 </div>
@@ -278,6 +285,7 @@
                 <p class="small-text center-text" style="margin-top:12px;">
                     Didn't receive the code?
                     <button type="button" class="auth-link-btn" id="resend-otp-btn">Resend OTP</button>
+                    <span id="otp-resend-countdown" aria-live="polite"></span>
                 </p>
                 <p class="small-text center-text" style="margin-top:4px;">
                     <button type="button" class="auth-link-btn" id="otp-back-to-login-btn">Back to Login</button>
@@ -364,6 +372,7 @@
                         <span class="field-error" id="su-email-error"></span>
                     </div>
 
+                    <div id="signup-password-fields" hidden>
                     <div class="form-group" style="margin-bottom: 12px;">
                         <label for="su-password">Password <span class="req-star">*</span></label>
                         <div class="input-icon-wrap">
@@ -389,8 +398,9 @@
                         <span class="field-error" id="su-confirm-error"></span>
                     </div>
 
+                    </div>
                     <button type="button" class="primary-btn full-width step-next-btn" id="step1-next-btn">
-                        Continue
+                        Send verification code
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/></svg>
                     </button>
                 </div>
@@ -2573,6 +2583,18 @@
                 <div class="form-group"><label for="ps-gender">Gender</label><select id="ps-gender"><option value="">Select gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option><option value="Prefer not to say">Prefer not to say</option></select></div>
                 <div class="form-group"><label for="ps-emergency">Emergency Contact</label><input type="tel" id="ps-emergency" placeholder="Emergency contact number"></div>
             </div>
+            <details class="profile-family-access" id="profile-email-verification">
+                <summary><span><strong>Email verification</strong><small>Existing accounts can verify their email without changing passwords</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
+                <div class="profile-family-content">
+                    <p id="profile-email-verify-status" role="status" aria-live="polite">Checking email status…</p>
+                    <button type="button" class="secondary-btn" id="profile-email-send-code">Send verification code</button>
+                    <div id="profile-email-code-fields" hidden>
+                        <label for="profile-email-code">Six-digit code</label>
+                        <input id="profile-email-code" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}">
+                        <button type="button" class="secondary-btn" id="profile-email-verify-code">Verify email</button>
+                    </div>
+                </div>
+            </details>
             <details class="profile-family-access" id="profile-family-access" open>
                 <summary><span><strong>Caregiver &amp; Family</strong><small>Invitations, permissions, and patient-approved updates</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
                 <div class="profile-family-content">
@@ -2617,6 +2639,15 @@
                     <p>The alert shares your display name, event time, a short possible-emergency message, and a location link only when enabled and available. You can turn this off at any time. Contact emergency services directly for urgent help.</p>
                     <button id="emergency-setting-save" class="secondary-btn" type="button">Save emergency settings</button>
                     <p id="emergency-setting-status" role="status" aria-live="polite"></p>
+                </div>
+            </details>
+            <details class="profile-family-access" id="profile-google-access" hidden>
+                <summary><span><strong>Google sign-in</strong><small>Link your existing account after confirming your password</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
+                <div class="profile-family-content">
+                    <p id="google-link-status" role="status" aria-live="polite">Checking connection…</p>
+                    <label for="google-link-password">Current DoseBuddy password</label>
+                    <input id="google-link-password" type="password" autocomplete="current-password">
+                    <div id="google-link-button"></div>
                 </div>
             </details>
         </div>
@@ -2772,9 +2803,13 @@
     </div>
 </div>
 <script>
+    const dosebuddyLocalFrontend = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+    const dosebuddyApiOrigin = dosebuddyLocalFrontend
+        ? "http://127.0.0.1:8787"
+        : "https://dosebuddy.dosebuddy-health.workers.dev";
     window.APP_CONFIG = {
-        apiBaseUrl: "https://dosebuddy.dosebuddy-health.workers.dev",
-        apiBase: "https://dosebuddy.dosebuddy-health.workers.dev/api"
+        apiBaseUrl: dosebuddyApiOrigin,
+        apiBase: `${dosebuddyApiOrigin}/api`
     };
 </script>
 <script type="module" src="app.js?v=2"></script>

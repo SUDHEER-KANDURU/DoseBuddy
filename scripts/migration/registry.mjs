@@ -63,6 +63,14 @@ export const MIGRATIONS = Object.freeze({
     approvalPhrase: "APPROVE_DOSEBUDDY_STREAK_HISTORY_MIGRATION",
     preflightPath: new URL("./streak-history-preflight.sql", import.meta.url),
     postverifyPath: new URL("./streak-history-postverify.sql", import.meta.url)
+  }),
+  "authentication-upgrade": Object.freeze({
+    id: "authentication-upgrade",
+    path: new URL("./authentication-upgrade.sql", import.meta.url),
+    sha256: "CA4FD76EC04400476E41DC8122E46633568EF0F502916A259FB1F0A4F5D71174",
+    approvalPhrase: "APPROVE_DOSEBUDDY_AUTHENTICATION_UPGRADE_MIGRATION",
+    preflightPath: new URL("./authentication-preflight.sql", import.meta.url),
+    postverifyPath: new URL("./authentication-postverify.sql", import.meta.url)
   })
 });
 

@@ -13,10 +13,14 @@ import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insert
 import { prescriptionCourse } from "./prescription-course.ts";
 import { calculateStreak, type DayCounts } from "./streaks.ts";
 import { archiveMedicationDoses } from "./streak-history.ts";
+import { consumeOtp, createRegistrationTicket, issueOtp, normalizedEmail, recordOtpProbe, validRegistrationTicket, verifyGoogle, type AuthConfig } from "./auth-upgrade.ts";
+import { emailProviderReady, selectedEmailProvider } from "./email-provider.ts";
 
-export interface Env {
+export interface Env extends AuthConfig {
   HYPERDRIVE: Hyperdrive;
   JWT_SECRET: string;
+  /** Comma-separated exact frontend origins. Never include a wildcard. */
+  ALLOWED_CORS_ORIGINS?: string;
   GROQ_API_KEY?: string;
   GEMINI_API_KEY?: string;
   GROQ_MODEL?: string;
@@ -40,11 +44,10 @@ interface ExecutionContext {
 }
 
 type Json = Record<string, any>;
-type User = Json & { id: number; email: string; password_hash: string; role: string; patient_email?: string | null; time_zone?: string | null };
+type User = Json & { id: number; email: string; password_hash: string; role: string; patient_email?: string | null; time_zone?: string | null; auth_version?: number };
 
 const enc = new TextEncoder(), dec = new TextDecoder(), ACCESS = 900, REFRESH = 604800;
 const cors = {
-  "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   "access-control-allow-headers": "Authorization, Content-Type",
   "access-control-max-age": "3600"
@@ -189,7 +192,9 @@ async function getUser(envOrConn: Env | any, id: number) {
 async function userFor(request: Request, env: Env) {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   const c = token ? await claims(env, token) : null;
-  return c?.type === "access" && typeof c.userId === "number" ? getUser(env, c.userId) : null;
+  if (c?.type !== "access" || typeof c.userId !== "number") return null;
+  const user = await getUser(env, c.userId);
+  return user && Number(c.authVersion || 0) === Number(user.auth_version || 0) ? user : null;
 }
 
 async function accessible(
@@ -507,32 +512,22 @@ function logSignupFailure(phase: string, error: unknown) {
     code?: unknown;
     errno?: unknown;
     sqlState?: unknown;
-    sqlMessage?: unknown;
-    message?: unknown;
   };
-  const safe = (value: unknown) =>
-    typeof value === "string"
-      ? value
-          .replace(/(?:mysql|mysqls):\/\/[^\s]+/gi, "[redacted connection string]")
-          .replace(/\$2[aby]\$[^\s]+/g, "[redacted bcrypt hash]")
-          .slice(0, 500)
-      : undefined;
 
   console.error(
     JSON.stringify({
       operation: "auth.signup",
       sqlPhase: phase,
       errorType: typeof e.name === "string" ? e.name : "UnknownError",
-      mysqlCode: e.code,
-      mysqlErrno: e.errno,
-      sqlState: e.sqlState,
-      mysqlMessage: safe(e.sqlMessage ?? e.message)
+      mysqlCode: typeof e.code === "string" && /^ER_[A-Z0-9_]+$/.test(e.code) ? e.code : undefined,
+      mysqlErrno: typeof e.errno === "number" ? e.errno : undefined,
+      sqlState: typeof e.sqlState === "string" && /^[0-9A-Z]{5}$/.test(e.sqlState) ? e.sqlState : undefined
     })
   );
 }
 
 async function loginBody(env: Env, user: User) {
-  const base = { userId: user.id, sub: user.email };
+  const base = { userId: user.id, sub: user.email, authVersion: Number(user.auth_version || 0), jti: crypto.randomUUID() };
   const dobStr = safeIsoDate(user.dob);
   return {
     id: user.id,
@@ -3009,6 +3004,110 @@ const worker = {
       if (path === "/api/health" && request.method === "GET") return json({ status: "UP", service: "DoseBuddy API" });
 
       // ── Authentication ──────────────────────────────────────────────────
+      if (path === "/api/auth/config" && request.method === "GET") {
+        return json({ googleClientId: env.GOOGLE_CLIENT_ID || null });
+      }
+
+      if ((path === "/api/auth/registration/start" || path === "/api/auth/forgot-password" || path === "/api/auth/resend-otp") && request.method === "POST") {
+        const { body: b, error } = await requestBody(request);
+        if (error) return json({ message: "Invalid request" }, 400);
+        const email = normalizedEmail(b.email);
+        if (!email) return json({ message: "Enter a valid email address" }, 400);
+        if (selectedEmailProvider(env) === "gmail" && /[^\x00-\x7f]/.test(email))
+          return json({ message: "Gmail email verification supports ASCII email addresses only" }, 400);
+        if (!env.OTP_HMAC_SECRET || (!emailProviderReady(env) && !env.TEST_EMAIL_SENDER)) {
+          console.error("[Auth OTP]", JSON.stringify({ provider: selectedEmailProvider(env) ?? "invalid", purpose: path === "/api/auth/forgot-password" ? "RESET" : "REGISTER", phase: "configuration", category: "unavailable" }));
+          return json({ message: "Email verification is temporarily unavailable" }, 503);
+        }
+        const purpose = path === "/api/auth/forgot-password" ? "RESET" : "REGISTER";
+        const db = await getDbConnection(env);
+        try {
+          const [users] = await query<User[]>(db, "SELECT id FROM users WHERE email=? LIMIT 1", [email]);
+          // Same response for an unknown reset address and an existing registration address.
+          const ip = request.headers.get("cf-connecting-ip") || "unknown";
+          if ((purpose === "RESET" && !users.length) || (purpose === "REGISTER" && users.length)) {
+            await recordOtpProbe(db, env, email, ip);
+            return json({ message: "Request received. If no code arrives, please try again later." });
+          }
+          await issueOtp(db, env, email, purpose, ip);
+          return json({ message: "Request received. If no code arrives, please try again later." });
+        } catch (err) {
+          console.error("[Auth] OTP request failed");
+          return json({ message: "Request received. If no code arrives, please try again later." });
+        } finally { await db.end(); }
+      }
+
+      if (path === "/api/auth/verify-email" && request.method === "POST") {
+        const { body: b, error } = await requestBody(request);
+        const email = normalizedEmail(b.email), otp = String(b.otp ?? "");
+        if (error || !email || !/^\d{6}$/.test(otp)) return json({ message: "Invalid verification request" }, 400);
+        const db = await getDbConnection(env);
+        try {
+          await db.beginTransaction();
+          const valid = await consumeOtp(db, env, email, "REGISTER", otp);
+          if (!valid) { await db.commit(); return json({ message: "Invalid or expired code" }, 400); }
+          const registrationTicket = await createRegistrationTicket(db, env, email);
+          await db.commit();
+          return json({ registrationTicket });
+        } catch (err) { await db.rollback(); throw err; }
+        finally { await db.end(); }
+      }
+
+      if (path === "/api/auth/reset-password" && request.method === "POST") {
+        const { body: b, error } = await requestBody(request);
+        const email = normalizedEmail(b.email), otp = String(b.otp ?? ""), password = String(b.newPassword ?? "");
+        if (error || !email || !/^\d{6}$/.test(otp) || password.length < 8 || password.length > 128)
+          return json({ message: "Invalid reset request" }, 400);
+        const hash = await bcrypt.hash(password, 10);
+        const db = await getDbConnection(env);
+        try {
+          await db.beginTransaction();
+          const valid = await consumeOtp(db, env, email, "RESET", otp);
+          if (!valid) { await db.commit(); return json({ message: "Invalid or expired code" }, 400); }
+          const [result] = await query<Json>(db, "UPDATE users SET password_hash=?,auth_version=auth_version+1,email_verified_at=COALESCE(email_verified_at,UTC_TIMESTAMP(3)),updated_at=UTC_TIMESTAMP(3) WHERE email=?", [hash, email]);
+          if (result.affectedRows !== 1) { await db.rollback(); return json({ message: "Invalid or expired code" }, 400); }
+          await db.commit();
+          return json({ message: "Password reset. Please sign in again." });
+        } catch (err) { await db.rollback(); throw err; }
+        finally { await db.end(); }
+      }
+
+      if (path === "/api/auth/google" && request.method === "POST") {
+        const { body: b, error } = await requestBody(request);
+        if (error || typeof b.credential !== "string") return json({ message: "Invalid Google credential" }, 400);
+        if (!env.GOOGLE_CLIENT_ID && !env.TEST_GOOGLE_VERIFIER) return json({ message: "Google sign-in is temporarily unavailable" }, 503);
+        let identity;
+        try { identity = await verifyGoogle(env, b.credential); }
+        catch { return json({ message: "Google sign-in could not be verified" }, 401); }
+        const db = await getDbConnection(env);
+        try {
+          await db.beginTransaction();
+          const [links] = await query<Json[]>(db, "SELECT user_id FROM auth_external_identities WHERE provider='GOOGLE' AND provider_subject=? FOR UPDATE", [identity.sub]);
+          if (links.length) {
+            await query(db, "UPDATE auth_external_identities SET provider_email=? WHERE provider='GOOGLE' AND provider_subject=?", [identity.email, identity.sub]);
+            const user = await getUser(db, Number(links[0].user_id));
+            await db.commit();
+            return user ? json(await loginBody(env, user)) : json({ message: "Account unavailable" }, 401);
+          }
+          const [existing] = await query<User[]>(db, "SELECT id FROM users WHERE email=? LIMIT 1 FOR UPDATE", [identity.email]);
+          if (existing.length) { await db.commit(); return json({ message: "An account already uses this email. Sign in with your password, then link Google in Profile Settings." }, 409); }
+          if (b.acceptedTerms !== true) { await db.commit(); return json({ message: "Accept the Terms & Conditions before creating an account" }, 400); }
+          const unavailablePassword = await bcrypt.hash(crypto.randomUUID() + crypto.randomUUID(), 10);
+          const [created] = await query<Json>(db, `INSERT INTO users
+            (name,email,password_hash,role,patient_email,accepted_terms,time_zone,accepted_terms_timestamp,email_verified_at,created_at,updated_at)
+            VALUES (?,?,?,'PATIENT',NULL,1,'UTC',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
+            [identity.name, identity.email, unavailablePassword]);
+          await query(db, "INSERT INTO auth_external_identities(user_id,provider,provider_subject,provider_email) VALUES (?,'GOOGLE',?,?)", [created.insertId, identity.sub, identity.email]);
+          const user = await getUser(db, Number(created.insertId));
+          await db.commit();
+          return json(await loginBody(env, user!));
+        } catch (err) {
+          await db.rollback();
+          if ((err as Json).code === "ER_DUP_ENTRY") return json({ message: "This account or Google identity is already registered. Please try signing in." }, 409);
+          throw err;
+        } finally { await db.end(); }
+      }
+
       if (path === "/api/auth/signup" && request.method === "POST") {
         const { body: b, error: parseError } = await requestBody(request);
         if (parseError) return json({ message: "Invalid JSON in request body" }, 400);
@@ -3021,13 +3120,14 @@ const worker = {
           // The legacy patient_email column is retained for compatibility but is
           // never populated from signup input or used for authorization.
           patientEmail = null,
-          acceptedTerms = b.acceptedTerms !== undefined ? Boolean(b.acceptedTerms) : true,
+          acceptedTerms = b.acceptedTerms === true,
           // Default a non-null time zone so no user is left NULL; honor the signup body's zone if valid.
           signupZone = canonicalTimeZone(b.timeZone) ?? "UTC";
 
-        if (!email || !password || !name) return json({ message: "Name, email and password are required" }, 400);
-        if (b.acceptedTerms === false) return json({ message: "You must accept the Terms & Conditions to create an account" }, 400);
-        if (password.length < 8) return json({ message: "Password must be at least 8 characters" }, 400);
+        if (!normalizedEmail(email) || !password || !name) return json({ message: "Name, email and password are required" }, 400);
+        if (name.length > 100 || !["PATIENT", "CAREGIVER"].includes(role)) return json({ message: "Invalid account details" }, 400);
+        if (!acceptedTerms) return json({ message: "You must accept the Terms & Conditions to create an account" }, 400);
+        if (password.length < 8 || password.length > 128) return json({ message: "Password must be 8–128 characters" }, 400);
 
         const passwordHash = await bcrypt.hash(password, 10);
         let db: any = null;
@@ -3035,15 +3135,19 @@ const worker = {
 
         try {
           db = await getDbConnection(env);
+          await db.beginTransaction();
+
+          const validTicket = typeof b.registrationTicket === "string" && await validRegistrationTicket(db, env, email, b.registrationTicket);
+          if (!validTicket) { await db.rollback(); return json({ message: "Verify your email before creating an account" }, 403); }
 
           phase = "check_existing_email";
           const [existing] = await query<User[]>(db, "SELECT id FROM users WHERE email=? LIMIT 1", [email]);
-          if (existing.length) return json({ message: "Email already in use" }, 409);
+          if (existing.length) { await db.rollback(); return json({ message: "Email already in use" }, 409); }
 
           phase = "insert_user";
           const [result] = await query<{ insertId: number }>(
             db,
-            "INSERT INTO users (name,email,password_hash,role,patient_email,phone,dob,gender,emergency_contact,accepted_terms,time_zone,accepted_terms_timestamp,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW(),NOW())",
+            "INSERT INTO users (name,email,password_hash,role,patient_email,phone,dob,gender,emergency_contact,accepted_terms,time_zone,accepted_terms_timestamp,email_verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
             [name, email, passwordHash, role, patientEmail, b.phone || null, b.dob || null, b.gender || null, b.emergencyContact || null, acceptedTerms, signupZone]
           );
 
@@ -3051,9 +3155,12 @@ const worker = {
           const [users] = await query<User[]>(db, "SELECT * FROM users WHERE id=? LIMIT 1", [result.insertId]);
           if (!users[0]) throw new Error("Created user record not found");
 
+          await db.commit();
           return json(await loginBody(env, users[0]));
         } catch (error) {
+          if (db) try { await db.rollback(); } catch {}
           logSignupFailure(phase, error);
+          if ((error as Json).code === "ER_DUP_ENTRY") return json({ message: "Email already in use" }, 409);
           throw error;
         } finally {
           if (db) {
@@ -3106,12 +3213,82 @@ const worker = {
         const c = await claims(env, String(b.refreshToken ?? ""));
         if (!c || c.type !== "refresh" || typeof c.userId !== "number") return json({ message: "Invalid or expired refresh token" }, 401);
         const user = await getUser(env, c.userId);
-        return user ? json(await loginBody(env, user)) : json({ message: "User not found" }, 401);
+        return user && Number(c.authVersion || 0) === Number(user.auth_version || 0) ? json(await loginBody(env, user)) : json({ message: "Invalid or expired refresh token" }, 401);
       }
 
       // ── Protected Route Guard ───────────────────────────────────────────
       const actor = await userFor(request, env);
       if (!actor) return json({ message: "Unauthorized" }, 401);
+
+      if (path === "/api/auth/logout" && request.method === "POST") {
+        await query(env, "UPDATE users SET auth_version=auth_version+1 WHERE id=?", [actor.id]);
+        return json({ message: "Signed out from all devices" });
+      }
+
+      if (path === "/api/auth/identities" && request.method === "GET") {
+        const [rows] = await query<Json[]>(env, "SELECT provider,created_at FROM auth_external_identities WHERE user_id=?", [actor.id]);
+        return json({ providers: rows.map(row => row.provider), emailVerified: Boolean(actor.email_verified_at) });
+      }
+
+      if (path === "/api/auth/email/verification/start" && request.method === "POST") {
+        if (actor.email_verified_at) return json({ message: "Email already verified" });
+        if (selectedEmailProvider(env) === "gmail" && /[^\x00-\x7f]/.test(actor.email))
+          return json({ message: "Gmail email verification supports ASCII email addresses only" }, 400);
+        if (!env.OTP_HMAC_SECRET || (!emailProviderReady(env) && !env.TEST_EMAIL_SENDER))
+          return json({ message: "Email verification is temporarily unavailable" }, 503);
+        const db = await getDbConnection(env);
+        try {
+          await issueOtp(db, env, actor.email.toLowerCase(), "VERIFY", request.headers.get("cf-connecting-ip") || "unknown");
+          return json({ message: "Check your email for a verification code." });
+        } catch { return json({ message: "Verification is unavailable. Please try again later." }, 503); }
+        finally { await db.end(); }
+      }
+
+      if (path === "/api/auth/email/verification/complete" && request.method === "POST") {
+        const { body: b, error } = await requestBody(request);
+        const otp = String(b.otp ?? "");
+        if (error || !/^\d{6}$/.test(otp)) return json({ message: "Enter a valid six-digit code" }, 400);
+        const db = await getDbConnection(env);
+        try {
+          await db.beginTransaction();
+          const valid = await consumeOtp(db, env, actor.email.toLowerCase(), "VERIFY", otp);
+          if (!valid) { await db.commit(); return json({ message: "Invalid or expired code" }, 400); }
+          await query(db, "UPDATE users SET email_verified_at=COALESCE(email_verified_at,UTC_TIMESTAMP(3)) WHERE id=? AND email=?", [actor.id, actor.email]);
+          await db.commit();
+          return json({ emailVerified: true });
+        } catch (err) { await db.rollback(); throw err; }
+        finally { await db.end(); }
+      }
+
+      if (path === "/api/auth/google/link" && request.method === "POST") {
+        const { body: b, error } = await requestBody(request);
+        if (error || typeof b.credential !== "string" || typeof b.currentPassword !== "string") return json({ message: "Password and Google credential are required" }, 400);
+        if (!env.GOOGLE_CLIENT_ID && !env.TEST_GOOGLE_VERIFIER) return json({ message: "Google linking is temporarily unavailable" }, 503);
+        if (!actor.password_hash?.startsWith("$2") || !await bcrypt.compare(b.currentPassword, actor.password_hash))
+          return json({ message: "Confirm your current password to link Google" }, 403);
+        let identity;
+        try { identity = await verifyGoogle(env, b.credential); }
+        catch { return json({ message: "Google sign-in could not be verified" }, 401); }
+        if (identity.email !== actor.email.toLowerCase()) return json({ message: "Choose the Google account with your DoseBuddy email address" }, 409);
+        const db = await getDbConnection(env);
+        try {
+          await db.beginTransaction();
+          const [other] = await query<Json[]>(db, "SELECT user_id FROM auth_external_identities WHERE provider='GOOGLE' AND provider_subject=? FOR UPDATE", [identity.sub]);
+          if (other.length) {
+            await db.commit();
+            return other[0].user_id === actor.id ? json({ linked: true }) : json({ message: "This Google account is already linked" }, 409);
+          }
+          const [own] = await query<Json[]>(db, "SELECT id FROM auth_external_identities WHERE provider='GOOGLE' AND user_id=? FOR UPDATE", [actor.id]);
+          if (own.length) { await db.commit(); return json({ message: "A Google account is already linked" }, 409); }
+          await query(db, "INSERT INTO auth_external_identities(user_id,provider,provider_subject,provider_email) VALUES (?,'GOOGLE',?,?)", [actor.id, identity.sub, identity.email]);
+          await db.commit();
+          return json({ linked: true });
+        } catch (err) {
+          await db.rollback();
+          if ((err as Json).code === "ER_DUP_ENTRY") return json({ message: "This Google account is already linked" }, 409);
+          throw err;
+        } finally { await db.end(); }
+      }
 
       if (path === "/api/quick-symptoms" && (request.method === "GET" || request.method === "POST")) {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Only patients can manage their symptom records" }, 403);
@@ -5849,13 +6026,18 @@ const worker = {
         const { body: b } = await requestBody(request);
         if (!await bcrypt.compare(String(b.currentPassword ?? ""), actor.password_hash)) return json({ message: "Current password is incorrect" }, 400);
         if (String(b.newPassword ?? "").length < 8) return json({ message: "Password must be at least 8 characters" }, 400);
-        await query(env, "UPDATE users SET password_hash=?,updated_at=NOW() WHERE id=?", [await bcrypt.hash(String(b.newPassword), 10), actor.id]);
-        return json({ message: "Password changed successfully" });
+        await query(env, "UPDATE users SET password_hash=?,auth_version=auth_version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=?", [await bcrypt.hash(String(b.newPassword), 10), actor.id]);
+        return json({ message: "Password changed successfully. Sign in again on all devices." });
       }
 
       return json({ message: "Not found" }, 404);
     } catch (e) {
       const duration = Date.now() - startTime;
+      if (path.startsWith('/api/auth/') || /^\/api\/user\/change-password\//.test(path)) {
+        const code = (e && typeof e === 'object' && 'code' in e && typeof e.code === 'string' && /^ER_[A-Z0-9_]+$/.test(e.code)) ? e.code : undefined;
+        console.error('[Auth] Request failed', code || 'unexpected');
+        return json({ message: "Internal server error" }, 500);
+      }
       if (path.includes('/medications/add') || path.includes('/logs/mark')) {
         console.error(`[Worker] ${request.method} ${path} - Error after ${duration}ms:`, e instanceof Error ? e.message : "unknown");
       }
@@ -6282,6 +6464,31 @@ const worker = {
       }
     }
   }
+};
+
+const DEFAULT_FRONTEND_ORIGIN = "https://dosebuddy-frontend.dosebuddy-health.workers.dev";
+function permittedOrigin(origin: string | null, env: Env) {
+  if (!origin) return null;
+  const configured = env.ALLOWED_CORS_ORIGINS?.trim();
+  const allowed = configured ? configured.split(",").map(value => value.trim()) : [DEFAULT_FRONTEND_ORIGIN];
+  return allowed.some(value => {
+    try {
+      const url = new URL(value);
+      return url.origin === value && url.origin === origin && ["http:", "https:"].includes(url.protocol);
+    } catch { return false; }
+  }) ? origin : null;
+}
+
+const fetchWithoutOriginFilter = worker.fetch;
+worker.fetch = async function(request: Request, env: Env): Promise<Response> {
+  const response = await fetchWithoutOriginFilter.call(worker, request, env);
+  const headers = new Headers(response.headers);
+  headers.delete("access-control-allow-origin");
+  headers.delete("access-control-allow-credentials");
+  headers.set("vary", "Origin");
+  const origin = permittedOrigin(request.headers.get("origin"), env);
+  if (origin) headers.set("access-control-allow-origin", origin);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };
 
 export default worker;

@@ -1188,6 +1188,8 @@ function setupAuthView() {
 
     setupOtpVerification();
     setupForgotPassword();
+    setupGoogleSignIn();
+    setupExistingEmailVerification();
 
     setupLegalModals();
 
@@ -1216,6 +1218,8 @@ function setupAuthView() {
 }
 
 function switchToLoginMode() {
+    const googleArea = document.getElementById("google-auth-area");
+    if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
     document.getElementById("login-header").style.display = "block";
     document.getElementById("signup-header").style.display = "none";
     document.getElementById("login-form").style.display = "block";
@@ -1228,6 +1232,8 @@ function switchToLoginMode() {
 }
 
 function switchToSignupMode() {
+    const googleArea = document.getElementById("google-auth-area");
+    if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
     document.getElementById("login-header").style.display = "none";
     document.getElementById("signup-header").style.display = "block";
     document.getElementById("login-form").style.display = "none";
@@ -1238,12 +1244,34 @@ function switchToSignupMode() {
     if (card) card.classList.add("auth-card-wide");
 
     goToSignupStep(1);
+    document.getElementById("su-email").readOnly = false;
+    document.getElementById("signup-password-fields").hidden = !registrationTicket;
+    document.getElementById("step1-next-btn").textContent = registrationTicket ? "Continue" : "Send verification code";
 }
 
 function setupSignupSteps() {
 
-    document.getElementById("step1-next-btn")?.addEventListener("click", () => {
-        if (validateSignupStep1()) goToSignupStep(2);
+    document.getElementById("step1-next-btn")?.addEventListener("click", async () => {
+        const email = document.getElementById("su-email").value.trim().toLowerCase();
+        const name = document.getElementById("su-name").value.trim();
+        if (!name || name.length < 2 || !email.includes("@")) {
+            showFieldError("su-email-error", "Enter your full name and a valid email address.");
+            return;
+        }
+        if (registrationTicket && email === verifiedRegistrationEmail) {
+            if (validateSignupStep1()) goToSignupStep(2);
+            return;
+        }
+        registrationTicket = "";
+        const btn = document.getElementById("step1-next-btn");
+        setButtonLoading(btn, true, "Sending code...");
+        try {
+            const response = await fetch(`${API_BASE}/auth/registration/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, name }) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || "Code delivery failed.");
+            showOtpVerificationForm(email);
+        } catch (error) { showFieldError("su-email-error", error.message || "Code delivery failed."); }
+        finally { setButtonLoading(btn, false, "Send verification code"); }
     });
 
     document.getElementById("step2-next-btn")?.addEventListener("click", () => {
@@ -1308,6 +1336,7 @@ function setupSignupSteps() {
                 emergencyContact,
                 acceptedTerms: document.getElementById("su-terms")?.checked || false
             };
+            body.registrationTicket = registrationTicket;
 
             const caregiverEmail = body.role === "PATIENT"
                 ? document.getElementById("su-caregiver-email")?.value.trim() || ""
@@ -1738,6 +1767,11 @@ function updatePasswordStrength(val, fillId, labelId, wrapId) {
 
 function setupLegalModals() {
 
+    document.getElementById("google-open-terms-btn")?.addEventListener("click", () => {
+        document.getElementById("terms-modal").style.display = "flex";
+        document.body.style.overflow = "hidden";
+    });
+
     document.getElementById("open-terms-btn")?.addEventListener("click", (e) => {
         e.preventDefault();
         document.getElementById("terms-modal").style.display = "flex";
@@ -1975,12 +2009,119 @@ function completeLoginFromResponse(user) {
     });
 }
 
+async function setupGoogleSignIn() {
+    const area = document.getElementById("google-auth-area");
+    if (!area) return;
+    try {
+        const configuration = await fetch(`${API_BASE}/auth/config`).then(response => response.json());
+        if (!configuration.googleClientId) return;
+        const script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        await new Promise((resolve, reject) => { script.onload = resolve; script.onerror = reject; document.head.appendChild(script); });
+        if (!window.google?.accounts?.id) throw new Error("Google sign-in did not load.");
+        let googleBusy = false;
+        window.google.accounts.id.initialize({ client_id: configuration.googleClientId, callback: async ({ credential, state }) => {
+            if (googleBusy) return;
+            const link = state === "link";
+            const status = document.getElementById(link ? "google-link-status" : "google-auth-error");
+            if (!credential) { status.textContent = "Google sign-in was cancelled."; return; }
+            googleBusy = true;
+            status.textContent = link ? "Linking Google account…" : "Checking Google account…";
+            try {
+                const response = link
+                    ? await authFetch(`${API_BASE}/auth/google/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, currentPassword: document.getElementById("google-link-password").value }) })
+                    : await fetch(`${API_BASE}/auth/google`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, acceptedTerms: document.getElementById("google-terms").checked }) });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.message || "Google sign-in failed.");
+                if (link) {
+                    document.getElementById("google-link-password").value = "";
+                    status.textContent = "Google account linked. You can now sign in with Google.";
+                } else completeLoginFromResponse(data);
+            } catch (error) { status.textContent = error.message || "Google sign-in failed."; }
+            finally { googleBusy = false; }
+        } });
+        area.dataset.ready = "true";
+        area.hidden = document.getElementById("otp-verify-form")?.style.display === "block" || document.getElementById("forgot-password-form")?.style.display === "block";
+        document.getElementById("profile-google-access").hidden = false;
+        const appearance = { type: "standard", shape: "pill", text: "continue_with", size: "large", width: 300 };
+        window.google.accounts.id.renderButton(document.getElementById("google-signin-button"), { ...appearance, state: "signin" });
+        window.google.accounts.id.renderButton(document.getElementById("google-link-button"), { ...appearance, text: "signin_with", width: 230, state: "link" });
+        const linkStatus = document.getElementById("google-link-status");
+        if (linkStatus) linkStatus.textContent = "Confirm your DoseBuddy password and choose your Google account to link it.";
+    } catch (error) { console.warn("Google sign-in unavailable:", error.message); }
+}
+
+async function loadExistingEmailVerification() {
+    const status = document.getElementById("profile-email-verify-status");
+    if (!status || !currentUser) return;
+    try {
+        const response = await authFetch(`${API_BASE}/auth/identities`);
+        if (!response.ok) throw new Error("Status unavailable");
+        const data = await response.json();
+        status.textContent = data.emailVerified ? "Your email is verified." : "Your existing account still works. You may verify its email address here.";
+        document.getElementById("profile-email-send-code").hidden = Boolean(data.emailVerified);
+        if (data.emailVerified) document.getElementById("profile-email-code-fields").hidden = true;
+    } catch { status.textContent = "Email status is unavailable right now."; }
+}
+
+function setupExistingEmailVerification() {
+    const status = document.getElementById("profile-email-verify-status");
+    document.getElementById("profile-email-send-code")?.addEventListener("click", async () => {
+        const button = document.getElementById("profile-email-send-code");
+        button.disabled = true;
+        try {
+            const response = await authFetch(`${API_BASE}/auth/email/verification/start`, { method: "POST" });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || "Could not send a code.");
+            status.textContent = data.message || "Check your email for a verification code.";
+            document.getElementById("profile-email-code-fields").hidden = false;
+        } catch (error) { status.textContent = error.message; }
+        finally { button.disabled = false; }
+    });
+    document.getElementById("profile-email-verify-code")?.addEventListener("click", async () => {
+        const otp = document.getElementById("profile-email-code").value.trim();
+        if (!/^\d{6}$/.test(otp)) { status.textContent = "Enter the six-digit code."; return; }
+        const button = document.getElementById("profile-email-verify-code");
+        button.disabled = true;
+        try {
+            const response = await authFetch(`${API_BASE}/auth/email/verification/complete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ otp }) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || "Verification failed.");
+            status.textContent = "Your email is verified.";
+            document.getElementById("profile-email-send-code").hidden = true;
+            document.getElementById("profile-email-code-fields").hidden = true;
+            document.getElementById("profile-email-code").value = "";
+        } catch (error) { status.textContent = error.message; }
+        finally { button.disabled = false; }
+    });
+}
+
 // ── OTP Verification Flow ────────────────────────────────────────────────────
 
 let pendingOtpEmail = "";
+let registrationTicket = "";
+let verifiedRegistrationEmail = "";
+let otpResendTimer = null;
+function startOtpResendCountdown() {
+    if (otpResendTimer) clearInterval(otpResendTimer);
+    const button = document.getElementById("resend-otp-btn");
+    const label = document.getElementById("otp-resend-countdown");
+    if (!button || !label) return;
+    let remaining = 60;
+    button.disabled = true;
+    label.textContent = ` (${remaining}s)`;
+    otpResendTimer = setInterval(() => {
+        remaining -= 1;
+        label.textContent = remaining > 0 ? ` (${remaining}s)` : "";
+        if (remaining <= 0) { clearInterval(otpResendTimer); otpResendTimer = null; button.disabled = false; }
+    }, 1000);
+}
 
 function showOtpVerificationForm(email) {
     pendingOtpEmail = email;
+    document.getElementById("google-auth-area").hidden = true;
     // Hide all auth forms
     document.getElementById("login-form").style.display = "none";
     document.getElementById("signup-form").style.display = "none";
@@ -1998,12 +2139,15 @@ function showOtpVerificationForm(email) {
     document.getElementById("otp-error").textContent = "";
     document.getElementById("otp-form-error").textContent = "";
     document.getElementById("otp-input").focus();
+    startOtpResendCountdown();
 
     const card = document.querySelector(".auth-card");
     if (card) card.classList.remove("auth-card-wide");
 }
 
 function hideOtpVerificationForm() {
+    const googleArea = document.getElementById("google-auth-area");
+    if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
     document.getElementById("otp-verify-form").style.display = "none";
     document.getElementById("login-form").style.display = "block";
     document.getElementById("login-header").style.display = "block";
@@ -2044,14 +2188,20 @@ function setupOtpVerification() {
                 return;
             }
 
-            // Verification successful — data contains login response with tokens
-            if (data.accessToken) {
-                showToast("Email verified successfully!", "success", 3000);
-                completeLoginFromResponse(data);
-            } else {
-                showToast("Email verified! Please log in.", "success", 3000);
-                hideOtpVerificationForm();
-            }
+            if (!data.registrationTicket) throw new Error("Verification did not return a registration ticket.");
+            registrationTicket = data.registrationTicket;
+            verifiedRegistrationEmail = pendingOtpEmail.toLowerCase();
+            const googleArea = document.getElementById("google-auth-area");
+            if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
+            document.getElementById("otp-verify-form").style.display = "none";
+            document.getElementById("signup-form").style.display = "block";
+            document.getElementById("signup-header").style.display = "block";
+            document.getElementById("su-email").readOnly = true;
+            document.getElementById("signup-password-fields").hidden = false;
+            document.getElementById("step1-next-btn").textContent = "Continue";
+            document.querySelector(".auth-card")?.classList.add("auth-card-wide");
+            goToSignupStep(1);
+            document.getElementById("su-password").focus();
         } catch (err) {
             console.error(err);
             errorElem.textContent = "Something went wrong. Please try again.";
@@ -2073,7 +2223,9 @@ function setupOtpVerification() {
                 body: JSON.stringify({ email: pendingOtpEmail })
             });
             const data = await res.json().catch(() => ({}));
-            showToast(data.message || "OTP resent!", "success", 3000);
+            if (!res.ok) throw new Error(data.message || "Unable to resend code.");
+            startOtpResendCountdown();
+            showToast(data.message || "Code request received.", "success", 3000);
         } catch (err) {
             errorElem.textContent = "Failed to resend OTP.";
         }
@@ -2091,6 +2243,7 @@ let forgotPasswordStep = "email"; // "email" or "reset"
 let forgotPasswordEmail = "";
 
 function showForgotPasswordForm() {
+    document.getElementById("google-auth-area").hidden = true;
     document.getElementById("login-form").style.display = "none";
     document.getElementById("signup-form").style.display = "none";
     document.getElementById("login-header").style.display = "none";
@@ -2116,6 +2269,8 @@ function showForgotPasswordForm() {
 }
 
 function hideForgotPasswordForm() {
+    const googleArea = document.getElementById("google-auth-area");
+    if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
     document.getElementById("forgot-password-form").style.display = "none";
     document.getElementById("login-form").style.display = "block";
     document.getElementById("login-header").style.display = "block";
@@ -2171,7 +2326,7 @@ function setupForgotPassword() {
                 document.getElementById("fp-email-group").style.display = "none";
                 document.getElementById("fp-otp-section").style.display = "block";
                 document.getElementById("fp-submit-btn").textContent = "Reset Password";
-                showToast("Reset code sent to your email!", "success", 3000);
+                showToast("Check your email for a reset code. If none arrives, try again later.", "info", 4000);
                 document.getElementById("fp-otp").focus();
             } catch (err) {
                 errorElem.textContent = "Something went wrong. Please try again.";
@@ -2367,7 +2522,8 @@ function setupNav() {
     const menuLogoutBtn = document.getElementById("menu-logout-btn");
 
     async function doLogout() {
-        await disconnectBrowserPush();
+        try { await disconnectBrowserPush(); } catch { /* Continue signing out. */ }
+        if (getAccessToken()) await authFetch(`${API_BASE}/auth/logout`, { method: "POST" }).catch(() => {});
         stopReminderAudio(); // Stop any active reminder audio
         currentUser = null;
         saveToLS(LS_CURRENT_USER_KEY, null);
@@ -10580,7 +10736,8 @@ function setupProfileDropdown() {
 }
 
 async function doLogoutAction() {
-    await disconnectBrowserPush();
+    try { await disconnectBrowserPush(); } catch { /* Continue signing out. */ }
+    if (getAccessToken()) await authFetch(`${API_BASE}/auth/logout`, { method: "POST" }).catch(() => {});
     stopReminderAudio(); // Stop any active reminder audio (mirrors doLogout in setupNav)
     currentUser = null;
     saveToLS(LS_CURRENT_USER_KEY, null);
@@ -10705,6 +10862,7 @@ async function openProfileSettingsModal() {
     if (familyAccess) familyAccess.open = true;
     prefillPendingCaregiverEmail();
     openModal("modal-profile");
+    void loadExistingEmailVerification();
     // The disclosure is open by default, so load the actual account state as
     // soon as Profile Settings opens rather than waiting for a toggle event.
     void loadCaregiverSupport();
@@ -11214,7 +11372,8 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             closeModal("modal-privacy");
-            showToast("Password changed successfully! Please log in with your new password.", "success", 4000);
+            await doLogoutAction();
+            showToast("Password changed. Please sign in with your new password.", "success", 4000);
         } catch (err) {
             console.error("Error changing password:", err);
             if (errEl) errEl.textContent = err.message || "Failed to change password.";

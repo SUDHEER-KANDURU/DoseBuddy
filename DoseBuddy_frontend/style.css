@@ -10638,3 +10638,26 @@ body.dark-mode [role="alert"] {
 .stock-modal-card li { padding:8px 0; border-top:1px solid var(--border); list-style:none; }
 @media (max-width:640px) { .refill-dock { align-items:stretch; flex-direction:column; } .refill-dock-actions { justify-content:flex-end; } .stock-modal-card { padding:16px; } }
 @media (max-width:480px) { .stock-modal-card #medicine-edit-form { grid-template-columns:1fr; } }
+.google-auth-area {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    margin: 0 0 18px;
+}
+.google-auth-area[hidden] { display: none; }
+#profile-google-access[hidden] { display: none; }
+#profile-email-code-fields[hidden], #profile-email-send-code[hidden] { display: none; }
+#profile-email-code-fields:not([hidden]) { display: grid; gap: 10px; margin-top: 12px; }
+.google-terms {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    line-height: 1.4;
+    max-width: 300px;
+}
+.google-terms input { margin-top: 2px; accent-color: var(--primary); }
+#google-link-button { margin-top: 12px; }
+#google-link-status { color: var(--text-muted); }
+.google-email-divider { width: 100%; text-align: center; color: var(--text-muted); font-size: 0.8rem; }

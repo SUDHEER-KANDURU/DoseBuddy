@@ -1,0 +1,154 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { normalizedEmail, verifyGoogleToken } from "../cloudflare-worker/auth-upgrade.ts";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import worker from "../cloudflare-worker/index.ts";
+
+test("Google credential requires trusted signature, issuer, audience, expiry and verified email", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(publicKey), kid: "local-auth-test", alg: "RS256", use: "sig" };
+  const keys = createLocalJWKSet({ keys: [jwk] });
+  const sign = async (claims: Record<string, unknown>, issuer = "https://accounts.google.com", audience = "dosebuddy-test-client") =>
+    new SignJWT({ sub: "google-unique-subject", email: "patient@example.test", name: "Patient", email_verified: true, ...claims })
+      .setProtectedHeader({ alg: "RS256", kid: "local-auth-test" }).setIssuer(issuer).setAudience(audience)
+      .setIssuedAt().setExpirationTime(claims.exp ? Number(claims.exp) : "5m").sign(privateKey);
+  assert.equal((await verifyGoogleToken(await sign({}), "dosebuddy-test-client", keys)).sub, "google-unique-subject");
+  await assert.rejects(verifyGoogleToken(await sign({}, "https://evil.example"), "dosebuddy-test-client", keys));
+  await assert.rejects(verifyGoogleToken(await sign({}, undefined, "other-client"), "dosebuddy-test-client", keys));
+  await assert.rejects(verifyGoogleToken(await sign({ email_verified: false }), "dosebuddy-test-client", keys));
+  await assert.rejects(verifyGoogleToken(await sign({ exp: Math.floor(Date.now() / 1000) - 1 }), "dosebuddy-test-client", keys));
+  const [wrong] = await Promise.all([generateKeyPair("RS256")]);
+  const forged = await new SignJWT({ sub: "google-unique-subject", email: "patient@example.test", email_verified: true })
+    .setProtectedHeader({ alg: "RS256", kid: "local-auth-test" }).setIssuer("https://accounts.google.com")
+    .setAudience("dosebuddy-test-client").setExpirationTime("5m").sign(wrong.privateKey);
+  await assert.rejects(verifyGoogleToken(forged, "dosebuddy-test-client", keys));
+});
+
+test("email normalization rejects malformed or oversized addresses", () => {
+  assert.equal(normalizedEmail("  PATIENT@Example.Test  "), "patient@example.test");
+  assert.equal(normalizedEmail("bad address"), null);
+  assert.equal(normalizedEmail("x".repeat(255) + "@example.test"), null);
+});
+
+test("registration UI requires verification before password and keeps recovery connected", () => {
+  const html = readFileSync(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  assert.match(html, /id="signup-password-fields" hidden/);
+  assert.match(html, /id="google-signin-button"/);
+  assert.match(html, /id="google-link-button"/);
+  assert.match(app, /\/auth\/registration\/start/);
+  assert.match(app, /registrationTicket = data\.registrationTicket/);
+  assert.match(app, /\/auth\/reset-password/);
+  assert.match(app, /\/auth\/google\/link/);
+});
+
+test("Continue with Google renders both buttons and routes credentials to sign-in or explicit link", async () => {
+  const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const start = app.indexOf("async function setupGoogleSignIn()");
+  const end = app.indexOf("async function loadExistingEmailVerification()", start);
+  assert.ok(start >= 0 && end > start);
+  const elements = new Map<string, any>();
+  const element = (id: string) => {
+    if (!elements.has(id)) elements.set(id, { id, hidden: true, dataset: {}, style: {}, textContent: "", value: "" });
+    return elements.get(id);
+  };
+  element("google-link-password").value = "local-test-password";
+  element("google-terms").checked = true;
+  const rendered: Array<{ id: string; state: string }> = [];
+  const requests: Array<{ url: string; body: any; authorized: boolean }> = [];
+  const completed: any[] = [];
+  let callback: (value: { credential: string; state: string }) => Promise<void>;
+  const context = {
+    API_BASE: "https://api.example.test/api", console,
+    document: {
+      getElementById: element,
+      createElement: () => ({ onload: null as null | (() => void), onerror: null as null | (() => void) }),
+      head: { appendChild: (script: { onload?: () => void }) => queueMicrotask(() => script.onload?.()) }
+    },
+    window: { google: { accounts: { id: {
+      initialize: (options: { callback: typeof callback }) => { callback = options.callback; },
+      renderButton: (target: { id: string }, options: { state: string }) => rendered.push({ id: target.id, state: options.state })
+    } } } },
+    fetch: async (url: string, options?: { body: string }) => {
+      if (url.endsWith("/auth/config")) return { json: async () => ({ googleClientId: "public-test-client" }) };
+      requests.push({ url, body: JSON.parse(options!.body), authorized: false });
+      return { ok: true, json: async () => ({ id: 7, accessToken: "mock-token" }) };
+    },
+    authFetch: async (url: string, options: { body: string }) => {
+      requests.push({ url, body: JSON.parse(options.body), authorized: true });
+      return { ok: true, json: async () => ({ linked: true }) };
+    },
+    completeLoginFromResponse: (value: any) => completed.push(value)
+  };
+  const setup = runInNewContext(`${app.slice(start, end)}\nsetupGoogleSignIn`, context) as () => Promise<void>;
+  await setup();
+  assert.deepEqual(rendered, [{ id: "google-signin-button", state: "signin" }, { id: "google-link-button", state: "link" }]);
+  assert.equal(element("google-auth-area").hidden, false);
+  await callback!({ credential: "mock-google-token", state: "signin" });
+  assert.equal(requests[0].url, "https://api.example.test/api/auth/google");
+  assert.equal(requests[0].body.acceptedTerms, true);
+  assert.equal(requests[0].authorized, false);
+  assert.equal(completed[0].id, 7);
+  await callback!({ credential: "mock-link-token", state: "link" });
+  assert.equal(requests[1].url, "https://api.example.test/api/auth/google/link");
+  assert.equal(requests[1].body.currentPassword, "local-test-password");
+  assert.equal(requests[1].authorized, true);
+  assert.equal(element("google-link-password").value, "");
+});
+
+test("browser CORS allows only configured exact frontend origins", async () => {
+  const env = { ALLOWED_CORS_ORIGINS: "https://dosebuddy-frontend.dosebuddy-health.workers.dev,http://127.0.0.1:8788" } as any;
+  const request = (origin: string, method = "GET") => new Request("https://dosebuddy.example.test/api/health", { method, headers: { Origin: origin } });
+  const production = await worker.fetch(request("https://dosebuddy-frontend.dosebuddy-health.workers.dev"), env);
+  assert.equal(production.headers.get("access-control-allow-origin"), "https://dosebuddy-frontend.dosebuddy-health.workers.dev");
+  const local = await worker.fetch(request("http://127.0.0.1:8788", "OPTIONS"), env);
+  assert.equal(local.status, 204);
+  assert.equal(local.headers.get("access-control-allow-origin"), "http://127.0.0.1:8788");
+  const unrelated = await worker.fetch(request("https://untrusted.example.test"), env);
+  assert.equal(unrelated.headers.get("access-control-allow-origin"), null);
+  const lookalike = await worker.fetch(request("https://dosebuddy-frontend.dosebuddy-health.workers.dev.evil.test"), env);
+  assert.equal(lookalike.headers.get("access-control-allow-origin"), null);
+});
+
+test("missing Google and email configuration fails safely before database access", async () => {
+  const env = {} as any;
+  const google = await worker.fetch(new Request("https://dosebuddy.example.test/api/auth/google", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential: "untrusted" })
+  }), env);
+  assert.equal(google.status, 503);
+  assert.deepEqual(await google.json(), { message: "Google sign-in is temporarily unavailable" });
+  const email = await worker.fetch(new Request("https://dosebuddy.example.test/api/auth/registration/start", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "patient@example.test" })
+  }), env);
+  assert.equal(email.status, 503);
+  assert.deepEqual(await email.json(), { message: "Email verification is temporarily unavailable" });
+});
+
+test("signup database errors do not log an address or secret from the provider message", async () => {
+  const marker = "private-email-and-secret@example.test";
+  const db = {
+    async beginTransaction() {},
+    async rollback() {},
+    async end() {},
+    async query() {
+      throw Object.assign(new Error(`Database rejected ${marker}`), {
+        code: "ER_BAD_FIELD_ERROR", errno: 1054, sqlState: "42S22", sqlMessage: `Database error involving '${marker}'`
+      });
+    }
+  };
+  const logged: string[] = [];
+  const original = console.error;
+  console.error = (...values: unknown[]) => { logged.push(values.map(String).join(" ")); };
+  try {
+    const response = await worker.fetch(new Request("https://dosebuddy.test/api/auth/signup", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Patient", email: "patient@example.test", password: "password123",
+        acceptedTerms: true, registrationTicket: "disposable-ticket" })
+    }), { OTP_HMAC_SECRET: "different-local-secret", TEST_DB_FACTORY: async () => db } as any);
+    assert.equal(response.status, 500);
+    assert.ok(logged.some(line => line.includes("auth.signup")));
+    assert.ok(!logged.some(line => line.includes(marker)));
+  } finally { console.error = original; }
+});
