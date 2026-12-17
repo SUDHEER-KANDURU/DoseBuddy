@@ -5,7 +5,10 @@
   "compatibility_date": "2026-09-22",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "ALLOWED_CORS_ORIGINS": "https://dosebuddy-frontend.dosebuddy-health.workers.dev"
+    "ALLOWED_CORS_ORIGINS": "https://dosebuddy-frontend.dosebuddy-health.workers.dev",
+    "EMAIL_PROVIDER": "gmail",
+    "EMAIL_FROM_ADDRESS": "dosebuddy.health@gmail.com",
+    "GMAIL_SMTP_USERNAME": "dosebuddy.health@gmail.com"
   },
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "18124332f92a4a538050187dc00e8a84" }],
   "triggers": {

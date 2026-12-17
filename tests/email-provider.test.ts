@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { emailProviderReady, selectedEmailProvider, sendEmail } from "../cloudflare-worker/email-provider.ts";
 import { dotStuff, formatMessage, MailDeliveryError, sendGmailSmtp, type SocketFactory } from "../cloudflare-worker/gmail-smtp.ts";
 import worker from "../cloudflare-worker/index.ts";
@@ -7,6 +8,14 @@ import { consumeOtp, issueOtp } from "../cloudflare-worker/auth-upgrade.ts";
 
 const gmail = { username: "sender@example.com", appPassword: "dummy app password" };
 const message = { from: "DoseBuddy <sender@example.com>", to: "patient@example.com", subject: "Your code", text: "Your code is 123456.", html: "<p>Your code is 123456.</p>" };
+
+test("deployment variables explicitly select a ready Gmail sender when its secret is present", () => {
+  const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+  assert.equal(config.vars.EMAIL_PROVIDER, "gmail");
+  assert.equal(config.vars.EMAIL_FROM_ADDRESS, config.vars.GMAIL_SMTP_USERNAME);
+  assert.equal(emailProviderReady({ ...config.vars, GMAIL_SMTP_APP_PASSWORD: "disposable-test-secret" }), true);
+  assert.equal(emailProviderReady(config.vars), false, "a missing secret never reports email as available");
+});
 
 function smtpServer(options: { rejectAt?: string; code?: number; closeAfterData?: boolean; noGreeting?: boolean; noFinalReply?: boolean; stallAt?: string; stallWriteAt?: string } = {}) {
   let controller!: ReadableStreamDefaultController<Uint8Array>;

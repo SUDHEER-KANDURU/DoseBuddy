@@ -672,10 +672,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // ── Audio unlock ────────────────────────────────────────────────────────
     // Browsers block audio until the user has interacted with the page.
-    // We listen on genuine user-activation events ONLY (NOT scroll) and prime
-    // the audio element via a muted play() on the first interaction. After
-    // that, reminder/missed-dose sounds work from setTimeout without being
-    // blocked. Unbind listeners once primed to prevent repetitive AudioContext warnings.
+    // Prime the audio element only during a genuine user gesture. The browser
+    // may reject playback until then; a later gesture can try again.
     _audioUnlockHandler = function unlockAudio() {
         primeAudioElement();
     };
@@ -1921,15 +1919,6 @@ async function handleSignupApi(body, errorElem, caregiverEmail = "") {
     }
 }
 
-// ── Unlock audio using the login button press as the user gesture ─────────────
-// The login button click also triggers the document-level unlockAudio listener
-// synchronously (priming the element inside the gesture). This function is a
-// safety net called after the login await resolves — primeAudioElement() will
-// no-op if already unlocked, or attempt a muted priming (always allowed) if not.
-function unlockAudioOnLogin() {
-    primeAudioElement();
-}
-
 async function handleLoginApi(email, password, errorElem) {
     try {
         const res = await fetch(`${API_BASE}/auth/login`, {
@@ -1966,8 +1955,6 @@ function completeLoginFromResponse(user) {
         showToast("Login error: no authentication token received.", "error");
         return;
     }
-
-    unlockAudioOnLogin();
 
     currentUser = user;
     saveToLS(LS_CURRENT_USER_KEY, currentUser);
@@ -2134,7 +2121,8 @@ function showOtpVerificationForm(email) {
     // Show OTP form
     const otpForm = document.getElementById("otp-verify-form");
     otpForm.style.display = "block";
-    document.getElementById("otp-subtitle").textContent = `Enter the 6-digit code sent to ${email}`;
+    document.getElementById("otp-subtitle").textContent =
+        `If this address can register, check ${email} (including Spam) for a 6-digit code. Already registered? Sign in or use Forgot password.`;
     document.getElementById("otp-input").value = "";
     document.getElementById("otp-error").textContent = "";
     document.getElementById("otp-form-error").textContent = "";
@@ -5334,77 +5322,38 @@ function stopReminderAudio() {
 
 // ── Audio system ──────────────────────────────────────────────────────────────
 // Every reminder/missed/test sound is the single original asset notify-sound.mp3,
-// played through the shared playReminderSound() implementation. The AudioContext is
-// kept ONLY to unlock HTML audio autoplay inside a user gesture (primeAudioElement);
-// there is no synthesized-tone alert path.
-//
-// KEY RULE: AudioContext MUST be created inside a user gesture. We do it lazily
-// inside primeAudioElement() which is called from the gesture listeners.
+// played through the shared playReminderSound() implementation. No Web Audio
+// context is needed: the HTML audio element is the only sound source.
+let _audioPrimePromise = null;
 
-let _audioCtx   = null;   // created inside first gesture
-let _audioReady = false;  // true once AudioContext is running
-
-// Create the AudioContext (called only from inside a gesture).
-function _ensureAudioCtx() {
-    if (_audioCtx) return;
-    try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) { _audioCtx = new AC(); }
-    } catch (e) { _audioCtx = null; }
-}
-
-// Prime the audio system. Must be called from inside a genuine user gesture
-// (click / pointerdown / touchstart / keydown).  Does two things:
-//   1. Creates and resumes the AudioContext (Web Audio primary path).
-//   2. Primes the <audio> element with a muted play (mp3 fallback path).
+// Called only from a genuine user gesture (click / pointerdown / touchstart /
+// keydown). A pointerdown followed by click must not start two play attempts.
 function primeAudioElement() {
-    // ── Step 1: Web Audio context ──────────────────────────────────────────
-    _ensureAudioCtx();
-    if (_audioCtx) {
-        if (_audioCtx.state === "suspended") {
-            // Mark optimistically — the resume() is async but the gesture IS valid.
-            // The context is only used to unlock HTML audio autoplay; the mp3 element
-            // is the sole sound source.
-            _audioCtx.resume().then(() => {
-                _audioReady = (_audioCtx.state === "running");
-                if (_audioReady) {
-                    console.log("[DoseBuddy Audio] UNLOCKED — AudioContext running");
-                    _cleanupAudioGestureListeners();
-                }
-            }).catch(err => {
-                console.warn("[DoseBuddy Audio] resume() failed:", err.message);
-            });
-        } else if (_audioCtx.state === "running") {
-            _audioReady = true;
-            _cleanupAudioGestureListeners();
-            console.log("[DoseBuddy Audio] UNLOCKED — AudioContext already running");
-        }
-    }
-
-    // ── Step 2: HTMLAudioElement muted-prime (mp3 fallback) ───────────────
     if (audioUnlocked) {
         _cleanupAudioGestureListeners();
         return Promise.resolve(true);
     }
+    if (_audioPrimePromise) return _audioPrimePromise;
     const audio = document.getElementById("notify-sound");
     if (!audio) return Promise.resolve(false);
 
     audio.muted = true;
-    const p = audio.play();
+    let p;
+    try { p = audio.play(); }
+    catch { audio.muted = false; return Promise.resolve(false); }
     if (p && typeof p.then === "function") {
-        return p.then(() => {
+        _audioPrimePromise = p.then(() => {
             audio.pause();
             audio.currentTime = 0;
             audio.muted = false;
             audioUnlocked = true;
             _cleanupAudioGestureListeners();
-            console.log("[DoseBuddy] Audio unlocked (mp3 element primed)");
             return true;
-        }).catch(err => {
+        }).catch(() => {
             audio.muted = false;
-            console.log("[DoseBuddy] Audio mp3-prime blocked:", err.message);
             return false;
-        });
+        }).finally(() => { _audioPrimePromise = null; });
+        return _audioPrimePromise;
     }
     audio.muted  = false;
     audioUnlocked = true;
@@ -10991,10 +10940,10 @@ function openNotifPrefsModal() {
     // Update sound status text if element exists (for legacy/test harness compatibility)
     const soundStatusEl = document.getElementById("notif-sound-status-text");
     if (soundStatusEl) {
-        if (_audioCtx && _audioCtx.state === "running") {
-            soundStatusEl.textContent = "✓ Sounds enabled — reminder alerts will play";
+        if (audioUnlocked) {
+            soundStatusEl.textContent = "Sound unlocked — use Test Sound to confirm";
         } else {
-            soundStatusEl.textContent = "Tap to unlock reminder alert sounds in this browser";
+            soundStatusEl.textContent = "Tap Test Sound to unlock reminder sounds in this browser";
         }
     }
 
@@ -11090,7 +11039,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         try {
-            await primeAudioElement(); // Ensure Web Audio context and HTML audio element are primed on this user gesture
+            await primeAudioElement(); // Prime the HTML audio element on this user gesture
             const played = _playNotifSound("Test sound");
             if (played) {
                 showResult("✓ Reminder sound played successfully!", "var(--success, #16a34a)");

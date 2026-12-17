@@ -3075,36 +3075,64 @@ const worker = {
       if (path === "/api/auth/google" && request.method === "POST") {
         const { body: b, error } = await requestBody(request);
         if (error || typeof b.credential !== "string") return json({ message: "Invalid Google credential" }, 400);
-        if (!env.GOOGLE_CLIENT_ID && !env.TEST_GOOGLE_VERIFIER) return json({ message: "Google sign-in is temporarily unavailable" }, 503);
+        if ((!env.GOOGLE_CLIENT_ID && !env.TEST_GOOGLE_VERIFIER) || !env.JWT_SECRET)
+          return json({ message: "Google sign-in is temporarily unavailable" }, 503);
         let identity;
         try { identity = await verifyGoogle(env, b.credential); }
         catch { return json({ message: "Google sign-in could not be verified" }, 401); }
+        const requestId = crypto.randomUUID();
+        let stage = "identity_lookup";
         const db = await getDbConnection(env);
         try {
           await db.beginTransaction();
           const [links] = await query<Json[]>(db, "SELECT user_id FROM auth_external_identities WHERE provider='GOOGLE' AND provider_subject=? FOR UPDATE", [identity.sub]);
           if (links.length) {
+            stage = "identity_update";
             await query(db, "UPDATE auth_external_identities SET provider_email=? WHERE provider='GOOGLE' AND provider_subject=?", [identity.email, identity.sub]);
+            stage = "user_lookup";
             const user = await getUser(db, Number(links[0].user_id));
+            if (!user) { await db.commit(); return json({ message: "Account unavailable" }, 401); }
+            stage = "token_issue";
+            const session = await loginBody(env, user);
             await db.commit();
-            return user ? json(await loginBody(env, user)) : json({ message: "Account unavailable" }, 401);
+            return json(session);
           }
+          stage = "user_lookup";
           const [existing] = await query<User[]>(db, "SELECT id FROM users WHERE email=? LIMIT 1 FOR UPDATE", [identity.email]);
           if (existing.length) { await db.commit(); return json({ message: "An account already uses this email. Sign in with your password, then link Google in Profile Settings." }, 409); }
           if (b.acceptedTerms !== true) { await db.commit(); return json({ message: "Accept the Terms & Conditions before creating an account" }, 400); }
           const unavailablePassword = await bcrypt.hash(crypto.randomUUID() + crypto.randomUUID(), 10);
+          stage = "user_create";
           const [created] = await query<Json>(db, `INSERT INTO users
             (name,email,password_hash,role,patient_email,accepted_terms,time_zone,accepted_terms_timestamp,email_verified_at,created_at,updated_at)
             VALUES (?,?,?,'PATIENT',NULL,1,'UTC',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
             [identity.name, identity.email, unavailablePassword]);
+          stage = "identity_create";
           await query(db, "INSERT INTO auth_external_identities(user_id,provider,provider_subject,provider_email) VALUES (?,'GOOGLE',?,?)", [created.insertId, identity.sub, identity.email]);
           const user = await getUser(db, Number(created.insertId));
+          stage = "token_issue";
+          const session = await loginBody(env, user!);
           await db.commit();
-          return json(await loginBody(env, user!));
+          return json(session);
         } catch (err) {
-          await db.rollback();
+          try { await db.rollback(); } catch { /* Preserve the original failure. */ }
           if ((err as Json).code === "ER_DUP_ENTRY") return json({ message: "This account or Google identity is already registered. Please try signing in." }, 409);
-          throw err;
+          const schemaUnavailable = optionalTableMissing(err, "auth_external_identities") ||
+            columnMissing(err, "email_verified_at") || columnMissing(err, "auth_version");
+          const mysqlCode = (err as Json)?.code;
+          console.error("[Auth] Google sign-in failed", JSON.stringify({
+            requestId, provider: "google", endpoint: "/api/auth/google", stage,
+            category: schemaUnavailable ? "schema_unavailable" : "unexpected",
+            mysqlCode: typeof mysqlCode === "string" && /^ER_[A-Z0-9_]+$/.test(mysqlCode) ? mysqlCode : undefined
+          }));
+          if (schemaUnavailable) {
+            const response = json({ message: "Google sign-in is temporarily unavailable" }, 503);
+            response.headers.set("x-request-id", requestId);
+            return response;
+          }
+          const response = json({ message: "Internal server error" }, 500);
+          response.headers.set("x-request-id", requestId);
+          return response;
         } finally { await db.end(); }
       }
 

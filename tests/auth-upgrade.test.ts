@@ -59,6 +59,7 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   const rendered: Array<{ id: string; state: string }> = [];
   const requests: Array<{ url: string; body: any; authorized: boolean }> = [];
   const completed: any[] = [];
+  let googleServerError = false;
   let callback: (value: { credential: string; state: string }) => Promise<void>;
   const context = {
     API_BASE: "https://api.example.test/api", console,
@@ -74,6 +75,7 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
     fetch: async (url: string, options?: { body: string }) => {
       if (url.endsWith("/auth/config")) return { json: async () => ({ googleClientId: "public-test-client" }) };
       requests.push({ url, body: JSON.parse(options!.body), authorized: false });
+      if (googleServerError) return { ok: false, json: async () => ({ message: "Internal server error" }) };
       return { ok: true, json: async () => ({ id: 7, accessToken: "mock-token" }) };
     },
     authFetch: async (url: string, options: { body: string }) => {
@@ -96,6 +98,10 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   assert.equal(requests[1].body.currentPassword, "local-test-password");
   assert.equal(requests[1].authorized, true);
   assert.equal(element("google-link-password").value, "");
+  googleServerError = true;
+  await callback!({ credential: "mock-google-token", state: "signin" });
+  assert.equal(element("google-auth-error").textContent, "Internal server error");
+  assert.equal(completed.length, 1, "failed Google response does not create a browser session");
 });
 
 test("browser CORS allows only configured exact frontend origins", async () => {
@@ -119,11 +125,75 @@ test("missing Google and email configuration fails safely before database access
   }), env);
   assert.equal(google.status, 503);
   assert.deepEqual(await google.json(), { message: "Google sign-in is temporarily unavailable" });
+  const missingJwt = await worker.fetch(new Request("https://dosebuddy.example.test/api/auth/google", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential: "untrusted" })
+  }), { TEST_GOOGLE_VERIFIER: async () => { throw new Error("must not verify"); },
+    TEST_DB_FACTORY: async () => { throw new Error("must not connect"); } } as any);
+  assert.equal(missingJwt.status, 503, "missing JWT secret stops before Google verification or database writes");
   const email = await worker.fetch(new Request("https://dosebuddy.example.test/api/auth/registration/start", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "patient@example.test" })
   }), env);
   assert.equal(email.status, 503);
   assert.deepEqual(await email.json(), { message: "Email verification is temporarily unavailable" });
+});
+
+test("Google sign-in reports a missing auth migration without exposing identity or SQL details", async () => {
+  const marker = "private-patient@example.test";
+  let rolledBack = 0;
+  const db = {
+    async beginTransaction() {},
+    async rollback() { rolledBack++; },
+    async end() {},
+    async query(sql: string) {
+      assert.match(sql, /auth_external_identities/);
+      throw Object.assign(new Error(`Table 'defaultdb.auth_external_identities' doesn't exist for ${marker}`), {
+        code: "ER_NO_SUCH_TABLE", errno: 1146
+      });
+    }
+  };
+  const logs: string[] = [];
+  const original = console.error;
+  console.error = (...values: unknown[]) => { logs.push(values.map(String).join(" ")); };
+  try {
+    const response = await worker.fetch(new Request("https://dosebuddy.test/api/auth/google", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ credential: "private-google-token", acceptedTerms: true })
+    }), {
+      JWT_SECRET: "disposable-google-session-secret",
+      TEST_GOOGLE_VERIFIER: async () => ({ sub: "private-subject", email: marker, name: "Patient" }),
+      TEST_DB_FACTORY: async () => db
+    } as any);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { message: "Google sign-in is temporarily unavailable" });
+    assert.match(response.headers.get("x-request-id") || "", /^[a-f0-9-]{36}$/);
+    assert.equal(rolledBack, 1);
+    assert.match(logs.join(" "), /"stage":"identity_lookup"/);
+    assert.match(logs.join(" "), /"category":"schema_unavailable"/);
+    assert.doesNotMatch(logs.join(" "), /private-patient|private-google-token|private-subject|doesn't exist/);
+  } finally { console.error = original; }
+});
+
+test("unexpected Google database failure keeps a generic 500 with a safe correlation ID", async () => {
+  const db = {
+    async beginTransaction() {}, async rollback() {}, async end() {},
+    async query() { throw Object.assign(new Error("private patient data"), { code: "ER_LOCK_DEADLOCK" }); }
+  };
+  const logs: string[] = [];
+  const original = console.error;
+  console.error = (...values: unknown[]) => { logs.push(values.map(String).join(" ")); };
+  try {
+    const response = await worker.fetch(new Request("https://dosebuddy.test/api/auth/google", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ credential: "private-token", acceptedTerms: true })
+    }), { JWT_SECRET: "disposable-google-session-secret",
+      TEST_GOOGLE_VERIFIER: async () => ({ sub: "subject", email: "patient@example.test", name: "Patient" }),
+      TEST_DB_FACTORY: async () => db } as any);
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { message: "Internal server error" });
+    assert.match(response.headers.get("x-request-id") || "", /^[a-f0-9-]{36}$/);
+    assert.match(logs.join(" "), /"category":"unexpected"/);
+    assert.doesNotMatch(logs.join(" "), /private patient data|private-token|patient@example\.test/);
+  } finally { console.error = original; }
 });
 
 test("signup database errors do not log an address or secret from the provider message", async () => {
