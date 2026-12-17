@@ -60,11 +60,15 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   const requests: Array<{ url: string; body: any; authorized: boolean }> = [];
   const completed: any[] = [];
   let googleServerError = false;
+  let missingTerms = false;
+  const pageClasses = new Set<string>();
   let callback: (value: { credential: string; state: string }) => Promise<void>;
   const context = {
     API_BASE: "https://api.example.test/api", console,
     document: {
       getElementById: element,
+      querySelector: (selector: string) => selector === ".auth-page"
+        ? { classList: { add: (name: string) => pageClasses.add(name) } } : null,
       createElement: () => ({ onload: null as null | (() => void), onerror: null as null | (() => void) }),
       head: { appendChild: (script: { onload?: () => void }) => queueMicrotask(() => script.onload?.()) }
     },
@@ -76,6 +80,7 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
       if (url.endsWith("/auth/config")) return { json: async () => ({ googleClientId: "public-test-client" }) };
       requests.push({ url, body: JSON.parse(options!.body), authorized: false });
       if (googleServerError) return { ok: false, json: async () => ({ message: "Internal server error" }) };
+      if (missingTerms) return { ok: false, status: 400, json: async () => ({ message: "Accept the Terms & Conditions before creating an account" }) };
       return { ok: true, json: async () => ({ id: 7, accessToken: "mock-token" }) };
     },
     authFetch: async (url: string, options: { body: string }) => {
@@ -102,6 +107,14 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   await callback!({ credential: "mock-google-token", state: "signin" });
   assert.equal(element("google-auth-error").textContent, "Internal server error");
   assert.equal(completed.length, 1, "failed Google response does not create a browser session");
+  googleServerError = false;
+  missingTerms = true;
+  element("google-terms").checked = false;
+  await callback!({ credential: "mock-new-account-token", state: "signin" });
+  assert.equal(requests[3].body.acceptedTerms, false);
+  assert.ok(pageClasses.has("google-consent-needed"), "new Google accounts can see the consent control");
+  assert.match(element("google-auth-error").textContent, /accept the Terms below/);
+  assert.equal(completed.length, 1, "missing consent does not create a browser session");
 });
 
 test("browser CORS allows only configured exact frontend origins", async () => {

@@ -1127,27 +1127,13 @@ function showAppViews() {
 }
 
 function setupAuthView() {
-    // -- Tab switching (Login / Sign Up) ----------------------------------
-    const tabs = document.querySelectorAll(".tab-btn");
-    tabs.forEach(tab => {
-        tab.addEventListener("click", () => {
-            tabs.forEach(t => t.classList.remove("active"));
-            tab.classList.add("active");
-            const mode = tab.dataset.mode;
-            if (mode === "login") {
-                switchToLoginMode();
-            } else {
-                switchToSignupMode();
-            }
-        });
+    document.querySelectorAll("#auth-view .field-error, #auth-view .error-text").forEach(el => {
+        el.setAttribute("role", "alert");
     });
-
     document.getElementById("go-signup-btn")?.addEventListener("click", () => {
-        tabs.forEach(t => t.classList.toggle("active", t.dataset.mode === "signup"));
         switchToSignupMode();
     });
     document.getElementById("go-login-btn")?.addEventListener("click", () => {
-        tabs.forEach(t => t.classList.toggle("active", t.dataset.mode === "login"));
         switchToLoginMode();
     });
 
@@ -1216,8 +1202,13 @@ function setupAuthView() {
 }
 
 function switchToLoginMode() {
+    const page = document.querySelector(".auth-page");
+    page?.classList.add("auth-mode-login");
+    page?.classList.remove("auth-mode-signup", "google-consent-needed");
     const googleArea = document.getElementById("google-auth-area");
-    if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
+    if (googleArea?.dataset.ready) googleArea.hidden = false;
+    document.getElementById("google-flow-label").textContent = "Sign in with Google";
+    document.getElementById("google-auth-unavailable").textContent = "Google sign-in is temporarily unavailable.";
     document.getElementById("login-header").style.display = "block";
     document.getElementById("signup-header").style.display = "none";
     document.getElementById("login-form").style.display = "block";
@@ -1230,8 +1221,13 @@ function switchToLoginMode() {
 }
 
 function switchToSignupMode() {
+    const page = document.querySelector(".auth-page");
+    page?.classList.add("auth-mode-signup");
+    page?.classList.remove("auth-mode-login", "google-consent-needed");
     const googleArea = document.getElementById("google-auth-area");
-    if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
+    if (googleArea?.dataset.ready) googleArea.hidden = false;
+    document.getElementById("google-flow-label").textContent = "Sign up with Google";
+    document.getElementById("google-auth-unavailable").textContent = "Google sign-up is temporarily unavailable.";
     document.getElementById("login-header").style.display = "none";
     document.getElementById("signup-header").style.display = "block";
     document.getElementById("login-form").style.display = "none";
@@ -2001,7 +1997,7 @@ async function setupGoogleSignIn() {
     if (!area) return;
     try {
         const configuration = await fetch(`${API_BASE}/auth/config`).then(response => response.json());
-        if (!configuration.googleClientId) return;
+        if (!configuration.googleClientId) throw new Error("Google sign-in is not configured.");
         const script = document.createElement("script");
         script.src = "https://accounts.google.com/gsi/client";
         script.async = true;
@@ -2021,7 +2017,13 @@ async function setupGoogleSignIn() {
                     ? await authFetch(`${API_BASE}/auth/google/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, currentPassword: document.getElementById("google-link-password").value }) })
                     : await fetch(`${API_BASE}/auth/google`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, acceptedTerms: document.getElementById("google-terms").checked }) });
                 const data = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(data.message || "Google sign-in failed.");
+                if (!response.ok) {
+                    if (!link && response.status === 400 && /Accept the Terms/.test(data.message || "")) {
+                        document.querySelector(".auth-page")?.classList.add("google-consent-needed");
+                        throw new Error("To create an account with Google, accept the Terms below and try again.");
+                    }
+                    throw new Error(data.message || "Google sign-in failed.");
+                }
                 if (link) {
                     document.getElementById("google-link-password").value = "";
                     status.textContent = "Google account linked. You can now sign in with Google.";
@@ -2031,13 +2033,22 @@ async function setupGoogleSignIn() {
         } });
         area.dataset.ready = "true";
         area.hidden = document.getElementById("otp-verify-form")?.style.display === "block" || document.getElementById("forgot-password-form")?.style.display === "block";
+        document.getElementById("google-unavailable-button").hidden = true;
+        document.getElementById("google-auth-unavailable").hidden = true;
         document.getElementById("profile-google-access").hidden = false;
-        const appearance = { type: "standard", shape: "pill", text: "continue_with", size: "large", width: 300 };
+        const googleWidth = Math.min(360, document.getElementById("google-signin-button").clientWidth || 300);
+        const appearance = { type: "standard", shape: "pill", text: "continue_with", size: "large", width: googleWidth };
         window.google.accounts.id.renderButton(document.getElementById("google-signin-button"), { ...appearance, state: "signin" });
         window.google.accounts.id.renderButton(document.getElementById("google-link-button"), { ...appearance, text: "signin_with", width: 230, state: "link" });
         const linkStatus = document.getElementById("google-link-status");
         if (linkStatus) linkStatus.textContent = "Confirm your DoseBuddy password and choose your Google account to link it.";
-    } catch (error) { console.warn("Google sign-in unavailable:", error.message); }
+    } catch {
+        area.dataset.ready = "unavailable";
+        area.hidden = document.getElementById("otp-verify-form")?.style.display === "block" || document.getElementById("forgot-password-form")?.style.display === "block";
+        document.getElementById("google-unavailable-button").hidden = false;
+        document.getElementById("google-auth-unavailable").hidden = false;
+        console.warn("Google sign-in unavailable");
+    }
 }
 
 async function loadExistingEmailVerification() {
@@ -2134,13 +2145,8 @@ function showOtpVerificationForm(email) {
 }
 
 function hideOtpVerificationForm() {
-    const googleArea = document.getElementById("google-auth-area");
-    if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
     document.getElementById("otp-verify-form").style.display = "none";
-    document.getElementById("login-form").style.display = "block";
-    document.getElementById("login-header").style.display = "block";
-    const card = document.querySelector(".auth-card");
-    if (card) card.classList.remove("auth-card-wide");
+    switchToLoginMode();
 }
 
 function setupOtpVerification() {
@@ -2180,7 +2186,7 @@ function setupOtpVerification() {
             registrationTicket = data.registrationTicket;
             verifiedRegistrationEmail = pendingOtpEmail.toLowerCase();
             const googleArea = document.getElementById("google-auth-area");
-            if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
+            if (googleArea?.dataset.ready) googleArea.hidden = false;
             document.getElementById("otp-verify-form").style.display = "none";
             document.getElementById("signup-form").style.display = "block";
             document.getElementById("signup-header").style.display = "block";
@@ -2257,13 +2263,8 @@ function showForgotPasswordForm() {
 }
 
 function hideForgotPasswordForm() {
-    const googleArea = document.getElementById("google-auth-area");
-    if (googleArea?.dataset.ready === "true") googleArea.hidden = false;
     document.getElementById("forgot-password-form").style.display = "none";
-    document.getElementById("login-form").style.display = "block";
-    document.getElementById("login-header").style.display = "block";
-    const card = document.querySelector(".auth-card");
-    if (card) card.classList.remove("auth-card-wide");
+    switchToLoginMode();
 }
 
 function setupForgotPassword() {
@@ -11242,6 +11243,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!input) return;
             const isPassword = input.type === "password";
             input.type = isPassword ? "text" : "password";
+            btn.setAttribute("aria-label", isPassword ? "Hide password" : "Show password");
+            btn.setAttribute("aria-pressed", String(isPassword));
             btn.innerHTML = isPassword
                 ? `<svg class="pw-eye" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"/></svg>`
                 : `<svg class="pw-eye" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>`;

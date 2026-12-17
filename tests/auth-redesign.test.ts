@@ -32,8 +32,10 @@ describe('Auth Redesign - Split-Screen Experience & Design Tokens', () => {
 
         // Right panel
         assert.ok(html.includes('class="auth-card"'), 'auth-card exists');
-        assert.ok(html.includes('data-mode="login"'), 'Login tab exists');
-        assert.ok(html.includes('data-mode="signup"'), 'Sign Up tab exists');
+        assert.ok(html.includes('id="go-signup-btn"'), 'Login provides a Sign Up link');
+        assert.ok(html.includes('id="go-login-btn"'), 'Sign Up provides a Sign In link');
+        assert.ok(!html.includes('class="tabs"'), 'Duplicate top Login / Sign Up switch is removed');
+        assert.ok(html.includes('id="google-flow-label"'), 'Google flow is labeled for each mode');
         assert.ok(html.includes('Welcome back!'), 'Welcome back heading exists');
         assert.ok(html.includes('Sign in to continue your health journey.'), 'Sign in subtitle exists');
         assert.ok(html.includes('placeholder="Enter your email"'), 'Email placeholder matches design');
@@ -53,6 +55,12 @@ describe('Auth Redesign - Split-Screen Experience & Design Tokens', () => {
         assert.ok(html.includes('id="signup-step-3"'), 'signup step 3 preserved');
         assert.ok(html.includes('id="role-cards"'), 'role cards preserved');
         assert.ok(html.includes('id="gender-cards"'), 'gender cards preserved');
+    });
+
+    it('places the real Google control below the account links', () => {
+        assert.ok(html.indexOf('id="google-auth-area"') > html.indexOf('id="signup-switch-text"'));
+        assert.ok(html.includes('id="google-signin-button"'), 'Google Identity Services target remains present');
+        assert.ok(html.includes('id="google-unavailable-button"'), 'local preview explains unavailable Google configuration');
     });
 
     it('CSS contains desktop split-screen grid layout and brand panel styles', () => {

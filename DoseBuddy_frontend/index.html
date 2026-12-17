@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="responsive.css">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+    <link rel="stylesheet" href="auth.css">
     <script defer src="vendor/leaflet/leaflet.js"></script>
 </head>
 <body>
@@ -181,18 +182,6 @@
 
         <!-- ── Right Authentication Panel ───────────────────────── -->
         <div class="auth-card">
-            <div id="google-auth-area" class="google-auth-area" hidden>
-                <div id="google-signin-button"></div>
-                <label class="google-terms"><input id="google-terms" type="checkbox"> I accept the Terms &amp; Conditions if this creates a new account.</label>
-                <button type="button" class="auth-link-btn" id="google-open-terms-btn">Read Terms &amp; Conditions</button>
-                <p id="google-auth-error" class="error-text" role="alert"></p>
-                <div class="google-email-divider" aria-hidden="true">or use email</div>
-            </div>
-            <div class="tabs">
-                <button class="tab-btn active" data-mode="login">Login</button>
-                <button class="tab-btn" data-mode="signup">Sign Up</button>
-            </div>
-
             <div id="login-header">
                 <h2 id="auth-title">Welcome back!</h2>
                 <p class="auth-subtitle">Sign in to continue your health journey.</p>
@@ -238,11 +227,14 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="auth-password">Password</label>
+                    <div class="auth-label-row">
+                        <label for="auth-password">Password</label>
+                        <button type="button" class="auth-link-btn" id="forgot-password-btn">Forgot password?</button>
+                    </div>
                     <div class="input-icon-wrap">
                         <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
                         <input type="password" id="auth-password" placeholder="Enter your password" autocomplete="current-password">
-                        <button type="button" class="pw-toggle-btn" data-target="auth-password" aria-label="Toggle password visibility">
+                        <button type="button" class="pw-toggle-btn" data-target="auth-password" aria-label="Show password" aria-pressed="false">
                             <svg class="pw-eye" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                         </button>
                     </div>
@@ -250,30 +242,26 @@
                 </div>
 
                 <button type="submit" class="primary-btn full-width auth-submit-btn" id="auth-submit-btn">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/></svg>
                     Sign In
                 </button>
-                <p class="small-text center-text" style="margin-top:8px;">
-                    <button type="button" class="auth-link-btn" id="forgot-password-btn">Forgot password?</button>
-                </p>
                 <p class="small-text center-text auth-switch-text">Don't have an account? <button type="button" class="auth-link-btn" id="go-signup-btn">Sign Up</button></p>
                 <p class="error-text" id="auth-error"></p>
             </form>
 
             <!-- ── OTP Verification Form ─────────────────────────────────── -->
             <form id="otp-verify-form" style="display:none;" novalidate>
-                <div style="text-align:center; margin-bottom:20px;">
-                    <div style="display:flex; justify-content:center; margin-bottom:12px;">
+                <div class="auth-flow-heading">
+                    <div class="auth-flow-icon" aria-hidden="true">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" width="44" height="44" style="color:var(--primary);"><path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/></svg>
                     </div>
-                    <h2 style="color:var(--text-primary); margin:0 0 4px;">Verify Your Email</h2>
-                    <p style="color:var(--text-muted); font-size:14px;" id="otp-subtitle">If this address can register, check your email and Spam for a 6-digit code.</p>
+                    <h2 style="color:var(--text-primary)">Verify your email</h2>
+                    <p id="otp-subtitle" style="color:var(--text-muted)">If this address can register, check your email and Spam for a 6-digit code.</p>
                 </div>
 
                 <div class="form-group">
                     <label for="otp-input">Verification Code</label>
                     <div class="otp-input-wrap">
-                        <input type="text" id="otp-input" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" autocomplete="one-time-code" style="text-align:center; font-size:24px; letter-spacing:8px; font-weight:700;">
+                        <input type="text" id="otp-input" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" autocomplete="one-time-code">
                     </div>
                     <span class="field-error" id="otp-error"></span>
                 </div>
@@ -295,12 +283,12 @@
 
             <!-- ── Forgot Password Form ──────────────────────────────────── -->
             <form id="forgot-password-form" style="display:none;" novalidate>
-                <div style="text-align:center; margin-bottom:20px;">
-                    <div style="display:flex; justify-content:center; margin-bottom:12px;">
+                <div class="auth-flow-heading">
+                    <div class="auth-flow-icon" aria-hidden="true">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" width="44" height="44" style="color:var(--primary);"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
                     </div>
-                    <h2 style="color:var(--text-primary); margin:0 0 4px;">Reset Password</h2>
-                    <p style="color:var(--text-muted); font-size:14px;">Enter your email to receive a reset code</p>
+                    <h2 style="color:var(--text-primary)">Reset your password</h2>
+                    <p style="color:var(--text-muted)">Enter your email to receive a reset code.</p>
                 </div>
 
                 <div class="form-group" id="fp-email-group">
@@ -315,7 +303,7 @@
                 <div id="fp-otp-section" style="display:none;">
                     <div class="form-group">
                         <label for="fp-otp">Verification Code</label>
-                        <input type="text" id="fp-otp" maxlength="6" placeholder="000000" autocomplete="one-time-code" style="text-align:center; font-size:24px; letter-spacing:8px; font-weight:700;">
+                        <input type="text" id="fp-otp" maxlength="6" inputmode="numeric" placeholder="000000" autocomplete="one-time-code">
                         <span class="field-error" id="fp-otp-error"></span>
                     </div>
                     <div class="form-group">
@@ -589,6 +577,19 @@
             <p class="small-text center-text auth-switch-text" id="signup-switch-text" style="display:none;">
                 Already have an account? <button type="button" class="auth-link-btn" id="go-login-btn">Sign In</button>
             </p>
+
+            <div id="google-auth-area" class="google-auth-area" hidden>
+                <div class="google-email-divider" aria-hidden="true">or</div>
+                <p id="google-flow-label" class="google-flow-label">Sign in with Google</p>
+                <div id="google-signin-button"></div>
+                <button type="button" id="google-unavailable-button" class="google-unavailable-button" disabled hidden>Continue with Google</button>
+                <p id="google-auth-unavailable" class="google-auth-unavailable" hidden>Google sign-in is temporarily unavailable.</p>
+                <div class="google-consent">
+                    <label class="google-terms"><input id="google-terms" type="checkbox"> I accept the Terms &amp; Conditions to create an account with Google.</label>
+                    <button type="button" class="auth-link-btn" id="google-open-terms-btn">Read Terms &amp; Conditions</button>
+                </div>
+                <p id="google-auth-error" class="error-text" role="alert"></p>
+            </div>
 
             <div class="auth-disclaimer">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16" style="flex-shrink:0;"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
