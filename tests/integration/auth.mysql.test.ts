@@ -88,10 +88,16 @@ test("authentication migration and account flows on disposable MySQL", { skip: !
     const identities: any = await (await worker.fetch(new Request("https://dosebuddy.test/api/auth/identities", { headers: { authorization: `Bearer ${legacyTokens.accessToken}` } }), env)).json();
     assert.equal(identities.emailVerified, true);
 
+    const beforeUnknownReset = sent.length;
     assert.equal((await post("forgot-password", { email: "unknown@example.test" })).status, 200);
+    assert.equal(sent.length, beforeUnknownReset, "unknown reset addresses receive no email");
+    assert.equal((await post("reset-password", { email: "legacy@example.test", newPassword: "new-legacy-password" })).status, 400,
+      "password reset requires a six-digit OTP");
     assert.equal((await post("forgot-password", { email: "legacy@example.test" })).status, 200);
     const resetCode = sent.findLast(item => item.purpose === "RESET")!.code;
     assert.equal((await post("reset-password", { email: "legacy@example.test", otp: code, newPassword: "new-legacy-password" })).status, 400);
+    assert.equal((await post("login", { email: "legacy@example.test", password: "legacy-password" })).status, 200,
+      "an unrelated registration code cannot change the password");
     assert.equal((await post("reset-password", { email: "legacy@example.test", otp: resetCode, newPassword: "new-legacy-password" })).status, 200);
     assert.equal((await post("refresh", { refreshToken: legacyTokens.refreshToken })).status, 401);
     assert.equal((await worker.fetch(new Request("https://dosebuddy.test/api/auth/identities", { headers: { authorization: `Bearer ${legacyTokens.accessToken}` } }), env)).status, 401);
@@ -101,7 +107,7 @@ test("authentication migration and account flows on disposable MySQL", { skip: !
     const sentBeforeCooldown = sent.length;
     assert.equal((await post("registration/start", { email: "pending@example.test" })).status, 200);
     const pendingCode = sent.at(-1)!.code;
-    assert.equal((await post("resend-otp", { email: "pending@example.test" })).status, 200);
+    assert.equal((await post("resend-otp", { email: "pending@example.test" })).status, 429);
     assert.equal(sent.length, sentBeforeCooldown + 1, "60-second resend cooldown prevents another message");
     const wrongCode = pendingCode === "000000" ? "111111" : "000000";
     for (let attempt = 0; attempt < 5; attempt++)
@@ -126,12 +132,12 @@ test("authentication migration and account flows on disposable MySQL", { skip: !
     assert.ok(uncertainRows[0]?.otp_hash, "possibly delivered OTP remains stored as a hash");
     env.TEST_EMAIL_SENDER = originalSender;
     const beforeUncertainResend = sent.length;
-    assert.equal((await post("resend-otp", { email: "uncertain@example.test" })).status, 200);
+    assert.equal((await post("resend-otp", { email: "uncertain@example.test" })).status, 429);
     assert.equal(sent.length, beforeUncertainResend, "uncertain send still respects the cooldown");
     assert.equal((await post("verify-email", { email: "uncertain@example.test", otp: uncertainCode })).status, 200);
 
     env.TEST_EMAIL_SENDER = async () => { throw new MailDeliveryError("permanent", 550); };
-    assert.equal((await post("registration/start", { email: "rejected@example.test" })).status, 200);
+    assert.equal((await post("registration/start", { email: "rejected@example.test" })).status, 503);
     const [rejectedRows]: any = await db.query("SELECT otp_hash FROM auth_otp_challenges WHERE email='rejected@example.test' AND purpose='REGISTER'");
     assert.equal(rejectedRows[0]?.otp_hash, null, "confirmed rejection invalidates the OTP");
     env.TEST_EMAIL_SENDER = originalSender;
@@ -152,5 +158,12 @@ test("authentication migration and account flows on disposable MySQL", { skip: !
     const afterChange: any = await (await post("login", { email: "legacy@example.test", password: "changed-legacy-password" })).json();
     assert.equal((await post("logout", {}, afterChange.accessToken)).status, 200);
     assert.equal((await post("refresh", { refreshToken: afterChange.refreshToken })).status, 401);
+    const beforeExisting = sent.length;
+    for (const route of ["registration/start", "resend-otp"]) {
+      const response = await post(route, { email: "new@example.test" });
+      assert.equal(response.status, 409);
+      assert.deepEqual(await response.json(), { message: "Email already registered. Sign in or use Forgot password." });
+    }
+    assert.equal(sent.length, beforeExisting, "existing accounts receive no registration email");
   } finally { await db.end(); }
 });

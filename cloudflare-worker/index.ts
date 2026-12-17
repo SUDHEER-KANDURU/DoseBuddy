@@ -15,6 +15,7 @@ import { calculateStreak, type DayCounts } from "./streaks.ts";
 import { archiveMedicationDoses } from "./streak-history.ts";
 import { consumeOtp, createRegistrationTicket, issueOtp, normalizedEmail, recordOtpProbe, validRegistrationTicket, verifyGoogle, type AuthConfig } from "./auth-upgrade.ts";
 import { emailProviderReady, selectedEmailProvider } from "./email-provider.ts";
+import { MailDeliveryError } from "./gmail-smtp.ts";
 
 export interface Env extends AuthConfig {
   HYPERDRIVE: Hyperdrive;
@@ -3023,17 +3024,24 @@ const worker = {
         const db = await getDbConnection(env);
         try {
           const [users] = await query<User[]>(db, "SELECT id FROM users WHERE email=? LIMIT 1", [email]);
-          // Same response for an unknown reset address and an existing registration address.
+          // An unknown reset address remains indistinguishable from a valid one.
           const ip = request.headers.get("cf-connecting-ip") || "unknown";
-          if ((purpose === "RESET" && !users.length) || (purpose === "REGISTER" && users.length)) {
+          if (purpose === "RESET" && !users.length) {
             await recordOtpProbe(db, env, email, ip);
             return json({ message: "Request received. If no code arrives, please try again later." });
           }
-          await issueOtp(db, env, email, purpose, ip);
+          if (purpose === "REGISTER" && users.length) {
+            await recordOtpProbe(db, env, email, ip);
+            return json({ message: "Email already registered. Sign in or use Forgot password." }, 409);
+          }
+          const result = await issueOtp(db, env, email, purpose, ip);
+          if (result.limited) return json({ message: "Please wait before requesting another code." }, 429);
           return json({ message: "Request received. If no code arrives, please try again later." });
         } catch (err) {
           console.error("[Auth] OTP request failed");
-          return json({ message: "Request received. If no code arrives, please try again later." });
+          if (err instanceof MailDeliveryError && err.category === "uncertain")
+            return json({ message: "Delivery could not be confirmed. If a code arrives, enter it; otherwise wait before requesting another." });
+          return json({ message: "Email verification is temporarily unavailable. Please try again later." }, 503);
         } finally { await db.end(); }
       }
 

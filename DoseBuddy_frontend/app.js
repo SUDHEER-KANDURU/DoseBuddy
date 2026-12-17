@@ -2215,7 +2215,7 @@ function setupOtpVerification() {
             startOtpResendCountdown();
             showToast(data.message || "Code request received.", "success", 3000);
         } catch (err) {
-            errorElem.textContent = "Failed to resend OTP.";
+            errorElem.textContent = err.message || "Unable to resend code.";
         }
     });
 

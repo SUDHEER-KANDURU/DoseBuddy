@@ -323,7 +323,7 @@ test("database insertion failure rolls back and logs only a redacted phase", asy
   assert.doesNotMatch(logs.join(" "), /patient@example\.com|123456|private-hmac-secret/);
 });
 
-test("registration keeps a generic response and logs a safe SMTP failure stage", async () => {
+test("registration reports a confirmed SMTP failure and logs only a safe stage", async () => {
   const { db, challenge } = otpMemoryDb();
   db.end = async () => {};
   const originalQuery = db.query;
@@ -341,8 +341,8 @@ test("registration keeps a generic response and logs a safe SMTP failure stage",
       TEST_EMAIL_SENDER: async () => { throw new MailDeliveryError("authentication", 535, "authentication"); }
     } as any);
   } finally { console.error = originalLog; }
-  assert.equal(response!.status, 200);
-  assert.deepEqual(await response!.json(), { message: "Request received. If no code arrives, please try again later." });
+  assert.equal(response!.status, 503);
+  assert.deepEqual(await response!.json(), { message: "Email verification is temporarily unavailable. Please try again later." });
   assert.equal(challenge.otp_hash, null);
   assert.match(logs.join(" "), /"category":"authentication"/);
   assert.match(logs.join(" "), /"stage":"authentication"/);
