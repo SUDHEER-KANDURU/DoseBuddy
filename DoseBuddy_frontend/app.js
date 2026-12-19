@@ -11308,6 +11308,42 @@ const ONBOARDING_STEPS = [
 ];
 
 let obStep = 0;
+let obOpenedMenu = false;
+let obLayoutFrame = 0;
+
+function onboardingTarget(data, step) {
+    // The full sidebar occupies the viewport when collapsed. Spotlight its
+    // first navigation control so the step has a useful, visible target.
+    const selector = window.matchMedia("(max-width: 1024px)").matches && step === 1
+        ? ".sidebar-nav .nav-btn[data-view='dashboard-view']"
+        : data.target;
+    return selector ? document.querySelector(selector) : null;
+}
+
+function layoutOnboardingStep() {
+    const tooltip = document.getElementById("onboarding-tooltip");
+    const spotlight = document.getElementById("onboarding-spotlight");
+    if (!tooltip || !spotlight || tooltip.style.display === "none") return;
+    const data = ONBOARDING_STEPS[obStep];
+    const target = onboardingTarget(data, obStep);
+    if (target) {
+        const r = target.getBoundingClientRect();
+        const pad = 6;
+        spotlight.style.cssText = `display:block;top:${r.top - pad}px;left:${r.left - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px;`;
+    } else {
+        spotlight.style.display = "none";
+    }
+    positionTooltip(tooltip, data, target);
+}
+
+function queueOnboardingLayout() {
+    if (document.getElementById("onboarding-tooltip")?.style.display === "none") return;
+    if (obLayoutFrame) cancelAnimationFrame(obLayoutFrame);
+    obLayoutFrame = requestAnimationFrame(() => {
+        obLayoutFrame = 0;
+        layoutOnboardingStep();
+    });
+}
 
 function startOnboarding() {
     if (localStorage.getItem(ONBOARDING_KEY)) return;
@@ -11316,9 +11352,9 @@ function startOnboarding() {
 }
 
 function showOnboardingStep(step) {
+    obStep = step;
     const overlay  = document.getElementById("onboarding-overlay");
     const tooltip  = document.getElementById("onboarding-tooltip");
-    const spotlight= document.getElementById("onboarding-spotlight");
     const titleEl  = document.getElementById("ob-title");
     const descEl   = document.getElementById("ob-desc");
     const stepEl   = document.getElementById("ob-step-indicator");
@@ -11337,47 +11373,34 @@ function showOnboardingStep(step) {
     overlay.style.display  = "block";
     tooltip.style.display  = "block";
 
-    if (data.target) {
-        const el = document.querySelector(data.target);
-        if (el) {
-            // Scroll element into view if outside the visible viewport
-            const initialRect = el.getBoundingClientRect();
-            if (initialRect.top < 0 || initialRect.bottom > window.innerHeight || initialRect.left < 0 || initialRect.right > window.innerWidth) {
-                el.scrollIntoView({ block: "center", inline: "nearest" });
-            }
+    const needsMenu = window.matchMedia("(max-width: 1024px)").matches && [1, 2, 5].includes(step);
+    if (needsMenu && !userMenuOpen) { openUserMenu(); obOpenedMenu = true; }
+    if (!needsMenu && obOpenedMenu) { closeUserMenu(); obOpenedMenu = false; }
 
-            const r = el.getBoundingClientRect();
-            const pad = 6;
-            spotlight.style.cssText = `
-                display:block;
-                top:${r.top - pad}px;
-                left:${r.left - pad}px;
-                width:${r.width + pad * 2}px;
-                height:${r.height + pad * 2}px;
-            `;
-        } else {
-            spotlight.style.display = "none";
+    const target = onboardingTarget(data, step);
+    overlay.classList.toggle("ob-centered", !target);
+    if (target && step !== 1) {
+        const r = target.getBoundingClientRect();
+        if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) {
+            target.scrollIntoView({ block: "center", inline: "nearest" });
         }
-    } else {
-        spotlight.style.display = "none";
     }
-
-    positionTooltip(tooltip, data);
+    layoutOnboardingStep();
+    // The sidebar slides in over 280 ms. Measure again after its transition.
+    if (needsMenu) setTimeout(queueOnboardingLayout, 320);
 
     tooltip.classList.remove("ob-visible");
     requestAnimationFrame(() => tooltip.classList.add("ob-visible"));
+    nextBtn.focus();
 }
 
-function positionTooltip(tooltip, data) {
+function positionTooltip(tooltip, data, el = onboardingTarget(data, obStep)) {
     tooltip.style.top    = "50%";
     tooltip.style.left   = "50%";
     tooltip.style.bottom = "auto";
     tooltip.style.right  = "auto";
     tooltip.style.transform = "translate(-50%, -50%)";
 
-    if (!data.target) return;
-
-    const el = document.querySelector(data.target);
     if (!el) return;
 
     const r = el.getBoundingClientRect();
@@ -11441,6 +11464,8 @@ function positionTooltip(tooltip, data) {
 
 function finishOnboarding() {
     localStorage.setItem(ONBOARDING_KEY, "1");
+    if (obOpenedMenu) { closeUserMenu(); obOpenedMenu = false; }
+    if (obLayoutFrame) { cancelAnimationFrame(obLayoutFrame); obLayoutFrame = 0; }
     const overlay = document.getElementById("onboarding-overlay");
     const tooltip = document.getElementById("onboarding-tooltip");
     if (overlay) overlay.style.display = "none";
@@ -11448,6 +11473,15 @@ function finishOnboarding() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    window.addEventListener("resize", () => {
+        if (document.getElementById("onboarding-tooltip")?.style.display !== "none") showOnboardingStep(obStep);
+    });
+    document.addEventListener("scroll", queueOnboardingLayout, true);
+    document.getElementById("replay-tour-btn")?.addEventListener("click", () => {
+        closeModal("modal-help");
+        localStorage.removeItem(ONBOARDING_KEY);
+        startOnboarding();
+    });
     document.getElementById("ob-next-btn")?.addEventListener("click", () => {
         obStep++;
         if (obStep >= ONBOARDING_STEPS.length) { finishOnboarding(); return; }

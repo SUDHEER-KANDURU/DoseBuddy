@@ -520,15 +520,8 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
 /* ── Onboarding tooltip ──────────────────────────────────── */
 @media (max-width: 768px) {
   .onboarding-tooltip {
-    width: calc(100vw - 32px);
-    top: 50% !important;
-    left: 50% !important;
-    transform: translate(-50%, -50%) !important;
+    width: min(280px, calc(100vw - 32px));
   }
-  .onboarding-tooltip.ob-visible {
-    transform: translate(-50%, -50%) !important;
-  }
-  .onboarding-spotlight { display: none !important; }
 }
 
 /* ── Touch-friendly tap targets ──────────────────────────── */

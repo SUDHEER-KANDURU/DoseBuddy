@@ -3820,10 +3820,12 @@ body.dark-mode .notif-icon-purple { background: var(--purple-light); }
 .onboarding-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: transparent;
   z-index: 800;
   pointer-events: none;
 }
+
+.onboarding-overlay.ob-centered { background: rgba(0, 0, 0, 0.5); }
 
 .onboarding-spotlight {
   display: none;
@@ -3925,17 +3927,8 @@ body.dark-mode .onboarding-tooltip {
 
 @media (max-width: 768px) {
   .onboarding-tooltip {
-    width: calc(100vw - 32px);
-    top: 50% !important;
-    left: 50% !important;
-    transform: translate(-50%, -50%) !important;
+    width: min(280px, calc(100vw - 32px));
   }
-
-  .onboarding-tooltip.ob-visible {
-    transform: translate(-50%, -50%) !important;
-  }
-
-  .onboarding-spotlight { display: none !important; }
 }
 
 .brand-logo-circle {
