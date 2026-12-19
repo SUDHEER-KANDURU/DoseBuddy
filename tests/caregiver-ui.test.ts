@@ -120,7 +120,9 @@ test("caregiver controls retain mobile tap target sizing and wrap narrow content
   assert.match(css, /@media\s*\(max-width:\s*640px\)/);
   assert.match(css, /overflow-wrap:\s*anywhere/);
   assert.match(css, /caregiver-permission-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2/);
-  assert.match(css, /caregiver-form input\[type="checkbox"\][^}]*width:\s*18px/);
+  assert.match(css, /caregiver-form input\[type="checkbox"\][^}]*width:\s*16px/);
+  assert.match(css, /#modal-care-safety input\[type="checkbox"\]\s*\{[^}]*appearance:\s*none/);
+  assert.match(css, /#modal-care-safety input\[type="checkbox"\]:checked\s*\{[^}]*background-color:\s*#008f89/);
   assert.match(css, /caregiver-form fieldset label[^}]*min-height:\s*48px/);
   assert.match(css, /#modal-care-safety \.modal-box\s*\{[^}]*max-width:\s*min\(820px/);
   assert.match(css, /caregiver-form > input[^}]*background:\s*var\(--bg\)[^}]*color:\s*var\(--text-primary\)/);

@@ -3113,8 +3113,35 @@ body.dark-mode .warning-text {
 .caregiver-form fieldset legend { padding: 0 5px; color: var(--text-primary); font-weight: 650; }
 .caregiver-permission-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .caregiver-form fieldset label, .caregiver-consent, .caregiver-permission-editor label { display: flex; align-items: center; gap: 11px; min-height: 48px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text-primary); line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; }
-.caregiver-form input[type="checkbox"], .caregiver-permission-editor input[type="checkbox"], .caregiver-consent input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; accent-color: var(--primary); cursor: pointer; }
-.caregiver-form input[type="checkbox"]:focus-visible, .caregiver-permission-editor input[type="checkbox"]:focus-visible, .caregiver-consent input[type="checkbox"]:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.caregiver-form input[type="checkbox"], .caregiver-permission-editor input[type="checkbox"], .caregiver-consent input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; cursor: pointer; }
+#modal-care-safety .caregiver-form fieldset label, #modal-care-safety .caregiver-consent, #modal-care-safety .caregiver-permission-editor label { background: var(--bg-secondary); }
+#modal-care-safety input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  flex: 0 0 16px;
+  padding: 0;
+  margin: 0;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 4px;
+  background: var(--surface);
+  vertical-align: middle;
+  cursor: pointer;
+}
+#modal-care-safety input[type="checkbox"]:checked {
+  border-color: #008f89;
+  background-color: #008f89;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8l3.2 3.2L13 4.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 13px 13px;
+}
+#modal-care-safety input[type="checkbox"]:focus-visible { outline: 2px solid #008f89; outline-offset: 3px; }
+#modal-care-safety label:has(input[type="checkbox"]:hover) { border-color: #008f89; }
 .caregiver-consent { align-items: flex-start; }
 .caregiver-consent input { margin-top: 2px !important; }
 .caregiver-status { min-height: 1.5em; margin: 0; color: var(--text-secondary); }
