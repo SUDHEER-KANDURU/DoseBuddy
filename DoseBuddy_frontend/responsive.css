@@ -1866,10 +1866,10 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
 
   /* nth-child labels for history table */
   .history-table tbody td:nth-child(1)::before { content: "Date"; }
-  .history-table tbody td:nth-child(2)::before { content: "Medicine"; }
-  .history-table tbody td:nth-child(3)::before { content: "Time"; }
-  .history-table tbody td:nth-child(4)::before { content: "Status"; }
-  .history-table tbody td:nth-child(5)::before { content: "Notes"; }
+  .history-table tbody td:nth-child(2)::before { content: "Time"; }
+  .history-table tbody td:nth-child(3)::before { content: "Medicine"; }
+  .history-table tbody td:nth-child(4)::before { content: "Dosage"; }
+  .history-table tbody td:nth-child(5)::before { content: "Status"; }
 }
 
 

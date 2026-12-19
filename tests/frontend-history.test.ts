@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 
 const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
 const responsive = readFileSync(new URL("../DoseBuddy_frontend/responsive.css", import.meta.url), "utf8");
+const mobileHistoryLabels = Object.fromEntries([...responsive.matchAll(/\.history-table tbody td:nth-child\((\d)\)::before \{ content: "([^"]+)"; \}/g)].map(([, index, label]) => [Number(index), label]));
 const historySource = app.slice(app.indexOf("async function renderHistory()"), app.indexOf("function getDoseStatus(") );
 assert.ok(historySource.startsWith("async function renderHistory()"));
 
@@ -80,4 +81,8 @@ test("history clears skeletons on empty response and failure, then restores empt
 
 test("status pills keep a single dot marker beside their text", () => {
   assert.doesNotMatch(responsive, /\.status-(?:taken|missed|pending)::before\s*\{\s*content:/);
+});
+
+test("mobile History labels follow the rendered table column order", () => {
+  assert.deepEqual(mobileHistoryLabels, { 1: "Date", 2: "Time", 3: "Medicine", 4: "Dosage", 5: "Status" });
 });

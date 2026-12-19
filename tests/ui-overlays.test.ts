@@ -141,6 +141,47 @@ test("navigation controls retain 44px targets and prompts yield to overlays", ()
   assert.match(css, /#notif-permission-banner \.notif-banner-allow\s*\{[^}]*min-height:\s*44px;[^}]*border-radius:\s*999px/s);
 });
 
+test("closing the narrow sidebar moves focus before hiding it", () => {
+  const menu = element("user-menu");
+  const overlay = element("menu-overlay");
+  const hamburger = element("hamburger-btn");
+  const link = element("sidebar-link");
+  menu.contains = target => target === link;
+  const context: any = {
+    document: { activeElement: link, getElementById: (id: string) => ({ "user-menu": menu, "menu-overlay": overlay, "hamburger-btn": hamburger })[id] },
+    window: { matchMedia: () => ({ matches: true }) }, updateUserMenuInfo() {},
+  };
+  runInNewContext(`let userMenuOpen = false; ${section("function openUserMenu()", "function updateUserMenuInfo()")}
+    globalThis.ui = { openUserMenu, closeUserMenu };`, context);
+  context.ui.openUserMenu();
+  context.ui.closeUserMenu();
+  assert.equal(hamburger.focused, true);
+  assert.equal(menu.getAttribute("aria-hidden"), "true");
+  assert.equal(menu.inert, true);
+  context.window.matchMedia = () => ({ matches: false });
+  context.ui.closeUserMenu();
+  assert.equal(menu.getAttribute("aria-hidden"), "false", "desktop sidebar remains accessible");
+});
+
+test("historical missed doses remain visible without inflating the unread bell", async () => {
+  const panel = element("notification-panel");
+  const context: any = {
+    currentUser: { id: 1 }, API_BASE: "/api", notifStore: [],
+    authFetch: async () => ({ ok: true, json: async () => [
+      { id: 1, pushOutcome: "HISTORICAL", title: "Old missed dose", readAt: null, createdAt: "2026-01-01T00:00:00Z" },
+      { id: 2, pushOutcome: "SENT", title: "Recent missed dose", readAt: null, createdAt: "2026-01-02T00:00:00Z" },
+    ] }),
+    document: { getElementById: () => panel },
+    saveNotifStore() {}, refreshNotifBadge() {}, renderNotificationPanel() {},
+  };
+  runInNewContext(`${section("async function syncMissedNotificationHistory()", "async function showMissedInApp(")}
+    globalThis.sync = syncMissedNotificationHistory;`, context);
+  assert.equal(await context.sync(), true);
+  assert.equal(context.notifStore.length, 2);
+  assert.equal(context.notifStore.find((item: any) => item.serverId === 1).unread, false);
+  assert.equal(context.notifStore.find((item: any) => item.serverId === 2).unread, true);
+});
+
 test("notification panel closes from bell or Escape with matching accessibility state", () => {
   const bell = element("notification-bell");
   const panel = element("notification-panel");

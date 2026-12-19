@@ -1361,7 +1361,7 @@
                 </div>
                 <div class="hist-legend-sep"></div>
                 <span class="hist-legend-note">
-                    Adherence: <strong id="hist-adherence-pct">0%</strong>
+                    Completed-dose adherence: <strong id="hist-adherence-pct">0%</strong>
                 </span>
             </div>
 
@@ -1369,7 +1369,7 @@
                 <div class="card-header">
                     <div>
                         <h3 class="card-title">Activity Log</h3>
-                        <p class="card-subtitle">All doses recorded in the system</p>
+                        <p class="card-subtitle">Latest 100 recorded dose actions; totals above include scheduled doses</p>
                     </div>
                 </div>
 
@@ -1493,7 +1493,7 @@
                     <div class="adash-sc-body">
                         <p class="adash-sc-label">Adherence Rate</p>
                         <p class="adash-sc-value" id="rpt-adherence">—</p>
-                        <p class="adash-sc-trend" id="adash-adherence-sub">Overall</p>
+                        <p class="adash-sc-trend" id="adash-adherence-sub">Of completed doses</p>
                     </div>
                 </div>
                 <div class="adash-stat-card adash-sc-indigo">
@@ -2644,12 +2644,12 @@
             </details>
             <details class="profile-family-access" id="profile-google-access" hidden>
                 <summary><span><strong>Google sign-in</strong><small>Link your existing account after confirming your password</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
-                <div class="profile-family-content">
+                <form class="profile-family-content" id="google-link-form">
                     <p id="google-link-status" role="status" aria-live="polite">Checking connection…</p>
                     <label for="google-link-password">Current DoseBuddy password</label>
                     <input id="google-link-password" type="password" autocomplete="current-password">
                     <div id="google-link-button"></div>
-                </div>
+                </form>
             </details>
         </div>
         <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-profile">Cancel</button><button class="modal-btn-primary" id="ps-save-btn">Save Changes</button></div>
@@ -2765,13 +2765,13 @@
         <div class="modal-header"><div class="modal-header-icon orange-bg"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg></div><div><h3 class="modal-title" id="modal-privacy-title">Privacy &amp; Security</h3><p class="modal-subtitle">Manage your account security</p></div><button class="modal-close" data-modal="modal-privacy" aria-label="Close">&times;</button></div>
         <div class="modal-body">
             <div class="modal-section-label">Change Password</div>
-            <div class="security-form">
+            <form class="security-form" id="security-password-form">
                 <div class="form-group"><label for="sec-current-pw">Current Password</label><div class="pw-input-wrap"><input type="password" id="sec-current-pw" placeholder="Enter current password"><button class="pw-toggle-btn" data-target="sec-current-pw" aria-label="Toggle visibility"><svg class="pw-eye" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button></div></div>
                 <div class="form-group"><label for="sec-new-pw">New Password</label><div class="pw-input-wrap"><input type="password" id="sec-new-pw" placeholder="At least 8 characters"><button class="pw-toggle-btn" data-target="sec-new-pw" aria-label="Toggle visibility"><svg class="pw-eye" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button></div></div>
                 <div class="form-group"><label for="sec-confirm-pw">Confirm New Password</label><div class="pw-input-wrap"><input type="password" id="sec-confirm-pw" placeholder="Repeat new password"><button class="pw-toggle-btn" data-target="sec-confirm-pw" aria-label="Toggle visibility"><svg class="pw-eye" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button></div></div>
                 <div class="pw-strength-wrap" id="pw-strength-wrap" style="display:none;"><div class="pw-strength-bar"><div class="pw-strength-fill" id="pw-strength-fill"></div></div><span class="pw-strength-label" id="pw-strength-label">Weak</span></div>
                 <p class="sec-form-error" id="sec-pw-error"></p>
-            </div>
+            </form>
             <div class="modal-section-label">Account Security</div>
             <div class="security-info-cards">
                 <div class="sec-info-card sec-info-blue"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg><p>Your data is stored securely and never shared with third parties.</p></div>

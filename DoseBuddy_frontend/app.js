@@ -42,7 +42,9 @@ let _refreshPromise = null;
 
 /**
  * Attempt to get a fresh access token using the refresh token.
- * Returns the new access token string, or null if refresh fails.
+ * Returns a token on success, null for a rejected/missing refresh token, or
+ * undefined when the server could not be reached or could not complete the
+ * request. Only a confirmed rejection ends the session.
  */
 async function refreshAccessToken() {
     if (_refreshPromise) return _refreshPromise;
@@ -58,18 +60,19 @@ async function refreshAccessToken() {
                 body:    JSON.stringify({ refreshToken })
             });
 
-            if (!res.ok) {
-                // Refresh token is invalid/expired — force logout
-                _handleAuthExpiry();
-                return null;
-            }
+            if (res.status === 401 || res.status === 403) return null;
+            if (!res.ok) return undefined;
 
             const data = await res.json();
+            if (typeof data?.accessToken !== "string" || !data.accessToken ||
+                typeof data?.refreshToken !== "string" || !data.refreshToken ||
+                !Number.isFinite(Number(data.expiresIn)) || Number(data.expiresIn) <= 0) return undefined;
             storeTokens(data.accessToken, data.refreshToken, data.expiresIn);
             return data.accessToken;
-        } catch (err) {
-            console.error("[Auth] Token refresh failed:", err);
-            return null;
+        } catch {
+            // DNS, connection, and response failures do not prove the session
+            // expired. Keep the refresh token for a later attempt.
+            return undefined;
         } finally {
             _refreshPromise = null;
         }
@@ -83,10 +86,11 @@ async function authFetch(url, options = {}) {
     // Refresh proactively if the token is about to expire
     if (isAccessTokenExpired()) {
         const newToken = await refreshAccessToken();
-        if (!newToken) {
+        if (newToken === null) {
             _handleAuthExpiry();
             throw new Error("Session expired. Please log in again.");
         }
+        if (newToken === undefined) throw new Error("Connection unavailable. Please try again.");
     }
 
     const token = getAccessToken();
@@ -117,10 +121,11 @@ async function authFetch(url, options = {}) {
 
         if (response.status === 401) {
             const newToken = await refreshAccessToken();
-            if (!newToken) {
+            if (newToken === null) {
                 _handleAuthExpiry();
                 throw new Error("Session expired. Please log in again.");
             }
+            if (newToken === undefined) throw new Error("Connection unavailable. Please try again.");
             const retryHeaders = { ...headers, "Authorization": `Bearer ${newToken}` };
 
             // Set new timeout for retry
@@ -708,7 +713,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!currentUser || !getRefreshToken()) return;
         if (isAccessTokenExpired()) {
             const newToken = await refreshAccessToken();
-            if (!newToken) {
+            if (newToken === null) {
                 // Refresh token has also expired — force logout
                 _handleAuthExpiry();
             }
@@ -1045,6 +1050,8 @@ function switchView(viewId) {
         renderReports();
     } else if (viewId === "vitals-view") {
         renderVitalsView();
+    } else if (viewId === "profile-view") {
+        setupGoogleSignIn();
     }
 }
 
@@ -1067,6 +1074,7 @@ function showAuthView() {
 
     const menu = document.getElementById("user-menu");
     if (menu) menu.style.display = "";
+    setupGoogleSignIn();
 }
 
 function showAppViews() {
@@ -1139,7 +1147,6 @@ function setupAuthView() {
 
     setupOtpVerification();
     setupForgotPassword();
-    setupGoogleSignIn();
     setupExistingEmailVerification();
 
     setupLegalModals();
@@ -1956,6 +1963,8 @@ function completeLoginFromResponse(user) {
 async function setupGoogleSignIn() {
     const area = document.getElementById("google-auth-area");
     if (!area) return;
+    if (area.dataset.ready === "true" || area.dataset.ready === "loading") return;
+    area.dataset.ready = "loading";
     try {
         const configuration = await fetch(`${API_BASE}/auth/config`).then(response => response.json());
         if (!configuration.googleClientId) throw new Error("Google sign-in is not configured.");
@@ -2526,6 +2535,10 @@ function setupHamburgerMenu() {
     overlay.addEventListener("click", () => {
         closeUserMenu();
     });
+    closeUserMenu();
+    window.addEventListener("resize", () => {
+        if (!window.matchMedia("(max-width: 1024px)").matches) closeUserMenu();
+    });
 }
 
 function setHamburgerVisible(show) {
@@ -2547,6 +2560,7 @@ function openUserMenu() {
     if (menu) {
         menu.classList.add("open");
         menu.setAttribute("aria-hidden", "false");
+        menu.inert = false;
     }
     if (hamburgerBtn) hamburgerBtn.setAttribute("aria-expanded", "true");
     userMenuOpen = true;
@@ -2557,10 +2571,13 @@ function closeUserMenu() {
     const overlay = document.getElementById("menu-overlay");
     const menu = document.getElementById("user-menu");
     const hamburgerBtn = document.getElementById("hamburger-btn");
+    const isCollapsed = window.matchMedia("(max-width: 1024px)").matches;
+    if (isCollapsed && menu?.contains(document.activeElement)) hamburgerBtn?.focus();
     if (overlay) overlay.classList.remove("open");
     if (menu) {
         menu.classList.remove("open");
-        menu.setAttribute("aria-hidden", "true");
+        menu.setAttribute("aria-hidden", String(isCollapsed));
+        menu.inert = isCollapsed;
     }
     if (hamburgerBtn) hamburgerBtn.setAttribute("aria-expanded", "false");
     userMenuOpen = false;
@@ -10536,6 +10553,9 @@ async function openProfileSettingsModal() {
     if (familyAccess) familyAccess.open = true;
     prefillPendingCaregiverEmail();
     openModal("modal-profile");
+    // A returning user may have skipped the auth screen entirely. Load GIS
+    // when they explicitly open account settings to link Google.
+    void setupGoogleSignIn();
     void loadExistingEmailVerification();
     // The disclosure is open by default, so load the actual account state as
     // soon as Profile Settings opens rather than waiting for a toggle event.
@@ -10973,6 +10993,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 : `<svg class="pw-eye" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>`;
         });
     });
+    document.getElementById("security-password-form")?.addEventListener("submit", event => {
+        event.preventDefault();
+        document.getElementById("sec-save-btn")?.click();
+    });
+    document.getElementById("google-link-form")?.addEventListener("submit", event => event.preventDefault());
 
     document.getElementById("sec-new-pw")?.addEventListener("input", (e) => {
         const val  = e.target.value;
@@ -11105,7 +11130,9 @@ async function syncMissedNotificationHistory() {
     const serverItems = rows.map(row => ({
         id: `missed-server-${row.id}`, serverId: Number(row.id), eventId: row.eventId,
         type: "missed", title: row.title, desc: row.body,
-        unread: !row.readAt, ts: Date.parse(row.createdAt) || Date.now()
+        // Backfilled missed doses are history, not newly delivered alerts.
+        unread: !row.readAt && row.pushOutcome !== "HISTORICAL",
+        ts: Date.parse(row.createdAt) || Date.now()
     }));
     const localItems = notifStore.filter(item => !item.serverId);
     notifStore = [...serverItems, ...localItems].sort((a, b) => b.ts - a.ts).slice(0, 100);

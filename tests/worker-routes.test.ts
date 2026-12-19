@@ -32,6 +32,8 @@ class RouteDbAdapter {
   reportMedications: any[] = [{ id: 7, name: "Current med", dosage: "5mg", instructions: "After food", start_date: "2020-01-01", end_date: null, scheduled_times: "08:00,20:00" }];
   reportTodayRows: any[] = [{ id: 7, name: "Current med", dosage: "5mg", instructions: "After food", scheduled_time: "08:00" }, { id: 7, name: "Current med", dosage: "5mg", instructions: "After food", scheduled_time: "20:00" }];
   reportTodayLogs: any[] = [];
+  adherenceCounts = { total: 2, taken: 1, missed: 1, skipped: 0, missedToday: 0, missedThisWeek: 1, missedThisMonth: 1 };
+  pendingCount = 1;
   reportTodayOccurrences: any[] = [];
   reportSymptoms: any[] = [];
   reportDoseRows: any[] = [{ id: 4, date: utcDateOffset(-3), time: "09:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "TAKEN" }];
@@ -96,6 +98,8 @@ class RouteDbAdapter {
     if (statement.includes("FROM intake_logs WHERE marker_user_id=? AND date=?") && statement.includes("AS scheduled_time")) return [this.reportTodayLogs, undefined];
     if (statement.includes("FROM dose_occurrences WHERE user_id=? AND local_date=?") && statement.includes("AS scheduled_time")) return [this.reportTodayOccurrences, undefined];
     if (statement.includes("FROM intake_logs l LEFT JOIN medications")) return [this.reportDoseRows, undefined];
+    if (statement.includes("COUNT(*) AS total") && statement.includes("FROM intake_logs WHERE marker_user_id=?")) return [[this.adherenceCounts], undefined];
+    if (statement.includes("COUNT(*) AS pending FROM dose_occurrences")) return [[{ pending: this.pendingCount }], undefined];
     if (statement.includes("FROM streak_dose_history h LEFT JOIN dose_occurrences")) return [this.reportArchiveRows, undefined];
     if (statement.includes("FROM streak_legacy_evidence h LEFT JOIN intake_logs")) return [[], undefined];
     if (statement.includes("FROM symptom_entries WHERE user_id=? AND onset_at")) return [this.reportSymptoms, undefined];
@@ -241,6 +245,19 @@ test("history route returns the medicineName field used by the UI", async () => 
     dosage: "5mg",
     status: "MISSED"
   }]);
+});
+
+test("adherence stats include the field names consumed by History and Analytics", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/logs/adherence/stats/1?days=0", accessToken), env(db));
+  assert.equal(response.status, 200);
+  const stats = await response.json() as any;
+  assert.equal(stats.takenDoses, 1);
+  assert.equal(stats.missedDoses, 1);
+  assert.equal(stats.pendingDoses, 1);
+  assert.equal(stats.totalDoses, 3);
+  assert.equal(stats.adherencePercentage, 50);
 });
 
 test("quick symptom logging lists only the authenticated patient's three newest entries", async () => {

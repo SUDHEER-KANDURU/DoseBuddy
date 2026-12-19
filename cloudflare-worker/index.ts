@@ -5498,7 +5498,8 @@ const worker = {
             `SELECT id,event_id AS eventId,title,body,
                     DATE_FORMAT(local_date,'%Y-%m-%d') AS localDate,
                     TIME_FORMAT(local_time,'%H:%i') AS \`localTime\`,
-                    created_at AS createdAt,read_at AS readAt
+                    created_at AS createdAt,read_at AS readAt,
+                    push_outcome AS pushOutcome
              FROM missed_notifications WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100`, [actor.id]);
           return json(rows);
         } catch (error) {
@@ -5726,6 +5727,13 @@ const worker = {
           missed,
           skipped,
           pending,
+          // The existing History and Analytics views consume the DTO field names
+          // also used by the former Java backend. Keep the short names for other
+          // clients, and expose both shapes from the same calculated values.
+          totalDoses: total + pending,
+          takenDoses: taken,
+          missedDoses: missed,
+          pendingDoses: pending,
           adherencePercentage,
           missedToday: Number(counts[0]?.missedToday || 0),
           missedThisWeek: Number(counts[0]?.missedThisWeek || 0),
