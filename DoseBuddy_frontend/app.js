@@ -79,8 +79,6 @@ async function refreshAccessToken() {
 }
 
 async function authFetch(url, options = {}) {
-    const startTime = performance.now();
-    console.log(`[AuthFetch] Starting request to ${url}`);
 
     // Refresh proactively if the token is about to expire
     if (isAccessTokenExpired()) {
@@ -103,7 +101,6 @@ async function authFetch(url, options = {}) {
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => {
-        console.log(`[AuthFetch] Request timeout after ${timeoutMs}ms for ${url}`);
         controller.abort();
     }, timeoutMs);
 
@@ -118,11 +115,7 @@ async function authFetch(url, options = {}) {
         let response = await fetch(url, fetchOptions);
         clearTimeout(timeoutId);
 
-        const fetchTime = performance.now() - startTime;
-        console.log(`[AuthFetch] Initial response in ${fetchTime.toFixed(2)}ms, status: ${response.status}`);
-
         if (response.status === 401) {
-            const retryStartTime = performance.now();
             const newToken = await refreshAccessToken();
             if (!newToken) {
                 _handleAuthExpiry();
@@ -133,7 +126,6 @@ async function authFetch(url, options = {}) {
             // Set new timeout for retry
             const retryController = new AbortController();
             const retryTimeoutId = setTimeout(() => {
-                console.log(`[AuthFetch] Retry timeout after ${timeoutMs}ms for ${url}`);
                 retryController.abort();
             }, timeoutMs);
 
@@ -149,24 +141,15 @@ async function authFetch(url, options = {}) {
                 clearTimeout(retryTimeoutId);
                 throw retryError;
             }
-
-            const totalTime = performance.now() - startTime;
-            console.log(`[AuthFetch] Retry response in ${(performance.now() - retryStartTime).toFixed(2)}ms, total: ${totalTime.toFixed(2)}ms`);
-        } else {
-            const totalTime = performance.now() - startTime;
-            console.log(`[AuthFetch] Request completed in ${totalTime.toFixed(2)}ms for ${url}`);
         }
 
         return response;
     } catch (error) {
         clearTimeout(timeoutId);
-        const totalTime = performance.now() - startTime;
         if (options.signal?.aborted) throw error;
         if (error.name === 'AbortError') {
-            console.error(`[AuthFetch] Request aborted after ${totalTime.toFixed(2)}ms for ${url}`);
             throw new Error(`Request timeout after ${(timeoutMs/1000).toFixed(1)}s. Please try again.`);
         }
-        console.error(`[AuthFetch] Request failed after ${totalTime.toFixed(2)}ms for ${url}:`, error);
         throw error;
     }
 }
@@ -257,7 +240,6 @@ const firedReminderKeys    = new Set();
 const firedMissedAlertKeys = new Set();
 let _lastScheduledDate = "";   // "" means "never scheduled yet"
 let _reminderIntervalId = null; // interval ID for checkReminders — cleared on logout
-let _lastCheckRemindersLog = 0; // throttle for checkReminders diagnostic log
 
 // ── Service Worker registration + system notification abstraction ─────────────
 // Stored once on registration so every showDoseBuddySystemNotification() call
@@ -271,31 +253,25 @@ let _swRegistration = null;
  */
 function registerServiceWorker() {
     if (!("serviceWorker" in navigator)) {
-        console.log("[DoseBuddy SW] serviceWorker not supported in this browser.");
         return;
     }
     navigator.serviceWorker.register("./sw.js", { scope: "./" })
         .then(reg => {
             _swRegistration = reg;
-            console.log("[DoseBuddy SW] Registered successfully. Scope:", reg.scope);
-            console.log("[DoseBuddy SW] Registration state:", reg.active ? "active" : "pending");
 
             // Keep our reference up-to-date if the SW updates itself
             reg.addEventListener("updatefound", () => {
-                console.log("[DoseBuddy SW] Service Worker update found");
                 _swRegistration = reg;
             });
         })
         .catch(err => {
             console.error("[DoseBuddy SW] Registration failed:", err.message, err);
-            console.log("[DoseBuddy SW] Notifications will use fallback method");
         });
 
     // Also pick up an existing registration from a previous page load
     navigator.serviceWorker.ready.then(reg => {
         if (!_swRegistration) {
             _swRegistration = reg;
-            console.log("[DoseBuddy SW] Picked up existing registration:", reg.scope);
         }
     }).catch(err => {
         console.error("[DoseBuddy SW] Failed to get ready registration:", err.message);
@@ -318,21 +294,16 @@ const NOTIFICATION_ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/20
  * @returns {Promise<{ok:boolean, reason?:string}>}
  */
 async function showDoseBuddySystemNotification(title, options = {}) {
-    console.log("[DoseBuddy Notifications] Attempting to show system notification:", title);
-
     try {
         if (!("Notification" in window)) {
-            console.warn("[DoseBuddy Notifications] Notification API not supported in this browser");
             return { ok: false, reason: "unsupported" };
         }
 
         if (Notification.permission === "denied") {
-            console.warn("[DoseBuddy Notifications] Notification permission denied by user");
             return { ok: false, reason: "permission-denied" };
         }
 
         if (Notification.permission !== "granted") {
-            console.warn("[DoseBuddy Notifications] Notification permission not granted. Current state:", Notification.permission);
             return { ok: false, reason: "permission-not-granted" };
         }
 
@@ -342,44 +313,30 @@ async function showDoseBuddySystemNotification(title, options = {}) {
                 // Use cached registration or fall back to the ready promise
                 const reg = _swRegistration || await navigator.serviceWorker.ready;
                 if (reg && typeof reg.showNotification === "function") {
-                    console.log("[DoseBuddy Notifications] Using Service Worker registration:", reg.scope);
-
                     await reg.showNotification(title, {
                         icon:  NOTIFICATION_ICON,
                         badge: NOTIFICATION_ICON,
                         ...options,
                     });
 
-                    console.log("[DoseBuddy Notifications] ✓ Service Worker notification sent successfully");
                     return { ok: true, method: "service-worker" };
-                } else {
-                    console.warn("[DoseBuddy Notifications] Service Worker registration invalid or missing showNotification method");
                 }
-            } catch (swError) {
-                console.error("[DoseBuddy Notifications] Service Worker notification failed:", swError.message);
-                console.log("[DoseBuddy Notifications] Falling back to direct Notification API");
+            } catch {
+                // The direct Notification API below is the supported fallback.
             }
-        } else {
-            console.log("[DoseBuddy Notifications] Service Worker not supported, using direct Notification API");
         }
 
         // Fallback: Direct Notification API
         try {
-            console.log("[DoseBuddy Notifications] Using fallback: direct 'new Notification()'");
-
             const notification = new Notification(title, {
                 icon: NOTIFICATION_ICON,
                 badge: NOTIFICATION_ICON,
                 ...options,
             });
 
-            console.log("[DoseBuddy Notifications] ✓ Direct notification created successfully");
-
             // Handle notification events
-            notification.onshow = () => console.log("[DoseBuddy Notifications] Direct notification shown");
-            notification.onerror = (err) => console.error("[DoseBuddy Notifications] Direct notification error:", err);
+            notification.onerror = () => console.error("[DoseBuddy Notifications] Browser notification display failed.");
             notification.onclick = () => {
-                console.log("[DoseBuddy Notifications] Direct notification clicked");
                 window.focus();
                 notification.close();
             };
@@ -387,12 +344,12 @@ async function showDoseBuddySystemNotification(title, options = {}) {
             return { ok: true, method: "direct" };
 
         } catch (directError) {
-            console.error("[DoseBuddy Notifications] Direct notification failed:", directError.message);
+            console.error("[DoseBuddy Notifications] Browser notification display failed.");
             return { ok: false, reason: "direct-notification-failed", error: directError };
         }
 
     } catch (err) {
-        console.error("[DoseBuddy Notifications] System notification completely failed:", err.message, err);
+        console.error("[DoseBuddy Notifications] Browser notification display failed.");
         return { ok: false, reason: "error", error: err };
     }
 }
@@ -542,6 +499,7 @@ function logActivity(type, message, meta) {
 }
 
 let _isLogMissedDoseInFlight = false;
+const _missedBatchAttemptAt = new Map();
 
 async function logMissedDoseActivities(meds, todayStr) {
     if (!currentUser || currentUser.role === "CAREGIVER" || !Array.isArray(meds) || _isLogMissedDoseInFlight) return;
@@ -580,21 +538,30 @@ async function logMissedDoseActivities(meds, todayStr) {
         });
     });
 
-    if (missedEntries.length === 0) return;
+    const eligibleEntries = missedEntries.filter(entry => {
+        const key = `${entry.userId}:${entry.medicationId}:${entry.date}:${entry.time}`;
+        return Date.now() - (_missedBatchAttemptAt.get(key) || 0) >= 60_000;
+    });
+    if (eligibleEntries.length === 0) return;
 
     _isLogMissedDoseInFlight = true;
     try {
+        for (const entry of eligibleEntries) {
+            _missedBatchAttemptAt.set(`${entry.userId}:${entry.medicationId}:${entry.date}:${entry.time}`, Date.now());
+        }
+        for (const [key] of _missedBatchAttemptAt) {
+            if (!key.includes(`:${todayStr}:`)) _missedBatchAttemptAt.delete(key);
+        }
         const res = await authFetch(`${API_BASE}/logs/mark-missed-batch`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(missedEntries),
+            body: JSON.stringify(eligibleEntries),
         });
         if (!res.ok) {
-            const data = await res.json().catch(() => ({}));
-            console.warn("[DoseBuddy] logMissedDoseActivities server response:", res.status, data.message || "");
+            console.warn("[DoseBuddy] Missed dose reconciliation failed:", res.status);
         }
-    } catch (err) {
-        console.error("logMissedDoseActivities error:", err);
+    } catch {
+        console.error("[DoseBuddy] Missed dose reconciliation failed.");
     } finally {
         _isLogMissedDoseInFlight = false;
     }
@@ -731,7 +698,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showAuthView();
         setThemeToggleVisible(false);
     }
-    _reminderIntervalId = setInterval(checkReminders, 15000);
+    if (currentUser) _reminderIntervalId = setInterval(checkReminders, 15000);
 
     // ── Proactive token refresh ────────────────────────────────────────────
     // Every 60 seconds, check whether the access token is within 60 seconds
@@ -1967,13 +1934,7 @@ function completeLoginFromResponse(user) {
 
     // Restart the checkReminders safety-net interval if it was cleared on logout.
     if (!_reminderIntervalId) {
-        console.log(`[DoseBuddy DEBUG] Starting checkReminders interval every 15 seconds`);
-        _reminderIntervalId = setInterval(() => {
-            console.log(`[DoseBuddy DEBUG] checkReminders interval tick`);
-            checkReminders();
-        }, 15000);
-    } else {
-        console.log(`[DoseBuddy DEBUG] checkReminders interval already running`);
+        _reminderIntervalId = setInterval(checkReminders, 15000);
     }
 
     if ("Notification" in window && Notification.permission === "default") {
@@ -2047,7 +2008,7 @@ async function setupGoogleSignIn() {
         area.hidden = document.getElementById("otp-verify-form")?.style.display === "block" || document.getElementById("forgot-password-form")?.style.display === "block";
         document.getElementById("google-unavailable-button").hidden = false;
         document.getElementById("google-auth-unavailable").hidden = false;
-        console.warn("Google sign-in unavailable");
+        // The unavailable state is already shown beside the sign-in control.
     }
 }
 
@@ -3056,31 +3017,23 @@ function medicationCalendarDate(value) {
 }
 
 function isMedicationActiveToday(med, todayStr) {
-    if (!med) {
-        console.log(`[DoseBuddy DEBUG] isMedicationActiveToday: med is null/undefined`);
-        return false;
-    }
+    if (!med) return false;
     const start = medicationCalendarDate(med.startDate);
     const end   = medicationCalendarDate(med.endDate);
-    console.log(`[DoseBuddy DEBUG] isMedicationActiveToday: med="${med.name}" today="${todayStr}" start="${start}" end="${end}"`);
 
     // Missing dates → treat as active (backward-compat with older records)
     if (!start && !end) {
-        console.log(`[DoseBuddy DEBUG] isMedicationActiveToday: med="${med.name}" - no start/end dates, treating as active`);
         return true;
     }
 
     // String comparison works for ISO "YYYY-MM-DD" format
     if (start && start > todayStr) {
-        console.log(`[DoseBuddy DEBUG] isMedicationActiveToday: med="${med.name}" - not started yet (${start} > ${todayStr})`);
         return false; // hasn't started yet
     }
     if (end   && end   < todayStr) {
-        console.log(`[DoseBuddy DEBUG] isMedicationActiveToday: med="${med.name}" - expired (${end} < ${todayStr})`);
         return false; // already expired
     }
 
-    console.log(`[DoseBuddy DEBUG] isMedicationActiveToday: med="${med.name}" - ACTIVE for today`);
     return true;
 }
 
@@ -3089,9 +3042,6 @@ async function renderDashboard() {
     refreshQuickSymptomSection();
     const renderId = ++_dashboardRenderId;
 
-    console.log(`[FEAT-001 DEBUG] renderDashboard() started, renderId: ${renderId}`);
-    console.log(`[FEAT-001 DEBUG] currentUser exists:`, !!currentUser);
-    console.log(`[FEAT-001 DEBUG] Initial medsCache state:`, medsCache ? medsCache.length + ' items' : 'null/undefined');
 
     // Update greeting and date every time the dashboard renders
     updateGreeting();
@@ -3108,7 +3058,6 @@ async function renderDashboard() {
     const today = new Date();
     const todayStr = reminderLocalParts(today, reminderZone()).date;
 
-    console.log(`[FEAT-001 DEBUG] Today date string: ${todayStr}`);
 
     let dashboardOwnerId = currentUser.id;
     if (currentUser.role === "CAREGIVER") {
@@ -3131,7 +3080,6 @@ async function renderDashboard() {
     }
     const medsUrl = `${API_BASE}/medications/today/${dashboardOwnerId}`;
 
-    console.log(`[FEAT-001 DEBUG] Medication fetch URL: ${medsUrl}`);
 
     // dateElem is already set by updateGreeting(); do not overwrite it here.
 
@@ -3142,34 +3090,26 @@ async function renderDashboard() {
             tbody.innerHTML = [1,2,3].map(() => `<tr class="schedule-skeleton"><td><span style="width:70%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:40%"></span></td><td><span style="width:30%"></span></td></tr>`).join("");
             noMedsMsg.style.display = "none";
         }
-                console.log(`[FEAT-001 DEBUG] Starting Promise.allSettled for logs and medications...`);
         const [logsRes, medsRes] = await Promise.allSettled([
             fetchJsonCached(`${API_BASE}/logs/today/${dashboardOwnerId}?date=${encodeURIComponent(todayStr)}`, 10000),
             fetchJsonCached(`${medsUrl}?date=${encodeURIComponent(todayStr)}`, 30000)
         ]);
         if (renderId !== _dashboardRenderId) return;
 
-        console.log(`[FEAT-001 DEBUG] Promise.allSettled completed`);
-        console.log(`[FEAT-001 DEBUG] logsRes.status: ${logsRes.status}`);
-        console.log(`[FEAT-001 DEBUG] medsRes.status: ${medsRes.status}`);
 
         const todayLogs = (logsRes.status === "fulfilled" && Array.isArray(logsRes.value)) ? logsRes.value : [];
         logs = todayLogs;
 
         const medsLoadOk = (medsRes.status === "fulfilled" && Array.isArray(medsRes.value));
         if (!medsLoadOk) {
-            console.error("Failed to fetch medications:", medsRes.status === "rejected" ? medsRes.reason : medsRes.value);
+            console.error("[DoseBuddy] Today's medicines could not be loaded.");
             noMedsMsg.style.display = "block";
             noMedsMsg.textContent = "Could not load medicines from server. Your saved medicines are unchanged. Please try again.";
             return false;
         }
         const meds = medsRes.value;
-        console.log(`[FEAT-001 DEBUG] renderDashboard: fetched ${meds.length} medications:`, meds);
-        console.log(`[FEAT-001 DEBUG] Updating medsCache from ${medsCache ? medsCache.length : 'null'} to ${meds.length} items`);
         medsCache = meds;
         medsCacheDate = todayStr;
-        console.log(`[FEAT-001 DEBUG] medsCache updated successfully, length: ${medsCache.length}`);
-        console.log(`[FEAT-001 DEBUG] medsCacheDate set to: ${medsCacheDate}`);
 
         if (meds.length === 0) {
             tbody.innerHTML = "";
@@ -3452,54 +3392,13 @@ async function renderDashboard() {
         if (adherenceElem) adherenceElem.textContent = percent + "%";
         updateMissedDoseNotifications(meds, todayStr);
 
-        console.log(`[FEAT-001 DEBUG] About to call scheduleMedicineReminders() with ${meds.length} medications`);
-        console.log(`[FEAT-001 DEBUG] Pre-scheduler state:`);
-        console.log(`[FEAT-001 DEBUG] - currentUser exists: ${!!currentUser}`);
-        console.log(`[FEAT-001 DEBUG] - medsCache exists: ${!!medsCache}`);
-        console.log(`[FEAT-001 DEBUG] - medsCache length: ${medsCache ? medsCache.length : 'N/A'}`);
-        console.log(`[FEAT-001 DEBUG] - typeof scheduleMedicineReminders: ${typeof scheduleMedicineReminders}`);
-        console.log(`[FEAT-001 DEBUG] - Current _doseTimers count: ${Object.keys(_doseTimers).length}`);
 
         // Clear any existing timers before scheduling new ones
         _clearDoseTimers();
-        console.log(`[FEAT-001 DEBUG] Cleared existing timers, _doseTimers count: ${Object.keys(_doseTimers).length}`);
 
-        try {
-            // Retry logic: if medsCache is empty but meds were fetched successfully, wait and retry
-            if (meds.length > 0 && (!medsCache || medsCache.length === 0)) {
-                console.log(`[FEAT-001 DEBUG] medsCache is empty despite successful fetch, retrying in 100ms...`);
-                await new Promise(resolve => setTimeout(resolve, 100));
-                console.log(`[FEAT-001 DEBUG] After retry delay - medsCache length: ${medsCache ? medsCache.length : 'still null'}`);
-            }
-
-            scheduleMedicineReminders();
-            console.log(`[FEAT-001 DEBUG] scheduleMedicineReminders() call completed successfully`);
-            console.log(`[FEAT-001 DEBUG] Post-scheduler _doseTimers count: ${Object.keys(_doseTimers).length}`);
-            console.log(`[FEAT-001 DEBUG] Active timer keys:`, Object.keys(_doseTimers));
-
-            // Verify timers were actually created
-            if (meds.length > 0 && Object.keys(_doseTimers).length === 0) {
-                console.error(`[FEAT-001 DEBUG] ERROR: No timers created despite having ${meds.length} medications!`);
-                // Attempt immediate retry
-                console.log(`[FEAT-001 DEBUG] Attempting immediate retry of scheduleMedicineReminders...`);
-                setTimeout(() => {
-                    console.log(`[FEAT-001 DEBUG] Retry attempt - medsCache length: ${medsCache ? medsCache.length : 'null'}`);
-                    scheduleMedicineReminders();
-                    console.log(`[FEAT-001 DEBUG] Retry completed - _doseTimers count: ${Object.keys(_doseTimers).length}`);
-                }, 200);
-            }
-
-        } catch (error) {
-            console.error(`[FEAT-001 DEBUG] scheduleMedicineReminders() call FAILED:`, error);
-            console.error(`[FEAT-001 DEBUG] Error stack:`, error.stack);
-            console.error(`[FEAT-001 DEBUG] Failure context:`);
-            console.error(`[FEAT-001 DEBUG] - currentUser: ${!!currentUser}`);
-            console.error(`[FEAT-001 DEBUG] - medsCache: ${medsCache ? medsCache.length + ' items' : 'null/undefined'}`);
-            console.error(`[FEAT-001 DEBUG] - meds array: ${meds.length} items`);
-        }
+        scheduleMedicineReminders();
 
         // Also run checkReminders immediately to catch any existing missed doses
-        console.log(`[DoseBuddy DEBUG] Running immediate checkReminders after dashboard load`);
         checkReminders();
 
         // Best-effort: guarantee an active push subscription so background delivery
@@ -3772,7 +3671,7 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
         });
         if (!res.ok) {
             const detail = await res.text().catch(() => "");
-            console.error("Failed to save dose status:", res.status, detail);
+            console.error("[DoseBuddy] Dose status could not be saved:", res.status);
             if (targetButton) {
                 targetButton.textContent = initialButtonText || "Mark taken";
                 targetButton.disabled = false;
@@ -3835,7 +3734,7 @@ async function markDoseSkipped(userId, medId, dateStr, timeStr, medName = "", ta
         }
         if (!res.ok) {
             const detail = await res.text().catch(() => "");
-            console.error("Failed to skip dose:", res.status, detail);
+            console.error("[DoseBuddy] Dose skip could not be saved:", res.status);
             if (targetButton) {
                 targetButton.textContent = "Skip";
                 targetButton.disabled = false;
@@ -3886,7 +3785,7 @@ async function snoozeDose(occurrenceId, minutes) {
         }
         if (!res.ok) {
             const detail = await res.text().catch(() => "");
-            console.error("Failed to snooze dose:", res.status, detail);
+            console.error("[DoseBuddy] Dose snooze could not be saved:", res.status);
             let message = "Could not snooze the dose. Please try again.";
             try {
                 const errBody = JSON.parse(detail);
@@ -5367,12 +5266,11 @@ function primeAudioElement() {
 // intended reminder/missed/test sound routes through here, so there is exactly one
 // reminder sound. It honours the "sound-alerts" preference, stops any in-flight
 // playback, and treats a rejected play() (e.g. NotAllowedError before a gesture
-// unlocked audio) as a non-fatal condition — it logs and returns false, never throws,
+// unlocked audio) as a non-fatal condition that never throws,
 // so a blocked sound can never block notification delivery.
 function playReminderSound(label = "Reminder") {
     const prefs = loadFromLS(NOTIF_PREFS_KEY, { "sound-alerts": true });
     if (prefs["sound-alerts"] === false) {
-        console.log(`[DoseBuddy Audio] ${label}: SOUND SKIPPED (sound alerts disabled)`);
         return false;
     }
 
@@ -5394,16 +5292,16 @@ function playReminderSound(label = "Reminder") {
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.then === "function") {
             playPromise.then(() => {
-                console.log(`[DoseBuddy Audio] ✓ ${label} SOUND PLAYED (notify-sound.mp3)`);
                 activeReminderAudio = audio;
                 audioUnlocked = true;
             }).catch(err => {
                 // NotAllowedError etc. — non-fatal, never thrown to the caller.
-                console.warn(`[DoseBuddy Audio] ${label} sound play blocked:`, err.name, err.message);
+                if (err?.name !== "NotAllowedError") {
+                    console.error("[DoseBuddy Audio] Reminder sound playback failed.");
+                }
                 audioUnlocked = false;
             });
         } else {
-            console.log(`[DoseBuddy Audio] ✓ ${label} SOUND PLAYED (notify-sound.mp3, legacy)`);
             activeReminderAudio = audio;
             audioUnlocked = true;
         }
@@ -5422,61 +5320,6 @@ function _playNotifSound(label) {
 // Missed-dose alert entry point (fires at PENDING → MISSED transition, ~5 min late).
 // A distinct name so the two events are never confused, even though they share the
 // same asset + shared player.
-// Add a simple test function you can call from browser console
-window.testMissedDoseSound = function() {
-    console.log("=== TESTING MISSED DOSE SOUND (MP3) ===");
-    console.log("1. Checking audio element...");
-
-    const audio = document.getElementById("notify-sound");
-    if (audio) {
-        console.log("✅ Audio element found");
-        console.log("   src:", audio.src);
-        console.log("   readyState:", audio.readyState);
-        console.log("   error:", audio.error);
-
-        console.log("2. Testing playMissedDoseAlert() (should use MP3)...");
-        const result = playMissedDoseAlert();
-        console.log("   Result:", result);
-
-    } else {
-        console.error("❌ No audio element found with id 'notify-sound'");
-    }
-
-    return "Test completed - check console output above";
-};
-
-console.log("=== TEST AVAILABLE ===");
-console.log("Run: testMissedDoseSound() in console to test MP3 sound");
-console.log("Run: testSchedulerDebug() to check notification scheduling system");
-
-// Debug function to verify scheduler state - called from browser console during testing
-window.testSchedulerDebug = function() {
-    console.log("=== SCHEDULER DEBUG INFO ===");
-    console.log("Current user:", !!currentUser ? `${currentUser.id} (${currentUser.name})` : "null");
-    console.log("Medications cache:", medsCache ? `${medsCache.length} items` : "null/undefined");
-    console.log("Active dose timers:", Object.keys(_doseTimers).length);
-    console.log("Timer keys:", Object.keys(_doseTimers));
-    console.log("Last scheduled date:", _lastScheduledDate || "(never)");
-    console.log("Fired reminder keys count:", firedReminderKeys.size);
-    console.log("Fired missed alert keys count:", firedMissedAlertKeys.size);
-
-    if (medsCache && medsCache.length > 0) {
-        console.log("=== MEDICATIONS DETAIL ===");
-        medsCache.forEach((med, i) => {
-            console.log(`${i+1}. ${med.name} (ID: ${med.id})`);
-            console.log(`   Times: ${med.times ? med.times.map(t => t.timeOfDay).join(', ') : 'none'}`);
-            console.log(`   Active today: ${isMedicationActiveToday ? isMedicationActiveToday(med, new Date().toISOString().split('T')[0]) : 'unknown'}`);
-        });
-    }
-
-    return {
-        hasUser: !!currentUser,
-        medsCount: medsCache ? medsCache.length : 0,
-        timerCount: Object.keys(_doseTimers).length,
-        timerKeys: Object.keys(_doseTimers)
-    };
-};
-
 function playMissedDoseAlert() {
     // Delegates to the one shared mp3 player so missed-dose and scheduled reminders
     // use the identical original asset and single playback path.
@@ -5544,18 +5387,10 @@ function reminderEligible(med, date, time) {
 
 function triggerDoseNotification(med, dateStr, displayTime) {
     if (!currentUser || !reminderEligible(med, dateStr, displayTime)) return;
-    console.log(`[DoseBuddy] triggerDoseNotification — med:"${med?.name}" time:${displayTime} date:${dateStr} user:${currentUser?.id}`);
-    console.log(`[DoseBuddy DEBUG] triggerDoseNotification called at ${new Date().toLocaleTimeString()}`);
-
-    if (!currentUser) {
-        console.log("[DoseBuddy] REMINDER SKIPPED (no currentUser)");
-        return;
-    }
 
     // Check if medicine-reminders pref is enabled (defaults true)
     const prefs = loadFromLS(NOTIF_PREFS_KEY, { "medicine-reminders": true });
     if (prefs["medicine-reminders"] === false) {
-        console.log("[DoseBuddy] REMINDER SKIPPED (medicine-reminders preference is OFF)");
         return;
     }
 
@@ -5571,7 +5406,6 @@ function triggerDoseNotification(med, dateStr, displayTime) {
 
     // Skip already-taken doses
     if (["TAKEN", "SKIPPED"].includes(getDoseStatus(currentUser.id, med.id, dateStr, displayTime))) {
-        console.log(`[DoseBuddy] REMINDER SKIPPED (already taken): ${key}`);
         return;
     }
 
@@ -5580,11 +5414,9 @@ function triggerDoseNotification(med, dateStr, displayTime) {
     // It is ONLY cleared on logout or on a genuine date change.
     // It is never cleared by renderDashboard(), rescheduling, or re-rendering.
     if (firedReminderKeys.has(key)) {
-        console.log(`[DoseBuddy] REMINDER BLOCKED (already fired today): ${key}`);
         return;
     }
     firedReminderKeys.add(key);
-    console.log(`[DoseBuddy] REMINDER FIRED: userId=${currentUser.id} medId=${med.id} date=${dateStr} time=${displayTime} dedupKey=${key}`);
 
     // ── Always add to in-app notification panel ──────────────────────────
     addNotification(
@@ -5606,21 +5438,16 @@ function triggerDoseNotification(med, dateStr, displayTime) {
         data:  { url: self?.location?.origin || "/" },
         requireInteraction: false,
     }).then(result => {
-        if (result.ok) {
-            console.log(`[DoseBuddy Notifications] ✓ Browser notification sent successfully via ${result.method}`);
-        } else {
-            console.log(`[DoseBuddy Notifications] Browser notification failed: ${result.reason}`);
-
+        if (!result.ok) {
             // Provide user feedback for notification failures
             if (result.reason === "permission-denied") {
-                console.log("[DoseBuddy Notifications] Showing permission denied guidance to user");
                 showToast("Browser notifications are blocked. Please enable them in browser settings for dose reminders.", "warning", 10000);
             } else if (result.reason === "permission-not-granted") {
-                console.log("[DoseBuddy Notifications] Permission not granted - showing guidance");
                 // Don't auto-request here - user should use notification settings modal
             } else if (result.reason === "unsupported") {
-                console.log("[DoseBuddy Notifications] Browser doesn't support notifications");
                 showToast("Your browser doesn't support notifications. You'll receive in-app reminders only.", "info", 8000);
+            } else {
+                console.warn("[DoseBuddy Notifications] Reminder notification unavailable:", result.reason);
             }
         }
     }).catch(err => {
@@ -5756,73 +5583,47 @@ function cancelTimersForMedication(medId) { _cancelDoseTimersForMed(medId); }
 // cleanup.  Does NOT clear timers for past doses that are still in the grace
 // window (clearScheduledTimeouts is called before we get here via renderDash).
 function scheduleMedicineReminders() {
-    console.log(`[FEAT-001 Scheduler] scheduleMedicineReminders called at ${new Date().toLocaleTimeString()}`);
 
     try {
-        console.log(`[FEAT-001 Scheduler] Input validation:`);
-        console.log(`[FEAT-001 Scheduler] - currentUser: ${!!currentUser} (${currentUser ? currentUser.id : 'N/A'})`);
-        console.log(`[FEAT-001 Scheduler] - medsCache: ${medsCache ? 'exists' : 'null/undefined'}`);
-        console.log(`[FEAT-001 Scheduler] - medsCache.length: ${medsCache ? medsCache.length : 'N/A'}`);
-        console.log(`[FEAT-001 Scheduler] - medsCache is array: ${Array.isArray(medsCache)}`);
 
         if (!currentUser) {
-            console.log(`[FEAT-001 Scheduler] EARLY EXIT - no currentUser`);
             return;
         }
 
         if (!medsCache) {
-            console.log(`[FEAT-001 Scheduler] EARLY EXIT - medsCache is null/undefined`);
             return;
         }
 
         if (!Array.isArray(medsCache)) {
-            console.log(`[FEAT-001 Scheduler] EARLY EXIT - medsCache is not an array:`, typeof medsCache);
             return;
         }
 
         if (medsCache.length === 0) {
-            console.log(`[FEAT-001 Scheduler] EARLY EXIT - medsCache is empty array`);
             return;
         }
 
-        console.log(`[FEAT-001 Scheduler] ✓ All validation checks passed, proceeding with scheduling`);
 
         const now   = new Date();
         const today = reminderLocalParts(now, reminderZone()).date;
 
-        console.log(`[FEAT-001 Scheduler] Date/time context:`);
-        console.log(`[FEAT-001 Scheduler] - today: ${today}`);
-        console.log(`[FEAT-001 Scheduler] - now: ${now.getHours()}:${now.getMinutes()}:${now.getSeconds()}`);
-        console.log(`[FEAT-001 Scheduler] - _lastScheduledDate: "${_lastScheduledDate}"`);
 
         // Day-rollover: clear dedup keys once per new calendar day
         if (_lastScheduledDate !== "" && _lastScheduledDate !== today) {
             firedReminderKeys.clear();
             firedMissedAlertKeys.clear();
             _clearDoseTimers();
-            console.log("[FEAT-001 Scheduler] New calendar day — cleared dedup keys and timers.");
         }
         _lastScheduledDate = today;
 
         // Cancel any pre-existing timers for all meds (they will be rescheduled)
-        const existingTimerCount = Object.keys(_doseTimers).length;
         _clearDoseTimers();
-        console.log(`[FEAT-001 Scheduler] Cleared ${existingTimerCount} existing timers`);
 
         const nowMs    = now.getTime();
-        let scheduled  = 0;
-        let processed  = 0;
-        let skipped    = 0;
 
-    console.log(`[FEAT-001 Scheduler] Processing ${medsCache.length} medications...`);
 
     for (const med of medsCache) {
-        processed++;
-        console.log(`[FEAT-001 Scheduler] Processing med ${processed}/${medsCache.length}: ${med.name}, id: ${med.id}`);
 
         if (!isMedicationActiveToday(med, today)) {
-            skipped++;
-            console.log(`[FEAT-001 Scheduler] SKIP med="${med.name}" reason="not active today"`);
             continue;
         }
 
@@ -5831,35 +5632,26 @@ function scheduleMedicineReminders() {
             try { medTimes = JSON.parse(medTimes); } catch { medTimes = []; }
         }
         if (!Array.isArray(medTimes)) {
-            skipped++;
-            console.log(`[FEAT-001 Scheduler] SKIP med="${med.name}" reason="times not array" times:`, med.times);
             continue;
         }
 
-        console.log(`[FEAT-001 Scheduler] med="${med.name}" has ${medTimes.length} dose times:`, medTimes);
 
         for (let timeIndex = 0; timeIndex < medTimes.length; timeIndex++) {
             const timeObj = medTimes[timeIndex];
             const rawTime = typeof timeObj === "string" ? timeObj : (timeObj.timeOfDay || timeObj.time || "");
             const timeStr    = rawTime.substring(0, 5);
 
-            console.log(`[FEAT-001 Scheduler] Processing time ${timeIndex + 1}/${med.times.length} for ${med.name}`);
-            console.log(`[FEAT-001 Scheduler] - rawTime: "${rawTime}"`);
-            console.log(`[FEAT-001 Scheduler] - timeStr: "${timeStr}"`);
 
             if (!timeStr || timeStr.length < 5) {
-                console.log(`[FEAT-001 Scheduler] SKIP med="${med.name}" time="${timeStr}" reason="invalid time format"`);
                 continue;
             }
 
             const [hh, mm] = timeStr.split(":").map(Number);
             if (isNaN(hh) || isNaN(mm)) {
-                console.log(`[FEAT-001 Scheduler] SKIP med="${med.name}" time="${timeStr}" reason="parsed time is NaN" hh=${hh} mm=${mm}`);
                 continue;
             }
 
             const status = getDoseStatus(currentUser.id, med.id, today, timeStr);
-            console.log(`[FEAT-001 Scheduler] med="${med.name}" time=${timeStr} status="${status}"`);
 
             // Build the exact local wall-clock Date for this dose
             if (!reminderEligible(med, today, timeStr)) continue;
@@ -5878,9 +5670,6 @@ function scheduleMedicineReminders() {
             const snoozeUntil = scheduledLog?.snooze_until ? Date.parse(scheduledLog.snooze_until) : NaN;
             const reminderDueMs = Number.isFinite(snoozeUntil) ? Math.max(doseMs, snoozeUntil) : doseMs;
             const reminderDelay = reminderDueMs - nowMs;
-            console.log(`[FEAT-001 Scheduler] Timer calculations for ${med.name} at ${timeStr}:`);
-            console.log(`[FEAT-001 Scheduler] - doseAt: ${doseAt.toLocaleTimeString()}`);
-            console.log(`[FEAT-001 Scheduler] - reminderDelay: ${reminderDelay}ms (${Math.round(reminderDelay/1000)}s)`);
 
             let reminderId = null;
             if (reminderDelay > 0) {
@@ -5888,24 +5677,17 @@ function scheduleMedicineReminders() {
                 const capturedDate = today;
                 const capturedTime = timeStr;
                 reminderId = setTimeout(() => {
-                    console.log(`[FEAT-001 Scheduler] ⏰ REMINDER FIRED — med="${capturedMed.name}" scheduled=${capturedTime} actual=${new Date().toLocaleTimeString()}`);
                     triggerDoseNotification(capturedMed, capturedDate, capturedTime);
                     renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] due action refresh failed:", err));
                 }, reminderDelay);
-                scheduled++;
-                console.log(`[FEAT-001 Scheduler] ✓ Scheduled reminder timer ${reminderId} for ${med.name} at ${timeStr} (in ${Math.round(reminderDelay/1000)}s)`);
             } else if (reminderDelay > -60_000) {
                 // Dose time just passed (within grace window) and we missed the
                 // exact timeout (page load, tab was hidden). Fire now as a catch-up.
-                console.log(`[FEAT-001 Scheduler] ⚡ REMINDER CATCH-UP — med="${med.name}" time=${timeStr} delta=${Math.round(-reminderDelay/1000)}s late`);
                 triggerDoseNotification(med, today, timeStr);
-            } else {
-                console.log(`[FEAT-001 Scheduler] ⏭️  SKIP reminder for ${med.name} at ${timeStr} (too far past: ${Math.round(-reminderDelay/1000)}s ago)`);
             }
 
             // ── Missed-dose timeout ─────────────────────────────────────
             const missedDelay = missedMs - nowMs;
-            console.log(`[FEAT-001 Scheduler] - missedDelay: ${missedDelay}ms (${Math.round(missedDelay/1000)}s)`);
 
             let missedId = null;
             if (missedDelay > 0) {
@@ -5913,48 +5695,20 @@ function scheduleMedicineReminders() {
                 const capturedDate = today;
                 const capturedTime = timeStr;
                 missedId = setTimeout(() => {
-                    console.log(`[FEAT-001 Scheduler] ⏰ MISSED CHECK FIRED — med="${capturedMed.name}" scheduled=${capturedTime} grace=${MISSED_GRACE_MIN}min actual=${new Date().toLocaleTimeString()}`);
                     _handleMissedDoseCheck(capturedMed, capturedDate, capturedTime);
                 }, missedDelay);
-                console.log(`[FEAT-001 Scheduler] ✓ Scheduled missed check timer ${missedId} for ${med.name} at ${timeStr} (in ${Math.round(missedDelay/1000)}s)`);
             } else {
                 // Missed window already passed on this page load — run check now
-                console.log(`[FEAT-001 Scheduler] ⚡ Missed window passed, running immediate check for ${med.name} at ${timeStr}`);
                 _handleMissedDoseCheck(med, today, timeStr);
             }
 
             _doseTimers[timerKey] = { snoozeMenuId, reminderId, missedId };
 
-            console.log(`[FEAT-001 Scheduler] ✓ Registered timer entry: ${timerKey}`);
-            console.log(`[FEAT-001 Scheduler] med="${med.name}" dose=${timeStr} | reminderIn=${reminderDelay > 0 ? Math.round(reminderDelay/1000)+'s' : 'catch-up'} | missedIn=${missedDelay > 0 ? Math.round(missedDelay/1000)+'s' : 'immediate'}`);
         }
     }
 
-    const totalTimers = Object.keys(_doseTimers).length;
-    console.log(`[FEAT-001 Scheduler] ═══ SCHEDULING COMPLETE ═══`);
-    console.log(`[FEAT-001 Scheduler] Summary:`);
-    console.log(`[FEAT-001 Scheduler] - Processed: ${processed}/${medsCache.length} medications`);
-    console.log(`[FEAT-001 Scheduler] - Skipped: ${skipped} medications`);
-    console.log(`[FEAT-001 Scheduler] - Future reminders scheduled: ${scheduled}`);
-    console.log(`[FEAT-001 Scheduler] - Total timer entries created: ${totalTimers}`);
-    console.log(`[FEAT-001 Scheduler] - Active timer keys: [${Object.keys(_doseTimers).join(', ')}]`);
-    console.log(`[FEAT-001 Scheduler] - Date: ${today}`);
-
-    // Verify timers were created correctly
-    if (processed > skipped && totalTimers === 0) {
-        console.error(`[FEAT-001 Scheduler] ❌ ERROR: No timers created despite processing ${processed - skipped} active medications!`);
-    } else if (totalTimers > 0) {
-        console.log(`[FEAT-001 Scheduler] ✅ SUCCESS: Timer system is active with ${totalTimers} entries`);
-    }
-
     } catch (error) {
-        console.error(`[FEAT-001 Scheduler] ❌ FATAL ERROR in scheduleMedicineReminders:`, error);
-        console.error(`[FEAT-001 Scheduler] Stack:`, error.stack);
-        console.error(`[FEAT-001 Scheduler] Context dump:`);
-        console.error(`[FEAT-001 Scheduler] - currentUser exists: ${!!currentUser}`);
-        console.error(`[FEAT-001 Scheduler] - medsCache exists: ${!!medsCache}`);
-        console.error(`[FEAT-001 Scheduler] - medsCache length: ${medsCache ? medsCache.length : 'N/A'}`);
-        console.error(`[FEAT-001 Scheduler] - _doseTimers count: ${Object.keys(_doseTimers).length}`);
+        console.error("[DoseBuddy Scheduler] Reminder scheduling failed:", error);
     }
 }
 
@@ -5964,14 +5718,10 @@ function scheduleMedicineReminders() {
 // 3. Fires exactly once per dose per session via firedMissedAlertKeys.
 function _handleMissedDoseCheck(med, dateStr, timeStr) {
     if (!currentUser || !reminderEligible(med, dateStr, timeStr)) return;
-    console.log(`[DoseBuddy Scheduler] _handleMissedDoseCheck called for med="${med.name}" time=${timeStr} at ${new Date().toLocaleTimeString()}`);
-    if (!currentUser) return;
 
     const status = getDoseStatus(currentUser.id, med.id, dateStr, timeStr);
-    console.log(`[DoseBuddy Scheduler] MISSED CHECK — med="${med.name}" time=${timeStr} status=${status}`);
 
     if (status === "TAKEN" || status === "MISSED" || status === "SKIPPED") {
-        console.log(`[DoseBuddy Scheduler] MISSED CHECK SKIPPED — med="${med.name}" already ${status}`);
         return; // already handled
     }
 
@@ -5979,12 +5729,9 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
     // same identity prefixed with `missed-`, byte-for-byte equal to the server tag.
     const missedKey = doseEventId("MISSED", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), dateStr, timeStr.slice(0, 5));
     if (firedMissedAlertKeys.has(missedKey)) {
-        console.log(`[DoseBuddy Scheduler] MISSED CHECK SKIPPED — already fired for ${missedKey}`);
         return; // deduped
     }
     firedMissedAlertKeys.add(missedKey);
-
-    console.log(`[DoseBuddy Scheduler] Processing missed dose for med="${med.name}" time=${timeStr}`);
 
     // Mark on server + update in memory
     markDoseMissed(currentUser.id, med.id, dateStr, timeStr).then(created => {
@@ -5993,7 +5740,6 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
             renderDashboard().catch(e => console.warn("[DoseBuddy Scheduler] missed status refresh:", e));
             return;
         }
-        console.log(`[DoseBuddy Scheduler] markDoseMissed succeeded for med="${med.name}"`);
         invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
 
         const existing = logs.find(
@@ -6002,32 +5748,25 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
         );
         if (!existing) {
             logs.push({ medicationId: med.id, date: dateStr, time: timeStr, status: "MISSED" });
-            console.log(`[DoseBuddy Scheduler] Added missed log entry for med="${med.name}"`);
         } else {
             existing.status = "MISSED";
-            console.log(`[DoseBuddy Scheduler] Updated existing log entry to MISSED for med="${med.name}"`);
         }
 
         // The server owns missed-dose history and cross-device read state.
         showMissedInApp(med, dateStr, timeStr);
 
         // 2. System notification via Service Worker with fallback
-        console.log(`[DoseBuddy Scheduler] Sending system notification for missed dose: ${med.name}`);
         showDoseBuddySystemNotification("Medicine Missed", {
             body:  `You missed ${med.name} — ${med.dosage}, scheduled for ${timeStr} on ${dateStr}.`,
             tag:   canonicalDoseTag(currentUser.id, med.id, dateStr, timeStr),
             data:  { url: window.location.origin },
         }).then(r => {
-            if (r.ok) {
-                console.log(`[DoseBuddy Notifications] ✓ Missed dose notification sent successfully via ${r.method} for ${med.name}`);
-            } else {
-                console.log(`[DoseBuddy Notifications] Missed dose notification failed: ${r.reason} for ${med.name}`);
-
+            if (!r.ok) {
                 // Provide user feedback for missed dose notification failures
                 if (r.reason === "permission-denied") {
                     showToast("Browser notifications are blocked. Please enable them to receive missed dose alerts.", "warning", 8000);
-                } else if (r.reason === "unsupported") {
-                    console.log("[DoseBuddy Notifications] Browser notifications not supported for missed dose alerts");
+                } else if (r.reason !== "unsupported" && r.reason !== "permission-not-granted") {
+                    console.warn("[DoseBuddy Notifications] Missed notification unavailable:", r.reason);
                 }
             }
         }).catch(err => {
@@ -6038,14 +5777,10 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
         // (OS notification sound is unreliable on desktop). playMissedDoseAlert()
         // delegates to the shared player, honors the sound-alerts preference, and
         // no-ops silently if autoplay is blocked.
-        console.log(`[DoseBuddy Scheduler] Playing missed dose alert sound for ${med.name}`);
         playMissedDoseAlert();
-
-        console.log(`[DoseBuddy Scheduler] MISSED ALERT fired — med="${med.name}" key=${missedKey}`);
 
         // Re-render dashboard so "Due now" → "Missed" appears
         setTimeout(() => {
-            console.log(`[DoseBuddy Scheduler] Re-rendering dashboard after missed dose transition`);
             renderDashboard().catch(e => console.warn("[DoseBuddy Scheduler] post-missed render:", e));
         }, 1500);
     }).catch(err => {
@@ -6079,10 +5814,7 @@ function checkReminders() {
     }
 
     const nowMs      = now.getTime();
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-    let processedCount = 0;
 
-    console.log(`[DoseBuddy CheckReminders] Checking at ${now.toLocaleTimeString()}`);
 
     for (const med of medsCache) {
         if (!isMedicationActiveToday(med, todayStr)) continue;
@@ -6104,7 +5836,6 @@ function checkReminders() {
             const scheduledDate = new Date(reminderInstant(todayStr, displayTime));
             const diff = (nowMs - scheduledDate.getTime()) / 60000; // >0 = past, <0 = future
 
-            console.log(`[DoseBuddy CheckReminders] ${med.name} at ${displayTime}: ${diff.toFixed(1)} minutes late`);
 
             // NEW: Check if this is dose time (within 1 minute) and primary scheduler might have missed it
             if (diff >= 0 && diff < 1) {
@@ -6112,25 +5843,21 @@ function checkReminders() {
                 const reminderKey = doseEventId("REMINDER", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), todayStr, displayTime.slice(0, 5));
 
                 if (status === "PENDING" && !firedReminderKeys.has(reminderKey)) {
-                    console.log(`[DoseBuddy CheckReminders] ⚡ BACKUP REMINDER: ${med.name} at ${displayTime} (primary scheduler may have missed it)`);
 
                     // Fire the dose reminder as backup
                     triggerDoseNotification(med, todayStr, displayTime);
-                    processedCount++;
                 }
             }
 
             // Check if dose should be marked as missed (>= MISSED_GRACE_MIN late)
             if (diff >= MISSED_GRACE_MIN) {
                 const status = getDoseStatus(currentUser.id, med.id, todayStr, displayTime);
-                console.log(`[DoseBuddy CheckReminders] ${med.name} status: ${status}`);
 
                 if (status === "PENDING") {
                     const missedKey = doseEventId("MISSED", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), todayStr, displayTime.slice(0, 5));
                     if (!firedMissedAlertKeys.has(missedKey)) {
                         firedMissedAlertKeys.add(missedKey);
 
-                        console.log(`[DoseBuddy CheckReminders] PROCESSING MISSED: ${med.name} (${diff.toFixed(1)} min late)`);
 
                         // Mark as missed immediately
                         markDoseMissed(currentUser.id, med.id, todayStr, displayTime).then(created => {
@@ -6139,7 +5866,6 @@ function checkReminders() {
                                 renderDashboard().catch(err => console.warn("[DoseBuddy CheckReminders] missed status refresh:", err));
                                 return;
                             }
-                            console.log(`[DoseBuddy CheckReminders] Server marked ${med.name} as MISSED`);
                             playMissedDoseAlert();
 
                             // Update local logs array
@@ -6156,16 +5882,13 @@ function checkReminders() {
                             showMissedInApp(med, todayStr, displayTime);
 
                             // **ADD BROWSER NOTIFICATION (WAS MISSING!)**
-                            console.log(`[DoseBuddy CheckReminders] Sending browser notification for missed dose: ${med.name}`);
                             showDoseBuddySystemNotification("Medicine Missed", {
                                 body: `You missed ${med.name} — ${med.dosage}, scheduled for ${displayTime} on ${todayStr}.`,
                                 tag: canonicalDoseTag(currentUser.id, med.id, todayStr, displayTime),
                                 data: { url: window.location.origin },
-                            }).then(r => {
-                                if (r.ok) {
-                                    console.log(`[DoseBuddy CheckReminders] ✓ Browser notification sent successfully via ${r.method} for ${med.name}`);
-                                } else {
-                                    console.log(`[DoseBuddy CheckReminders] Browser notification failed: ${r.reason} for ${med.name}`);
+                            }).then(result => {
+                                if (!result.ok && !["permission-denied", "permission-not-granted", "unsupported"].includes(result.reason)) {
+                                    console.warn("[DoseBuddy] Missed notification unavailable:", result.reason);
                                 }
                             }).catch(err => {
                                 console.error("[DoseBuddy CheckReminders] Browser notification error:", err);
@@ -6173,7 +5896,6 @@ function checkReminders() {
 
                             // Update dashboard status cell immediately
                             _updateDashboardStatusCell(med.id, displayTime, "MISSED");
-                            console.log(`[DoseBuddy CheckReminders] Updated dashboard cell to MISSED`);
 
                             // Refresh notification badge
                             refreshNotifBadge();
@@ -6182,16 +5904,12 @@ function checkReminders() {
                             console.error(`[DoseBuddy CheckReminders] Failed to mark missed:`, err);
                         });
 
-                        processedCount++;
                     }
                 }
             }
         }
     }
 
-    if (processedCount > 0) {
-        console.log(`[DoseBuddy CheckReminders] Processed ${processedCount} missed doses`);
-    }
 }
 
 // ── TERTIARY: visibility-change reconciliation ───────────────────────────────
@@ -6200,7 +5918,6 @@ function checkReminders() {
 (function setupVisibilityReconciliation() {
     document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible" && currentUser && medsCache.length > 0) {
-            console.log("[DoseBuddy Scheduler] Tab became visible — reconciling reminders.");
             renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] visibility refresh failed:", err));
             checkReminders();
         }
@@ -6213,17 +5930,14 @@ let _aiRequestInFlight = false;
 
 function _aiLock() {
     if (_aiRequestInFlight) {
-        console.log("[AI] Duplicate request prevented");
         return false;
     }
     _aiRequestInFlight = true;
-    console.log("[AI] Sending OpenRouter request");
     return true;
 }
 
 function _aiUnlock() {
     _aiRequestInFlight = false;
-    console.log("[AI] Request completed");
 }
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -6664,7 +6378,6 @@ function setupUnifiedAiChat() {
     const chatMessages = document.getElementById("ai-chat-messages");
 
     if (!chatInput || !chatSend || !chatMessages) {
-        console.log("AI chat elements not found, skipping setup");
         return;
     }
 
@@ -7548,13 +7261,13 @@ function addQuestionOptions(data) {
     data.questions.forEach(option => {
         // Validate option properties before rendering
         if (!option || typeof option !== 'object') {
-            console.warn('Invalid option object:', option);
+            console.warn("[DoseBuddy AI] Invalid choice data received.");
             return;
         }
         const optionText = option.text || option.id || 'Unknown option';
         const optionValue = option.value || option.text || option.id || 'unknown';
         if (!optionText || !optionValue) {
-            console.warn('Option missing required properties:', option);
+            console.warn("[DoseBuddy AI] Incomplete choice data received.");
             return;
         }
 
@@ -7662,7 +7375,7 @@ function selectOption(value, optionsContainer) {
 async function sendOptionSelection(value) {
     // Validate the value before sending
     if (!value || value === 'undefined' || value === 'null') {
-        console.error('Invalid option value:', value);
+        console.error("[DoseBuddy AI] Invalid choice value received.");
         addChatMessage("assistant", "There was an issue with your selection. Please try choosing an option again.", "error");
         return;
     }
@@ -9862,6 +9575,8 @@ function resolveNotificationStatus({ permission, hasBrowserSub, serverAggregate,
 async function disconnectBrowserPush() {
     if (currentUser) currentUser.notificationLogoutPending = true;
     hasActivePushSubscription = false;
+    _pushEnsureUserId = null;
+    _pushEnsureAttemptAt = 0;
     if (!("serviceWorker" in navigator)) return;
     try {
         const registration = await navigator.serviceWorker.getRegistration();
@@ -9954,18 +9669,29 @@ async function enableDoseBuddyPush() {
 // throws: a gesture-less subscribe() rejection (e.g. NotAllowedError on browsers that
 // require transient activation) is swallowed, leaving the gesture fallback in
 // updateNotifPermissionStatus()/the banner as the recovery path.
+let _pushEnsureUserId = null;
+let _pushEnsureAttemptAt = 0;
+let _pushEnsurePromise = null;
 async function ensurePushSubscription() {
-    try {
-        if (!("Notification" in window) || Notification.permission !== "granted") return;
-        if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
-        if (!currentUser) return;
-        const registration = await navigator.serviceWorker.ready;
-        await subscribeToPush(); // Repair missing or inactive server registration as well.
-    } catch (err) {
-        // Swallow — notably gesture-less NotAllowedError. The gesture fallback recovers.
-        hasActivePushSubscription = false;
-        console.log("[DoseBuddy Push] ensurePushSubscription deferred:", err?.message || err);
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    if (!currentUser) return;
+    if (_pushEnsurePromise) {
+        return _pushEnsureUserId === currentUser.id
+            ? _pushEnsurePromise
+            : _pushEnsurePromise.then(() => ensurePushSubscription());
     }
+    if (_pushEnsureUserId === currentUser.id &&
+        (hasActivePushSubscription || Date.now() - _pushEnsureAttemptAt < 5 * 60_000)) return;
+    _pushEnsureUserId = currentUser.id;
+    _pushEnsureAttemptAt = Date.now();
+    _pushEnsurePromise = subscribeToPush()
+        .catch(() => {
+            // A browser may require a user gesture. The settings action can retry.
+            hasActivePushSubscription = false;
+        })
+        .finally(() => { _pushEnsurePromise = null; });
+    return _pushEnsurePromise;
 }
 
 // Updates the permission status row inside the Notification Preferences modal.
@@ -10000,8 +9726,8 @@ async function updateNotifPermissionStatus() {
             try {
                 const registration = await navigator.serviceWorker.ready;
                 subscription = await registration.pushManager.getSubscription();
-            } catch (err) {
-                console.log("[DoseBuddy Push] getSubscription check failed:", err?.message || err);
+            } catch {
+                // The permission row below shows the recovery action.
             }
         }
         if (subscription) {
@@ -10093,8 +9819,7 @@ async function renderNotificationHealthPanel() {
         try {
             const registration = await navigator.serviceWorker.ready;
             hasBrowserSub = !!(await registration.pushManager.getSubscription());
-        } catch (err) {
-            console.log("[DoseBuddy Health] getSubscription failed:", err?.message || err);
+        } catch {
             hasBrowserSub = false;
         }
     }
@@ -10107,8 +9832,7 @@ async function renderNotificationHealthPanel() {
             if (res.ok) {
                 serverAggregate = await res.json().catch(() => null);
             }
-        } catch (err) {
-            console.log("[DoseBuddy Health] health fetch failed:", err?.message || err);
+        } catch {
             serverAggregate = null;
         }
     }
@@ -11218,7 +10942,6 @@ document.addEventListener("DOMContentLoaded", () => {
             playMissedDoseAlert();
             if (btn) { btn.textContent = "Played ✓"; setTimeout(() => { if (btn) btn.textContent = "Simulate Miss"; }, 2000); }
             showResult("✓ Missed-dose alert simulated: notification created + sound played once.", "var(--success, #16a34a)");
-            console.log(`[DoseBuddy] DEV missed-dose alert simulated: ${simKey}`);
         });
     })();
 });
@@ -13637,34 +13360,6 @@ if (typeof _originalShowToast === 'function') {
         }
     };
 }
-
-/**
- * Ensure status updates are announced
- */
-document.addEventListener('DOMContentLoaded', () => {
-    const statusObserver = new MutationObserver((mutations) => {
-        mutations.forEach((mutation) => {
-            const target = mutation.target;
-            if (target.hasAttribute('aria-live') || target.getAttribute('role') === 'status') {
-                const newText = target.textContent.trim();
-                if (newText && mutation.oldValue !== newText) {
-                    // Screen reader will automatically announce due to aria-live
-                    // This is just logging for development
-                    console.log('[A11y] Status update:', newText);
-                }
-            }
-        });
-    });
-
-    document.querySelectorAll('[aria-live], [role="status"]').forEach(el => {
-        statusObserver.observe(el, {
-            characterData: true,
-            childList: true,
-            subtree: true,
-            characterDataOldValue: true
-        });
-    });
-});
 
 /* ═══════════════════════════════════════════════════════════════
    END BATCH 3 ACCESSIBILITY ADDITIONS

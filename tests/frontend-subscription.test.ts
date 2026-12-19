@@ -86,6 +86,9 @@ async function loadSubscription(opts: {
   const factory = new Function(
     "navigator", "window", "Notification", "API_BASE", "currentUser", "Intl", "decodeVapidPublicKey", "authFetch", "console",
     `let hasActivePushSubscription = false;
+     let _pushEnsureUserId = null;
+     let _pushEnsureAttemptAt = 0;
+     let _pushEnsurePromise = null;
      ${subscribeToPush}\n${ensurePushSubscription}
      return { subscribeToPush, ensurePushSubscription, getFlag: () => hasActivePushSubscription };`
   );
@@ -104,6 +107,8 @@ test("ensurePushSubscription subscribes once and POSTs {subscription, timeZone}"
   assert.ok(h.posts[0].body.subscription, "body uses the exact `subscription` key");
   assert.equal(h.posts[0].body.timeZone, "UTC");
   assert.equal(h.getFlag(), true, "flag set true after successful subscribe");
+  await h.ensurePushSubscription();
+  assert.equal(h.posts.length, 1, "dashboard refresh does not repeat registration");
 });
 
 test("ensurePushSubscription repairs server registration without replacing the browser subscription", async () => {
@@ -157,7 +162,7 @@ test("denied permission never registers a subscription", async () => {
 test("logout revokes this browser before requesting endpoint-scoped server cleanup", async () => {
   const source = sliceFn(await appSource(), "async function disconnectBrowserPush(");
   const calls: string[] = [];
-  const disconnect = new Function("navigator", "authFetch", "showToast", "API_BASE", `let hasActivePushSubscription=true; let currentUser={id:3}; ${source}; return disconnectBrowserPush;`)(
+  const disconnect = new Function("navigator", "authFetch", "showToast", "API_BASE", `let hasActivePushSubscription=true; let currentUser={id:3}; let _pushEnsureUserId=3; let _pushEnsureAttemptAt=1; ${source}; return disconnectBrowserPush;`)(
     {serviceWorker: {getRegistration: async () => ({pushManager: {getSubscription: async () => ({endpoint:"https://push.example/test", unsubscribe: async () => {calls.push("local"); return true;}})}})}},
     async (_url: string, init: any) => { assert.deepEqual(JSON.parse(init.body), {endpoint:"https://push.example/test"}); calls.push("server"); return {ok:true}; },
     () => {throw new Error("unexpected warning");}, "https://api.example"

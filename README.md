@@ -299,6 +299,14 @@ MySQL integration tests require a loopback-only disposable database URL supplied
 npm run test:integration
 ~~~
 
+On Windows, the guarded local runner prompts for the MySQL password without echoing it, creates a separate disposable schema for each of the seven integration checks, and removes each schema after its check:
+
+~~~powershell
+& '.\scripts\migration\test-all-local.ps1'
+~~~
+
+It requires local MySQL 8 on `127.0.0.1:3306` and verifies the server identity before creating or removing a schema. It does not target the production database.
+
 ### Step 5 — Run locally
 
 ~~~

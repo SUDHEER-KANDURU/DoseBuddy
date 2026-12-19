@@ -152,30 +152,22 @@ async function query<T = Json[]>(
   const queryStart = Date.now();
   
   if (envOrConn && typeof envOrConn.query === "function") {
-    try {
-      const result = (await envOrConn.query(statement, values)) as [T, unknown];
-      const queryTime = Date.now() - queryStart;
-      if (queryTime > 1000) {  // Log slow queries over 1 second
-        console.warn(`[DB] Slow query took ${queryTime}ms: ${statement.slice(0, 100)}...`);
-      }
-      return result;
-    } catch (error) {
-      console.error(`[DB] Query failed after ${Date.now() - queryStart}ms:`, statement.slice(0, 100));
-      throw error;
+    const result = (await envOrConn.query(statement, values)) as [T, unknown];
+    const queryTime = Date.now() - queryStart;
+    if (queryTime > 1000) {
+      console.warn("[DB] Slow query", { operation: /^\s*([A-Z]+)/i.exec(statement)?.[1]?.toUpperCase() ?? "UNKNOWN", durationMs: queryTime });
     }
+    return result;
   }
   
   const db = await getDbConnection(envOrConn as Env);
   try {
     const result = (await db.query(statement, values)) as [T, unknown];
     const queryTime = Date.now() - queryStart;
-    if (queryTime > 1000) {  // Log slow queries over 1 second
-      console.warn(`[DB] Slow query took ${queryTime}ms: ${statement.slice(0, 100)}...`);
+    if (queryTime > 1000) {
+      console.warn("[DB] Slow query", { operation: /^\s*([A-Z]+)/i.exec(statement)?.[1]?.toUpperCase() ?? "UNKNOWN", durationMs: queryTime });
     }
     return result;
-  } catch (error) {
-    console.error(`[DB] Query failed after ${Date.now() - queryStart}ms:`, statement.slice(0, 100));
-    throw error;
   } finally {
     try {
       await db.end();
@@ -2993,11 +2985,6 @@ const worker = {
     const url = new URL(request.url);
     const path = url.pathname;
     
-    // Log request start for key endpoints
-    if (path.includes('/medications/add') || path.includes('/logs/mark')) {
-      console.log(`[Worker] ${request.method} ${path} - Request started`);
-    }
-
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
     try {
@@ -4434,7 +4421,6 @@ const worker = {
           db = await getDbConnection(env);
           await db.beginTransaction();
           let r: { insertId: number };
-          let legacySchema = false;
           try {
             [r] = await query<{ insertId: number }>(
               db,
@@ -4445,7 +4431,6 @@ const worker = {
             if (!medicationSchemaNotReady(error)) throw error;
             await db.rollback();
             await db.beginTransaction();
-            legacySchema = true;
             [r] = await query<{ insertId: number }>(
               db,
               "INSERT INTO medications (user_id,name,dosage,instructions,start_date,end_date) VALUES (?,?,?,?,?,?)",
@@ -4470,7 +4455,6 @@ const worker = {
           );
           await db.commit();
 
-          console.log(`[Medication Add] Medication ${b.name} added successfully${legacySchema ? " (legacy schema; notification scheduling unavailable)" : " (server-side notifications enabled)"}`);
           return plain("Medication added");
         } catch (error) {
           if (db) await db.rollback();
@@ -6074,21 +6058,12 @@ const worker = {
         console.error('[Auth] Request failed', code || 'unexpected');
         return json({ message: "Internal server error" }, 500);
       }
-      if (path.includes('/medications/add') || path.includes('/logs/mark')) {
-        console.error(`[Worker] ${request.method} ${path} - Error after ${duration}ms:`, e instanceof Error ? e.message : "unknown");
-      }
-      console.error("DoseBuddy Worker error", e instanceof Error ? e.message : "unknown");
+      console.error("DoseBuddy Worker error", { method: request.method, path, durationMs: duration, code: e && typeof e === "object" && "code" in e ? String(e.code) : "unexpected" });
       return json({ message: "Internal server error" }, 500);
-    } finally {
-      const duration = Date.now() - startTime;
-      if (path.includes('/medications/add') || path.includes('/logs/mark')) {
-        console.log(`[Worker] ${request.method} ${path} - Completed in ${duration}ms`);
-      }
     }
   },
 
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
-    console.log("[DoseBuddy Cron] Starting zone-aware occurrence processing");
     // scheduledTime is the nominal trigger time and can be older than the
     // actual invocation when the platform is delayed. Use execution time so
     // late runs classify past-grace doses as MISSED instead of REMINDER.

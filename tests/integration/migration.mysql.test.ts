@@ -25,6 +25,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
   const db = await createConnection({ ...mysqlConfig!, multipleStatements: true });
   const migration = await readFile(new URL("../../database-migrations.sql", import.meta.url), "utf8");
   const missedMigration = await readFile(new URL("../../scripts/migration/missed-dose-notifications.sql", import.meta.url), "utf8");
+  const streakMigration = await readFile(new URL("../../scripts/migration/streak-history.sql", import.meta.url), "utf8");
   try {
     // This fixture drops its own tables in finally. Never let an integration
     // run erase pre-existing data, even when the URL allowlist was satisfied.
@@ -90,6 +91,11 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     }), workerEnv as any);
     assert.equal(login.status, 200);
     const { accessToken } = await login.json() as any;
+    const missingHistory = await worker.fetch(new Request("https://dosebuddy.test/api/notifications/missed", {
+      headers: { authorization: `Bearer ${accessToken}` }
+    }), workerEnv as any);
+    assert.equal(missingHistory.status, 503, "a missing history table must be reported, not disguised as an empty result");
+    assert.equal((await missingHistory.json() as any).message, "Missed notification history is not installed.");
     const save = (body: unknown) => worker.fetch(new Request("https://dosebuddy.test/api/medications/add", {
       method: "POST",
       headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
@@ -154,6 +160,15 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     await db.query(migration);
     await db.query(missedMigration);
     await db.query(missedMigration);
+    const emptyHistory = await worker.fetch(new Request("https://dosebuddy.test/api/notifications/missed", {
+      headers: { authorization: `Bearer ${accessToken}` }
+    }), workerEnv as any);
+    assert.equal(emptyHistory.status, 200, "an installed history table returns success even before any event exists");
+    assert.deepEqual(await emptyHistory.json(), []);
+    // Changing a patient's time zone archives existing doses. The newer
+    // additive history store is therefore a prerequisite for that route.
+    await db.query(streakMigration);
+    await db.query(streakMigration);
 
     const [symptomColumns]: any = await db.query("SELECT COLUMN_NAME AS column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='symptom_entries'");
     const symptomColumnNames = new Set(symptomColumns.map((row: any) => row.column_name));
@@ -448,7 +463,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     const [events]: any = await db.query("SELECT event_id FROM push_delivery_attempts WHERE event_id LIKE 'duplicate%' ORDER BY id");
     assert.equal(new Set(events.map((row: any) => row.event_id)).size, 2);
   } finally {
-    await db.query("SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS ai_messages,ai_conversations,missed_notifications,push_delivery_attempts,dose_occurrences,push_subscriptions,intake_logs,activities,medication_times,symptom_entries,vital_records,bmi_records,medications,users; SET FOREIGN_KEY_CHECKS=1");
+    await db.query("SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS ai_messages,ai_conversations,missed_notifications,push_delivery_attempts,streak_legacy_evidence,streak_dose_history,dose_occurrences,push_subscriptions,intake_logs,activities,medication_times,symptom_entries,vital_records,bmi_records,medications,users; SET FOREIGN_KEY_CHECKS=1");
     await db.end();
   }
 });

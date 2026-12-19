@@ -17,6 +17,7 @@ self.addEventListener("activate", (event) => {
 // Serialize push handling and persist successful display requests across SW restarts.
 // A receipt proves showNotification resolved, not that a person saw an OS banner.
 let pushQueue = Promise.resolve();
+let receiptStorageWarningShown = false;
 async function displayPush(data, options) {
     if (data.expiresAt != null && (!Number.isFinite(Number(data.expiresAt)) || Number(data.expiresAt) <= Date.now())) return;
     const id = data.data?.doseId;
@@ -40,7 +41,10 @@ async function displayPush(data, options) {
         }
         } catch {
             db?.close(); db = null;
-            console.warn("[DoseBuddy SW] Receipt storage unavailable; using notification tag coalescing.");
+            if (!receiptStorageWarningShown) {
+                receiptStorageWarningShown = true;
+                console.warn("[DoseBuddy SW] Receipt storage unavailable; using notification tag coalescing.");
+            }
         }
         await self.registration.showNotification(data.title || "DoseBuddy", options);
         if (db) await new Promise((resolve, reject) => {
@@ -66,17 +70,17 @@ self.addEventListener("push", (event) => {
     let data;
     try {
         data = event.data.json();
-    } catch (e) {
+    } catch {
         // A payload that is not valid JSON is never rendered — showing a blank
         // or garbage notification would be worse than showing nothing.
-        console.warn("[DoseBuddy SW] push parse error", e);
+        console.warn("[DoseBuddy SW] Invalid push payload; notification skipped.");
         return;
     }
     // Only a non-null, non-array object carries addressable notification fields.
     // A string/number/boolean/null/array payload is malformed; render nothing so
     // the patient never sees a blank or garbage reminder.
     if (typeof data !== "object" || data === null || Array.isArray(data)) {
-        console.warn("[DoseBuddy SW] push payload is not an object; ignoring");
+        console.warn("[DoseBuddy SW] Invalid push payload; notification skipped.");
         return;
     }
     // Older Worker builds sent /favicon.ico even though the frontend does
@@ -94,7 +98,9 @@ self.addEventListener("push", (event) => {
             data:  data.data  || {},
             renotify: false,
         }));
-    pushQueue = completion.catch(() => {});
+    pushQueue = completion.catch(() => {
+        console.error("[DoseBuddy SW] Push notification display failed.");
+    });
     event.waitUntil(completion);
 });
 
