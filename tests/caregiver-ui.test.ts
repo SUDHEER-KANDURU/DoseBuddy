@@ -7,12 +7,17 @@ const html = await readFile(new URL("../DoseBuddy_frontend/index.html", import.m
 const app = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
 const locationSearch = await readFile(new URL("../DoseBuddy_frontend/location-search.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../DoseBuddy_frontend/responsive.css", import.meta.url), "utf8");
+const style = await readFile(new URL("../DoseBuddy_frontend/style.css", import.meta.url), "utf8");
 const caregiverSupport = await readFile(new URL("../cloudflare-worker/caregiver-support.ts", import.meta.url), "utf8");
 
 test("caregiver UI exposes labeled permission controls, live status, revocation, and patient-approved updates", () => {
   assert.match(html, /id="profile-family-access"[\s\S]*?Caregiver &amp; Family/);
   assert.match(html, /id="profile-family-access" open/);
-  assert.match(html, /id="modal-profile"[\s\S]*?id="caregiver-invite-form"[\s\S]*?id="caregiver-account-panel"/);
+  const careModal = html.split('id="modal-care-safety"')[1]?.split('id="modal-notif"')[0] ?? "";
+  const profileModal = html.split('id="modal-profile"')[1]?.split('id="modal-care-safety"')[0] ?? "";
+  assert.match(careModal, /id="caregiver-invite-form"[\s\S]*?id="caregiver-account-panel"/);
+  assert.doesNotMatch(profileModal, /id="caregiver-invite-form"/);
+  assert.match(html, /id="pd-care-safety-btn"/);
   assert.doesNotMatch(html, /data-view="caregiver-view"/);
   assert.match(html, /id="caregiver-status"[^>]*aria-live="polite"/);
   assert.match(html, /value="viewMedicationSchedule"/);
@@ -26,10 +31,22 @@ test("caregiver UI exposes labeled permission controls, live status, revocation,
   assert.match(app, /familyAccess\.open = true[\s\S]*?prefillPendingCaregiverEmail\(\)[\s\S]*?loadCaregiverSupport\(\)/);
 });
 
+test("profile menu opens distinct personal, security, notification, and care settings", () => {
+  const profile = html.split('id="modal-profile"')[1]?.split('id="modal-care-safety"')[0] ?? "";
+  const care = html.split('id="modal-care-safety"')[1]?.split('id="modal-notif"')[0] ?? "";
+  const privacy = html.split('id="modal-privacy"')[1]?.split('id="modal-logout"')[0] ?? "";
+  assert.match(profile, /id="ps-emergency"/);
+  assert.doesNotMatch(profile, /id="profile-email-verification"|id="profile-google-access"|id="profile-emergency-access"/);
+  assert.match(care, /id="profile-family-access"[\s\S]*id="profile-emergency-access"/);
+  assert.match(privacy, /id="security-password-form"[\s\S]*id="profile-email-verification"[\s\S]*id="profile-google-access"/);
+  assert.match(app, /pd-care-safety-btn[\s\S]*?openCareSafetyModal\(\)/);
+  assert.match(style, /#google-link-password[^}]*background:\s*var\(--surface\)[^}]*color:\s*var\(--text-primary\)/);
+});
+
 test("patient caregiver email collected at signup is prefilled without sending an invitation", () => {
   assert.match(html, /id="su-caregiver-email-group"/);
   assert.match(html, /<input type="email" id="su-caregiver-email"/);
-  assert.match(html, /We’ll prefill this in Profile Settings[\s\S]*?choose permissions and confirm consent/);
+  assert.match(html, /We’ll prefill this in Care &amp; Safety[\s\S]*?choose permissions and confirm consent/);
   assert.match(app, /role === "PATIENT"[\s\S]*?su-caregiver-email[\s\S]*?handleSignupApi\(body, signupError, caregiverEmail\)/);
   assert.match(app, /rememberPendingCaregiverEmail\(body\.email, body\.role === "PATIENT" \? caregiverEmail : ""\)/);
   assert.match(app, /PENDING_CAREGIVER_EMAIL_KEY\s*=\s*"dosebuddy\.pendingCaregiverInvite"/);
@@ -103,8 +120,8 @@ test("caregiver controls retain mobile tap target sizing and wrap narrow content
   assert.match(css, /@media\s*\(max-width:\s*640px\)/);
   assert.match(css, /overflow-wrap:\s*anywhere/);
   assert.match(css, /caregiver-permission-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2/);
-  assert.match(css, /caregiver-form input\[type="checkbox"\][^}]*width:\s*22px/);
+  assert.match(css, /caregiver-form input\[type="checkbox"\][^}]*width:\s*18px/);
   assert.match(css, /caregiver-form fieldset label[^}]*min-height:\s*48px/);
-  assert.match(css, /#modal-profile \.modal-box\s*\{[^}]*max-width:\s*min\(820px/);
+  assert.match(css, /#modal-care-safety \.modal-box\s*\{[^}]*max-width:\s*min\(820px/);
   assert.match(css, /caregiver-form > input[^}]*background:\s*var\(--bg\)[^}]*color:\s*var\(--text-primary\)/);
 });

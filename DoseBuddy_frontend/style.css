@@ -2464,6 +2464,7 @@ body.dark-mode .mds-card { border-top-color: #f87171; }
 .dot-taken   { background: var(--success); box-shadow: 0 0 0 3px var(--success-light); }
 .dot-pending { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-light); }
 .dot-missed  { background: var(--danger);  box-shadow: 0 0 0 3px var(--danger-light);  }
+.dot-skipped { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,0.16); }
 .hist-legend-label { font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); }
 .hist-legend-sep   { width: 1px; height: 16px; background: var(--border); margin: 0 var(--space-2); }
 .hist-legend-note  { font-size: 0.7rem; color: var(--text-muted); margin-left: auto; }
@@ -10653,4 +10654,25 @@ body.dark-mode [role="alert"] {
 .google-terms input { margin-top: 2px; accent-color: var(--primary); }
 #google-link-button { margin-top: 12px; }
 #google-link-status { color: var(--text-muted); }
+#google-link-password, #profile-email-code {
+    box-sizing: border-box;
+    width: min(100%, 360px);
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text-primary);
+    font: inherit;
+    color-scheme: light;
+}
+.dark-mode #google-link-password, .dark-mode #profile-email-code { color-scheme: dark; }
+#google-link-password:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+    -webkit-text-fill-color: var(--text-primary);
+}
+#google-link-password:focus-visible, #profile-email-code:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
 .google-email-divider { width: 100%; text-align: center; color: var(--text-muted); font-size: 0.8rem; }

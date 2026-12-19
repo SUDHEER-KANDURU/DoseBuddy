@@ -3090,6 +3090,7 @@ body.dark-mode .warning-text {
 /* ── END BATCH 3 RESPONSIVE & ACCESSIBILITY IMPROVEMENTS ───────── */
 /* Caregiver and family support */
 #modal-profile .modal-box { max-width: min(820px, 95vw); }
+#modal-care-safety .modal-box { max-width: min(820px, 95vw); }
 .profile-family-access { margin-top: 24px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); overflow: clip; }
 .profile-family-access > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; padding: 12px 16px; cursor: pointer; list-style: none; color: var(--text-primary); }
 .profile-family-access > summary::-webkit-details-marker { display: none; }
@@ -3112,7 +3113,8 @@ body.dark-mode .warning-text {
 .caregiver-form fieldset legend { padding: 0 5px; color: var(--text-primary); font-weight: 650; }
 .caregiver-permission-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .caregiver-form fieldset label, .caregiver-consent, .caregiver-permission-editor label { display: flex; align-items: center; gap: 11px; min-height: 48px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text-primary); line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; }
-.caregiver-form input[type="checkbox"], .caregiver-permission-editor input[type="checkbox"] { width: 22px; height: 22px; flex: 0 0 22px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.caregiver-form input[type="checkbox"], .caregiver-permission-editor input[type="checkbox"], .caregiver-consent input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.caregiver-form input[type="checkbox"]:focus-visible, .caregiver-permission-editor input[type="checkbox"]:focus-visible, .caregiver-consent input[type="checkbox"]:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .caregiver-consent { align-items: flex-start; }
 .caregiver-consent input { margin-top: 2px !important; }
 .caregiver-status { min-height: 1.5em; margin: 0; color: var(--text-secondary); }

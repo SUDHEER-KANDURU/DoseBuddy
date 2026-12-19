@@ -539,7 +539,7 @@
                             <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                             <input type="email" id="su-caregiver-email" maxlength="254" autocomplete="off" placeholder="caregiver@example.com" aria-describedby="su-caregiver-email-help">
                         </div>
-                        <small class="auth-help-text" id="su-caregiver-email-help">We’ll prefill this in Profile Settings. You’ll still choose permissions and confirm consent before an invitation is sent.</small>
+                        <small class="auth-help-text" id="su-caregiver-email-help">We’ll prefill this in Care &amp; Safety. You’ll still choose permissions and confirm consent before an invitation is sent.</small>
                         <span class="field-error" id="su-caregiver-email-error"></span>
                     </div>
 
@@ -1359,6 +1359,11 @@
                     <span class="hist-legend-label">Missed</span>
                     <span class="hist-legend-count" id="hist-missed-count">0</span>
                 </div>
+                <div class="hist-legend-item">
+                    <span class="hist-legend-dot dot-skipped"></span>
+                    <span class="hist-legend-label">Skipped</span>
+                    <span class="hist-legend-count" id="hist-skipped-count">0</span>
+                </div>
                 <div class="hist-legend-sep"></div>
                 <span class="hist-legend-note">
                     Completed-dose adherence: <strong id="hist-adherence-pct">0%</strong>
@@ -1586,7 +1591,7 @@
                     <div class="card-header">
                         <div>
                             <h3 class="card-title">Medicine Consumption</h3>
-                            <p class="card-subtitle">Taken vs missed vs pending doses</p>
+                            <p class="card-subtitle">Dose outcomes for the selected range</p>
                         </div>
                     </div>
                     <div class="adash-donut-body">
@@ -1605,7 +1610,12 @@
                                 <span class="adash-dl-val" id="adash-dl-missed">—</span>
                             </div>
                             <div class="adash-dl-item">
-                                <span class="adash-dl-dot" style="background:#d97706"></span>
+                                <span class="adash-dl-dot" style="background:#f59e0b"></span>
+                                <span class="adash-dl-label">Skipped</span>
+                                <span class="adash-dl-val" id="adash-dl-skipped">—</span>
+                            </div>
+                            <div class="adash-dl-item">
+                                <span class="adash-dl-dot" style="background:#9ca3af"></span>
                                 <span class="adash-dl-label">Pending</span>
                                 <span class="adash-dl-val" id="adash-dl-pending">—</span>
                             </div>
@@ -1670,17 +1680,17 @@
                     <div class="mds-stat-card">
                         <div class="mds-stat-icon mds-icon-week"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3v11.25A2.25 2.25 0 006 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0118 16.5h-2.25m-7.5 0h7.5m-7.5 0l-1 3m8.5-3l1 3m0 0l.5 1.5m-.5-1.5h-9.5m0 0l-.5 1.5"/></svg></div>
                         <p class="mds-stat-value" id="missed-week">0</p>
-                        <p class="mds-stat-label">This Week</p>
+                        <p class="mds-stat-label">Last 7 Days</p>
                     </div>
                     <div class="mds-stat-card">
                         <div class="mds-stat-icon mds-icon-month"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5M12 12.75h.008v.008H12v-.008z"/></svg></div>
                         <p class="mds-stat-value" id="missed-month">0</p>
-                        <p class="mds-stat-label">This Month</p>
+                        <p class="mds-stat-label">Last 30 Days</p>
                     </div>
                     <div class="mds-stat-card mds-stat-highlight">
                         <div class="mds-stat-icon mds-icon-pill"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg></div>
                         <p class="mds-stat-value mds-most-missed-name" id="most-missed-med">—</p>
-                        <p class="mds-stat-label">Most Missed <span class="mds-most-missed-count" id="most-missed-count"></span></p>
+                        <p class="mds-stat-label">Most Missed (All Time) <span class="mds-most-missed-count" id="most-missed-count"></span></p>
                     </div>
                 </div>
                 <div class="mds-bottom-row">
@@ -2385,9 +2395,10 @@
     </div>
     <div class="pd-divider"></div>
     <button class="pd-item" id="pd-profile-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>Profile Settings</button>
-    <button class="pd-item" id="pd-notif-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/></svg>Notification Preferences</button>
-    <button class="pd-item" id="pd-help-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z"/></svg>Help &amp; Support</button>
     <button class="pd-item" id="pd-privacy-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg>Privacy &amp; Security</button>
+    <button class="pd-item" id="pd-notif-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/></svg>Notification Preferences</button>
+    <button class="pd-item" id="pd-care-safety-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7.5-4.35-9.2-8.4C1.35 9.1 3.1 5.5 6.2 5.5c2.1 0 3.35 1.2 5.8 3.7 2.45-2.5 3.7-3.7 5.8-3.7 3.1 0 4.85 3.6 3.4 7.1C19.5 16.65 12 21 12 21z"/></svg>Care &amp; Safety</button>
+    <button class="pd-item" id="pd-help-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z"/></svg>Help &amp; Support</button>
     <div class="pd-divider"></div>
     <button class="pd-item pd-logout-item" id="pd-logout-btn" role="menuitem"><svg class="pd-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"/></svg>Sign Out</button>
 </div>
@@ -2584,18 +2595,15 @@
                 <div class="form-group"><label for="ps-gender">Gender</label><select id="ps-gender"><option value="">Select gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option><option value="Prefer not to say">Prefer not to say</option></select></div>
                 <div class="form-group"><label for="ps-emergency">Emergency Contact</label><input type="tel" id="ps-emergency" placeholder="Emergency contact number"></div>
             </div>
-            <details class="profile-family-access" id="profile-email-verification">
-                <summary><span><strong>Email verification</strong><small>Existing accounts can verify their email without changing passwords</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
-                <div class="profile-family-content">
-                    <p id="profile-email-verify-status" role="status" aria-live="polite">Checking email status…</p>
-                    <button type="button" class="secondary-btn" id="profile-email-send-code">Send verification code</button>
-                    <div id="profile-email-code-fields" hidden>
-                        <label for="profile-email-code">Six-digit code</label>
-                        <input id="profile-email-code" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}">
-                        <button type="button" class="secondary-btn" id="profile-email-verify-code">Verify email</button>
-                    </div>
-                </div>
-            </details>
+        </div>
+        <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-profile">Cancel</button><button class="modal-btn-primary" id="ps-save-btn">Save Changes</button></div>
+    </div>
+</div>
+
+<div id="modal-care-safety" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-care-safety-title">
+    <div class="modal-box care-safety-modal-box">
+        <div class="modal-header"><div class="modal-header-icon green-bg" aria-hidden="true">♡</div><div><h3 class="modal-title" id="modal-care-safety-title">Care &amp; Safety</h3><p class="modal-subtitle">Caregiver access and emergency sharing</p></div><button class="modal-close" data-modal="modal-care-safety" aria-label="Close Care and Safety">&times;</button></div>
+        <div class="modal-body">
             <details class="profile-family-access" id="profile-family-access" open>
                 <summary><span><strong>Caregiver &amp; Family</strong><small>Invitations, permissions, and patient-approved updates</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
                 <div class="profile-family-content">
@@ -2642,17 +2650,8 @@
                     <p id="emergency-setting-status" role="status" aria-live="polite"></p>
                 </div>
             </details>
-            <details class="profile-family-access" id="profile-google-access" hidden>
-                <summary><span><strong>Google sign-in</strong><small>Link your existing account after confirming your password</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
-                <form class="profile-family-content" id="google-link-form">
-                    <p id="google-link-status" role="status" aria-live="polite">Checking connection…</p>
-                    <label for="google-link-password">Current DoseBuddy password</label>
-                    <input id="google-link-password" type="password" autocomplete="current-password">
-                    <div id="google-link-button"></div>
-                </form>
-            </details>
         </div>
-        <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-profile">Cancel</button><button class="modal-btn-primary" id="ps-save-btn">Save Changes</button></div>
+        <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-care-safety">Close</button></div>
     </div>
 </div>
 
@@ -2753,7 +2752,7 @@
                 <details class="faq-item"><summary class="faq-question">How do reminders work?</summary><p class="faq-answer">DoseBuddy sends browser notifications at the exact times you set for each medicine. Make sure to allow notifications when prompted.</p></details>
                 <details class="faq-item"><summary class="faq-question">How is adherence calculated?</summary><p class="faq-answer">Adherence is the percentage of doses marked as taken out of total scheduled doses for today. Check the Reports page for your 7-day trend.</p></details>
                 <details class="faq-item"><summary class="faq-question">How does dark mode work?</summary><p class="faq-answer">Toggle dark mode using the <strong>Dark Mode</strong> button at the bottom of the sidebar. Your preference is saved automatically.</p></details>
-                <details class="faq-item"><summary class="faq-question">How do I link a caregiver?</summary><p class="faq-answer">A patient sends an invitation from Caregiver &amp; Family and chooses each permission. The caregiver signs in with the invited email and accepts. Patients can change permissions or revoke access at any time.</p></details>
+                <details class="faq-item"><summary class="faq-question">How do I link a caregiver?</summary><p class="faq-answer">A patient sends an invitation from Care &amp; Safety → Caregiver &amp; Family and chooses each permission. The caregiver signs in with the invited email and accepts. Patients can change permissions or revoke access at any time.</p></details>
             </div>
         </div>
         <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-help">Close</button><button class="modal-btn-primary" id="replay-tour-btn" type="button">Take the tour</button></div>
@@ -2772,9 +2771,30 @@
                 <div class="pw-strength-wrap" id="pw-strength-wrap" style="display:none;"><div class="pw-strength-bar"><div class="pw-strength-fill" id="pw-strength-fill"></div></div><span class="pw-strength-label" id="pw-strength-label">Weak</span></div>
                 <p class="sec-form-error" id="sec-pw-error"></p>
             </form>
+            <details class="profile-family-access" id="profile-email-verification">
+                <summary><span><strong>Email verification</strong><small>Existing accounts can verify their email without changing passwords</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
+                <div class="profile-family-content">
+                    <p id="profile-email-verify-status" role="status" aria-live="polite">Checking email status…</p>
+                    <button type="button" class="secondary-btn" id="profile-email-send-code">Send verification code</button>
+                    <div id="profile-email-code-fields" hidden>
+                        <label for="profile-email-code">Six-digit code</label>
+                        <input id="profile-email-code" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}">
+                        <button type="button" class="secondary-btn" id="profile-email-verify-code">Verify email</button>
+                    </div>
+                </div>
+            </details>
+            <details class="profile-family-access" id="profile-google-access" hidden>
+                <summary><span><strong>Google sign-in</strong><small>Link your existing account after confirming your password</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
+                <form class="profile-family-content" id="google-link-form">
+                    <p id="google-link-status" role="status" aria-live="polite">Checking connection…</p>
+                    <label for="google-link-password">Current DoseBuddy password</label>
+                    <input id="google-link-password" type="password" autocomplete="current-password">
+                    <div id="google-link-button"></div>
+                </form>
+            </details>
             <div class="modal-section-label">Account Security</div>
             <div class="security-info-cards">
-                <div class="sec-info-card sec-info-blue"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg><p>Your data is stored securely and never shared with third parties.</p></div>
+                <div class="sec-info-card sec-info-blue"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg><p>Caregiver access uses the permissions you approve and can be revoked.</p></div>
                 <div class="sec-info-card sec-info-green"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><p>Use a strong password with letters, numbers, and symbols for best security.</p></div>
             </div>
         </div>

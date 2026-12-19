@@ -3560,10 +3560,12 @@ async function renderHistory() {
                 if (renderId !== _historyRenderId) return;
                 const takenCountEl = document.getElementById("hist-taken-count");
                 const missedCountEl = document.getElementById("hist-missed-count");
+                const skippedCountEl = document.getElementById("hist-skipped-count");
                 const pendingCountEl = document.getElementById("hist-pending-count");
                 const adherencePctEl = document.getElementById("hist-adherence-pct");
                 if (takenCountEl) takenCountEl.textContent = historyStats.takenDoses || 0;
                 if (missedCountEl) missedCountEl.textContent = historyStats.missedDoses || 0;
+                if (skippedCountEl) skippedCountEl.textContent = historyStats.skipped || 0;
                 if (pendingCountEl) pendingCountEl.textContent = historyStats.pendingDoses || 0;
                 if (adherencePctEl) adherencePctEl.textContent = (historyStats.adherencePercentage || 0) + "%";
             })
@@ -4394,7 +4396,7 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     catch (e) { console.warn("[Analytics] health score error:", e); }
 
     // ── 3. Medicine Consumption Donut ──────────────────────────────────────
-    try { adashRenderDonut(stats, todayLogs, meds); }
+    try { adashRenderDonut(stats); }
     catch (e) { console.warn("[Analytics] donut error:", e); }
 
     // ── 4. BMI Trend chart ─────────────────────────────────────────────────
@@ -4606,44 +4608,17 @@ function animateCounter(el, from, to, duration) {
 }
 
 // ── 3. Medicine Consumption Donut ─────────────────────────────────────────────
-// FIX Issue 2: The original function used stats.takenDoses/missedDoses/pendingDoses
-// which are ALL-TIME backend totals — not today's consumption. This made the donut
-// show historically-skewed numbers unrelated to the current day.
-// Now accepts todayLogs (today's actual log records) and meds (today's schedule)
-// to compute a meaningful "today" breakdown:
-//   taken  = logs with status TAKEN today
-//   missed = logs with status MISSED today
-//   pending = scheduled doses that have no log record yet (or are still in future)
-function adashRenderDonut(stats, todayLogs, meds) {
+// Use the same period-filtered stats as the Analytics summary cards. Today's
+// doses have their own card; mixing them with a selected-range total makes the
+// legend and total disagree whenever the range exceeds one day.
+function adashRenderDonut(stats) {
     const ctx = document.getElementById("adash-donut-chart");
     if (!ctx) return;
 
-    // Build today's dose breakdown from the actual log records + schedule.
-    // todayLogs comes from GET /logs/today/{id} — only created when a dose
-    // is marked TAKEN or MISSED. Pending = scheduled - logged.
-    let taken   = 0;
-    let missed  = 0;
-    let skipped = 0;
-    let pending = 0;
-
-    if (Array.isArray(todayLogs) && Array.isArray(meds) && meds.length > 0) {
-        // Use today's actual log records + schedule for an accurate breakdown.
-        // This path runs even when todayLogs is empty (all doses still pending).
-        // SKIPPED counts as non-taken (matches the backend adherence formula): it
-        // is subtracted from pending and gets its own amber segment; pending shifted
-        // to neutral gray so the two amber/gray segments stay distinct.
-        taken   = todayLogs.filter(l => (l.status || "").toUpperCase() === "TAKEN").length;
-        missed  = todayLogs.filter(l => (l.status || "").toUpperCase() === "MISSED").length;
-        skipped = todayLogs.filter(l => (l.status || "").toUpperCase() === "SKIPPED").length;
-        const totalScheduled = meds.reduce((sum, m) => sum + (Array.isArray(m.times) ? m.times.length : 0), 0);
-        pending = Math.max(0, totalScheduled - taken - missed - skipped);
-    } else if (stats) {
-        // Fallback: use backend stats when meds/todayLogs are unavailable
-        taken   = stats.takenDoses   || 0;
-        missed  = stats.missedDoses  || 0;
-        skipped = stats.skipped      || 0;
-        pending = stats.pendingDoses || 0;
-    }
+    const taken   = Number(stats?.takenDoses || 0);
+    const missed  = Number(stats?.missedDoses || 0);
+    const skipped = Number(stats?.skipped || 0);
+    const pending = Number(stats?.pendingDoses || 0);
 
     // Update legend values
     setText("adash-dl-taken",   taken);
@@ -4658,6 +4633,7 @@ function adashRenderDonut(stats, todayLogs, meds) {
     const isDark = document.body.classList.contains("dark-mode");
 
     const total = taken + missed + skipped + pending;
+    setText("rpt-total-doses", total);
     if (total === 0) {
         // Show placeholder
         adashDonutChart = new Chart(ctx, {
@@ -6737,7 +6713,7 @@ function renderEmergencyOutcome() {
         document.getElementById("ai-emergency-notify").disabled = true;
         status.textContent = `The push provider accepted ${outcome.acceptedSubscriptions} caregiver subscription(s). Caregiver device display is not confirmed. Call emergency services directly if needed.`;
     } else if (outcome.status === "DISABLED") {
-        status.textContent = "Automatic caregiver alerts are off. You can enable them in Profile Settings after approving a caregiver.";
+        status.textContent = "Automatic caregiver alerts are off. You can enable them in Care & Safety after approving a caregiver.";
     } else if (outcome.status === "UNAVAILABLE") {
         status.textContent = "Automatic caregiver alerts are unavailable on this server. Contact emergency services directly if needed.";
     } else if (outcome.status === "UNCERTAIN" || outcome.status === "ALREADY_RECORDED") {
@@ -10407,6 +10383,11 @@ function setupProfileDropdown() {
         openPrivacyModal();
     });
 
+    document.getElementById("pd-care-safety-btn")?.addEventListener("click", () => {
+        setOpen(false, true);
+        openCareSafetyModal();
+    });
+
     document.getElementById("pd-logout-btn")?.addEventListener("click", () => {
         setOpen(false, true);
         openModal("modal-logout");
@@ -10549,17 +10530,7 @@ async function openProfileSettingsModal() {
 
     // Step 1 — show immediately from cached currentUser (zero latency)
     _populateProfileForm(currentUser);
-    const familyAccess = document.getElementById("profile-family-access");
-    if (familyAccess) familyAccess.open = true;
-    prefillPendingCaregiverEmail();
     openModal("modal-profile");
-    // A returning user may have skipped the auth screen entirely. Load GIS
-    // when they explicitly open account settings to link Google.
-    void setupGoogleSignIn();
-    void loadExistingEmailVerification();
-    // The disclosure is open by default, so load the actual account state as
-    // soon as Profile Settings opens rather than waiting for a toggle event.
-    void loadCaregiverSupport();
 
     if (Date.now() - _profileFetchedAt < 60000) return;
 
@@ -10976,6 +10947,20 @@ function openPrivacyModal() {
     const wrap = document.getElementById("pw-strength-wrap");
     if (wrap) wrap.style.display = "none";
     openModal("modal-privacy");
+    void loadExistingEmailVerification();
+    // Returning users may not have visited the sign-in screen this session.
+    void setupGoogleSignIn();
+}
+
+function openCareSafetyModal() {
+    const familyAccess = document.getElementById("profile-family-access");
+    const emergencyAccess = document.getElementById("profile-emergency-access");
+    if (familyAccess) familyAccess.open = true;
+    if (emergencyAccess) emergencyAccess.hidden = String(currentUser?.role || "").toUpperCase() !== "PATIENT";
+    prefillPendingCaregiverEmail();
+    openModal("modal-care-safety");
+    void loadCaregiverSupport();
+    if (emergencyAccess?.open && !emergencyAccess.hidden) void loadEmergencySettings();
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -11295,7 +11280,7 @@ const ONBOARDING_STEPS = [
     },
     {
         title:  "Your Profile",
-        desc:   "Click your avatar to access Profile Settings, Notification Preferences, Help, and Security.",
+        desc:   "Click your avatar for Profile Settings, Privacy & Security, Notification Preferences, Care & Safety, Help, and Sign Out.",
         target: "#nav-user-avatar",
         pos:    "bottom",
     },

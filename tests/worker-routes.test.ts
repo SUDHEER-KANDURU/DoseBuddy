@@ -32,7 +32,8 @@ class RouteDbAdapter {
   reportMedications: any[] = [{ id: 7, name: "Current med", dosage: "5mg", instructions: "After food", start_date: "2020-01-01", end_date: null, scheduled_times: "08:00,20:00" }];
   reportTodayRows: any[] = [{ id: 7, name: "Current med", dosage: "5mg", instructions: "After food", scheduled_time: "08:00" }, { id: 7, name: "Current med", dosage: "5mg", instructions: "After food", scheduled_time: "20:00" }];
   reportTodayLogs: any[] = [];
-  adherenceCounts = { total: 2, taken: 1, missed: 1, skipped: 0, missedToday: 0, missedThisWeek: 1, missedThisMonth: 1 };
+  adherenceCounts = { total: 2, taken: 1, missed: 1, skipped: 0 };
+  missedWindows = { missedToday: 0, missedThisWeek: 2, missedThisMonth: 5 };
   pendingCount = 1;
   reportTodayOccurrences: any[] = [];
   reportSymptoms: any[] = [];
@@ -99,6 +100,7 @@ class RouteDbAdapter {
     if (statement.includes("FROM dose_occurrences WHERE user_id=? AND local_date=?") && statement.includes("AS scheduled_time")) return [this.reportTodayOccurrences, undefined];
     if (statement.includes("FROM intake_logs l LEFT JOIN medications")) return [this.reportDoseRows, undefined];
     if (statement.includes("COUNT(*) AS total") && statement.includes("FROM intake_logs WHERE marker_user_id=?")) return [[this.adherenceCounts], undefined];
+    if (statement.includes("SUM(date=? AND status='MISSED') AS missedToday")) return [[this.missedWindows], undefined];
     if (statement.includes("COUNT(*) AS pending FROM dose_occurrences")) return [[{ pending: this.pendingCount }], undefined];
     if (statement.includes("FROM streak_dose_history h LEFT JOIN dose_occurrences")) return [this.reportArchiveRows, undefined];
     if (statement.includes("FROM streak_legacy_evidence h LEFT JOIN intake_logs")) return [[], undefined];
@@ -258,6 +260,10 @@ test("adherence stats include the field names consumed by History and Analytics"
   assert.equal(stats.pendingDoses, 1);
   assert.equal(stats.totalDoses, 3);
   assert.equal(stats.adherencePercentage, 50);
+  assert.equal(stats.missedThisMonth, 5);
+  const filtered = await worker.fetch(authorized("/api/logs/adherence/stats/1?days=7", accessToken), env(db));
+  assert.equal(filtered.status, 200);
+  assert.equal((await filtered.json() as any).missedThisMonth, 5, "fixed windows do not shrink to the selected range");
 });
 
 test("quick symptom logging lists only the authenticated patient's three newest entries", async () => {

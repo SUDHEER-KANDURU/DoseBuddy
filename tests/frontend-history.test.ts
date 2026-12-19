@@ -35,7 +35,7 @@ function historyHarness() {
   const subtitle = fakeElement();
   const empty = { ...fakeElement(), querySelector: (selector: string) => selector === ".history-empty-title" ? title : subtitle };
   const fields = new Map<string, any>([["history-body", tbody], ["history-empty", empty]]);
-  for (const id of ["hist-taken-count", "hist-missed-count", "hist-pending-count", "hist-adherence-pct"]) fields.set(id, fakeElement());
+  for (const id of ["hist-taken-count", "hist-missed-count", "hist-skipped-count", "hist-pending-count", "hist-adherence-pct"]) fields.set(id, fakeElement());
   const history = deferred<any>();
   const stats = deferred<any>();
   const context: any = {
@@ -58,9 +58,10 @@ test("history replaces skeletons with real rows without waiting for stats", asyn
   assert.equal(h.tbody.children.length, 1);
   assert.equal(h.tbody.children[0].children[4].children[0].textContent, "TAKEN");
   assert.equal(h.empty.style.display, "none");
-  h.stats.resolve({ takenDoses: 1, adherencePercentage: 100 });
+  h.stats.resolve({ takenDoses: 1, skipped: 2, adherencePercentage: 33.3 });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.fields.get("hist-taken-count").textContent, 1);
+  assert.equal(h.fields.get("hist-skipped-count").textContent, 2);
 });
 
 test("history clears skeletons on empty response and failure, then restores empty copy", async () => {

@@ -5679,13 +5679,18 @@ const worker = {
              COUNT(*) AS total,
              SUM(status='TAKEN') AS taken,
              SUM(status='MISSED') AS missed,
-             SUM(status='SKIPPED') AS skipped,
-             SUM(date=? AND status='MISSED') AS missedToday,
-             SUM(date>=? AND status='MISSED') AS missedThisWeek,
-             SUM(date>=? AND status='MISSED') AS missedThisMonth
+             SUM(status='SKIPPED') AS skipped
            FROM intake_logs WHERE marker_user_id=? ${filter}`,
-          days > 0 ? [today, addLocalDays(today, -6), addLocalDays(today, -29), target.id, addLocalDays(today, -(days - 1))] : [today, addLocalDays(today, -6), addLocalDays(today, -29), target.id]
+          days > 0 ? [target.id, addLocalDays(today, -(days - 1))] : [target.id]
         );
+
+        // These named calendar windows do not change with the Analytics tab.
+        const [missedWindows] = await query<Json[]>(env,
+          `SELECT SUM(date=? AND status='MISSED') AS missedToday,
+                  SUM(date>=? AND status='MISSED') AS missedThisWeek,
+                  SUM(status='MISSED') AS missedThisMonth
+           FROM intake_logs WHERE marker_user_id=? AND date>=? AND date<=?`,
+          [today, addLocalDays(today, -6), target.id, addLocalDays(today, -29), today]);
 
         const total = Number(counts[0]?.total || 0);
         const taken = Number(counts[0]?.taken || 0);
@@ -5730,14 +5735,14 @@ const worker = {
           // The existing History and Analytics views consume the DTO field names
           // also used by the former Java backend. Keep the short names for other
           // clients, and expose both shapes from the same calculated values.
-          totalDoses: total + pending,
+          totalDoses: taken + missed + skipped + pending,
           takenDoses: taken,
           missedDoses: missed,
           pendingDoses: pending,
           adherencePercentage,
-          missedToday: Number(counts[0]?.missedToday || 0),
-          missedThisWeek: Number(counts[0]?.missedThisWeek || 0),
-          missedThisMonth: Number(counts[0]?.missedThisMonth || 0),
+          missedToday: Number(missedWindows[0]?.missedToday || 0),
+          missedThisWeek: Number(missedWindows[0]?.missedThisWeek || 0),
+          missedThisMonth: Number(missedWindows[0]?.missedThisMonth || 0),
           mostMissedMedicine: mostMissedRows[0]?.name || "-",
           mostMissedCount: Number(mostMissedRows[0]?.count || 0)
         });
