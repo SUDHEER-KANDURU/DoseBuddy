@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $repository = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$checks = @('auth', 'dose', 'emergency', 'report', 'stock', 'streak', 'symptom')
+$checks = @('auth', 'dose', 'emergency', 'report', 'stock', 'streak', 'symptom', 'water')
 $previousPassword = [Environment]::GetEnvironmentVariable('DOSEBUDDY_LOCAL_MYSQL_PASSWORD', 'Process')
 $secret = Read-Host 'Enter LOCAL MySQL root password for 127.0.0.1:3306 only (input hidden)' -AsSecureString
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)

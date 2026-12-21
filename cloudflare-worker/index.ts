@@ -16,6 +16,7 @@ import { archiveMedicationDoses } from "./streak-history.ts";
 import { consumeOtp, createRegistrationTicket, issueOtp, normalizedEmail, recordOtpProbe, validRegistrationTicket, verifyGoogle, type AuthConfig } from "./auth-upgrade.ts";
 import { emailProviderReady, selectedEmailProvider } from "./email-provider.ts";
 import { MailDeliveryError } from "./gmail-smtp.ts";
+import { DEFAULT_WATER_GOAL_ML, waterAmount, waterGoal, waterLocalDate, waterReminderSlot, validWaterTime } from "./water-tracker.ts";
 
 export interface Env extends AuthConfig {
   HYPERDRIVE: Hyperdrive;
@@ -30,6 +31,7 @@ export interface Env extends AuthConfig {
   VAPID_PRIVATE_KEY?: string;
   VAPID_EMAIL?: string;
   GOOGLE_PLACES_API_KEY?: string;
+  WATER_STARTING_GOAL_ML?: string;
   /** Test-only database adapter; Cloudflare bindings never provide this property. */
   TEST_DB_FACTORY?: () => Promise<any>;
 }
@@ -288,6 +290,42 @@ function optionalTableMissing(error: unknown, table: string) {
   // Require the specific table name to appear, bounded so e.g. "medications"
   // never matches a message about "push_delivery_attempts".
   return new RegExp(`[.'\`]${table}['\`]`, "i").test(message) || new RegExp(`\\b${table}\\b`, "i").test(message);
+}
+
+function waterSchemaMissing(error: unknown) {
+  return ["water_intake_entries", "water_intake_preferences", "water_reminder_dispatches"]
+    .some(table => optionalTableMissing(error, table));
+}
+
+function waterStartingGoal(env: Env): number {
+  return waterGoal(Number(env.WATER_STARTING_GOAL_ML)) ?? DEFAULT_WATER_GOAL_ML;
+}
+
+function waterPreferences(row: Json | undefined, env: Env) {
+  return {
+    dailyGoalMl: row ? Number(row.daily_goal_ml) : waterStartingGoal(env),
+    clinicianLimit: Boolean(row?.clinician_limit),
+    remindersEnabled: Boolean(row?.reminders_enabled),
+    intervalMinutes: row ? Number(row.interval_minutes) : 180,
+    wakeStart: String(row?.wake_start ?? "07:00").slice(0, 5),
+    wakeEnd: String(row?.wake_end ?? "21:00").slice(0, 5),
+    quietStart: String(row?.quiet_start ?? "21:00").slice(0, 5),
+    quietEnd: String(row?.quiet_end ?? "07:00").slice(0, 5),
+    pausedLocalDate: row?.paused_local_date ? safeIsoDate(row.paused_local_date) : null
+  };
+}
+
+async function waterSnapshot(env: Env, userId: number, localDate: string, zone: string) {
+  const [[preferences], [entries], [totals]] = await Promise.all([
+    query<Json[]>(env, "SELECT * FROM water_intake_preferences WHERE user_id=?", [userId]),
+    query<Json[]>(env, `SELECT id,amount_ml AS amountMl,request_id AS requestId,DATE_FORMAT(logged_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS loggedAt,
+      DATE_FORMAT(local_date,'%Y-%m-%d') AS localDate,time_zone AS timeZone
+      FROM water_intake_entries WHERE user_id=? AND local_date=? ORDER BY logged_at DESC,id DESC LIMIT 30`, [userId, localDate]),
+    query<Json[]>(env, "SELECT COALESCE(SUM(amount_ml),0) AS totalMl FROM water_intake_entries WHERE user_id=? AND local_date=?", [userId, localDate])
+  ]);
+  const totalMl = Number(totals[0]?.totalMl || 0);
+  return { localDate, timeZone: zone, totalMl, entries, preferences: waterPreferences(preferences[0], env),
+    suggestedGoalMl: waterStartingGoal(env), goalCustomized: Boolean(preferences[0]) };
 }
 
 // True when a notification-era COLUMN the delete/mark paths touch is absent on a
@@ -3313,6 +3351,92 @@ const worker = {
         } finally { await db.end(); }
       }
 
+      if (path.startsWith("/api/water/")) {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Water tracking is available to patients only" }, 403);
+        const zone = canonicalTimeZone(actor.time_zone);
+        if (!zone) return json({ message: "Set your account time zone before tracking water" }, 409);
+        const localDate = waterLocalDate(new Date(), zone)!;
+        try {
+          if (path === "/api/water/today" && request.method === "GET")
+            return json(await waterSnapshot(env, actor.id, localDate, zone));
+
+          if (path === "/api/water/history" && request.method === "GET") {
+            const days = Number(url.searchParams.get("days") ?? 7);
+            if (!Number.isInteger(days) || days < 1 || days > 30) return json({ message: "Choose 1 to 30 days" }, 400);
+            const [rows] = await query<Json[]>(env,
+              `SELECT DATE_FORMAT(local_date,'%Y-%m-%d') AS localDate,SUM(amount_ml) AS totalMl,COUNT(*) AS entryCount
+               FROM water_intake_entries WHERE user_id=? AND local_date BETWEEN DATE_SUB(?,INTERVAL ? DAY) AND ?
+               GROUP BY local_date ORDER BY local_date DESC`, [actor.id, localDate, days - 1, localDate]);
+            return json({ days: rows.map(row => ({ localDate: row.localDate, totalMl: Number(row.totalMl), entryCount: Number(row.entryCount) })) });
+          }
+
+          if (path === "/api/water/entries" && request.method === "POST") {
+            const { body, error } = await requestBody(request);
+            if (error) return json({ message: "Invalid request" }, 400);
+            const amount = waterAmount(body.amountMl);
+            if (!amount) return json({ message: "Enter a whole amount from 1 to 2000 ml" }, 400);
+            if (typeof body.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.requestId))
+              return json({ message: "A valid request ID is required" }, 400);
+            const now = new Date();
+            const entryDate = waterLocalDate(now, zone)!;
+            const [result] = await query<Json>(env,
+              `INSERT IGNORE INTO water_intake_entries (user_id,amount_ml,logged_at,local_date,time_zone,request_id)
+               VALUES (?,?,?,?,?,?)`,
+              [actor.id, amount, mysqlUtcDateTime(now), entryDate, zone, body.requestId]);
+            const [saved] = await query<Json[]>(env, "SELECT id,amount_ml FROM water_intake_entries WHERE request_id=? AND user_id=?", [body.requestId, actor.id]);
+            if (!saved.length) throw new Error("Water entry could not be stored");
+            if (Number(saved[0]?.amount_ml) !== amount) return json({ message: "This request ID was used for another amount" }, 409);
+            return json({ entryId: Number(saved[0].id), duplicate: Number(result.affectedRows) !== 1,
+              state: await waterSnapshot(env, actor.id, entryDate, zone) }, Number(result.affectedRows) === 1 ? 201 : 200);
+          }
+
+          const waterDelete = path.match(/^\/api\/water\/entries\/(\d+)$/);
+          if (waterDelete && request.method === "DELETE") {
+            const id = Number(waterDelete[1]);
+            if (!Number.isSafeInteger(id) || id < 1) return json({ message: "Invalid entry" }, 400);
+            const db = await getDbConnection(env);
+            try {
+              await db.beginTransaction();
+              const [latest] = await query<Json[]>(db, "SELECT id FROM water_intake_entries WHERE user_id=? ORDER BY logged_at DESC,id DESC LIMIT 1 FOR UPDATE", [actor.id]);
+              if (!latest.length) { await db.commit(); return json({ message: "No water entry to undo" }, 404); }
+              if (Number(latest[0].id) !== id) { await db.commit(); return json({ message: "Only the latest entry can be undone" }, 409); }
+              await query(db, "DELETE FROM water_intake_entries WHERE id=? AND user_id=?", [id, actor.id]);
+              await db.commit();
+            } catch (error) { await db.rollback(); throw error; }
+            finally { await db.end(); }
+            return json({ removed: true, state: await waterSnapshot(env, actor.id, waterLocalDate(new Date(), zone)!, zone) });
+          }
+
+          if (path === "/api/water/preferences" && request.method === "PUT") {
+            const { body, error } = await requestBody(request);
+            if (error) return json({ message: "Invalid request" }, 400);
+            if (typeof body.clinicianLimit !== "boolean" || typeof body.remindersEnabled !== "boolean")
+              return json({ message: "Invalid reminder setting" }, 400);
+            const goal = waterGoal(body.dailyGoalMl, body.clinicianLimit);
+            if (!goal) return json({ message: body.clinicianLimit ? "Enter a clinician limit from 50 to 6000 ml" : "Choose a goal from 250 to 6000 ml" }, 400);
+            if (body.clinicianLimit && body.remindersEnabled) return json({ message: "Water reminders stay off with a clinician fluid limit" }, 400);
+            const interval = body.intervalMinutes;
+            if (![60, 120, 180, 240].includes(interval)) return json({ message: "Choose a valid reminder interval" }, 400);
+            const times = [body.wakeStart, body.wakeEnd, body.quietStart, body.quietEnd];
+            if (!times.every(validWaterTime) || body.wakeStart >= body.wakeEnd)
+              return json({ message: "Choose valid waking and quiet hours" }, 400);
+            if (typeof body.pauseToday !== "boolean") return json({ message: "Invalid pause setting" }, 400);
+            await query(env,
+              `INSERT INTO water_intake_preferences
+                (user_id,daily_goal_ml,clinician_limit,reminders_enabled,interval_minutes,wake_start,wake_end,quiet_start,quiet_end,paused_local_date)
+               VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE daily_goal_ml=VALUES(daily_goal_ml),clinician_limit=VALUES(clinician_limit),
+                reminders_enabled=VALUES(reminders_enabled),interval_minutes=VALUES(interval_minutes),wake_start=VALUES(wake_start),
+                wake_end=VALUES(wake_end),quiet_start=VALUES(quiet_start),quiet_end=VALUES(quiet_end),paused_local_date=VALUES(paused_local_date)`,
+              [actor.id, goal, body.clinicianLimit ? 1 : 0, body.remindersEnabled ? 1 : 0, interval,
+                body.wakeStart, body.wakeEnd, body.quietStart, body.quietEnd, body.pauseToday ? localDate : null]);
+            return json({ state: await waterSnapshot(env, actor.id, localDate, zone) });
+          }
+        } catch (error) {
+          if (waterSchemaMissing(error)) return json({ message: "Water tracking is awaiting database setup" }, 503);
+          throw error;
+        }
+      }
+
       if (path === "/api/quick-symptoms" && (request.method === "GET" || request.method === "POST")) {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Only patients can manage their symptom records" }, 403);
         try {
@@ -6089,6 +6213,57 @@ const worker = {
     catch (error) { console.error("[DoseBuddy Cron] Missed-dose processing failed:", error instanceof Error ? error.message : "unknown"); }
     try { await this.processEmergencyRetries(env); }
     catch (error) { console.error("[DoseBuddy Cron] Emergency retry processing failed:", error instanceof Error ? error.message : "unknown"); }
+    try { await this.processWaterReminders(env, now); }
+    catch (error) { console.error("[DoseBuddy Cron] Water reminders unavailable", error instanceof Error ? error.message : "unknown"); }
+  },
+
+  async processWaterReminders(env: Env, now: Date): Promise<void> {
+    if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.VAPID_EMAIL) return;
+    let candidates: Json[];
+    try {
+      [candidates] = await query<Json[]>(env,
+        `SELECT p.user_id,p.daily_goal_ml,p.clinician_limit,p.reminders_enabled,p.interval_minutes,
+           TIME_FORMAT(p.wake_start,'%H:%i') AS wake_start,TIME_FORMAT(p.wake_end,'%H:%i') AS wake_end,
+           TIME_FORMAT(p.quiet_start,'%H:%i') AS quiet_start,TIME_FORMAT(p.quiet_end,'%H:%i') AS quiet_end,
+           DATE_FORMAT(p.paused_local_date,'%Y-%m-%d') AS paused_local_date,u.time_zone
+         FROM water_intake_preferences p JOIN users u ON u.id=p.user_id
+         WHERE p.reminders_enabled=1 AND p.clinician_limit=0 AND u.time_zone IS NOT NULL
+         ORDER BY p.user_id`);
+    } catch (error) { if (waterSchemaMissing(error)) return; throw error; }
+    for (const row of candidates) {
+      const due = waterReminderSlot(now, row.time_zone, {
+        remindersEnabled: Boolean(row.reminders_enabled), clinicianLimit: Boolean(row.clinician_limit),
+        pausedLocalDate: row.paused_local_date, intervalMinutes: Number(row.interval_minutes),
+        wakeStart: row.wake_start, wakeEnd: row.wake_end, quietStart: row.quiet_start, quietEnd: row.quiet_end
+      });
+      if (!due) continue;
+      try {
+        const [[total], [subscriptions]] = await Promise.all([
+          query<Json[]>(env, "SELECT COALESCE(SUM(amount_ml),0) AS totalMl FROM water_intake_entries WHERE user_id=? AND local_date=?", [row.user_id, due.localDate]),
+          query<Json[]>(env, "SELECT id,subscription_data FROM push_subscriptions WHERE user_id=? AND active=1", [row.user_id])
+        ]);
+        if (Number(total[0]?.totalMl || 0) >= Number(row.daily_goal_ml)) continue;
+        for (const subscription of subscriptions) {
+          const [claim] = await query<Json>(env,
+            `INSERT IGNORE INTO water_reminder_dispatches (user_id,subscription_id,local_date,local_time)
+             SELECT p.user_id,?,?,? FROM water_intake_preferences p
+             WHERE p.user_id=? AND p.reminders_enabled=1 AND p.clinician_limit=0 AND (p.paused_local_date IS NULL OR p.paused_local_date<>?)`,
+            [subscription.id, due.localDate, due.slot, row.user_id, due.localDate]);
+          if (Number(claim.affectedRows) !== 1) continue;
+          let outcome = "UNCERTAIN";
+          try {
+            const result = await sendWebPush(JSON.parse(subscription.subscription_data) as PushSubscriptionData,
+              { title: "Water reminder", body: "Log water if it fits your personal hydration plan.",
+                tag: `dosebuddy-water-${due.localDate}-${due.slot}`,
+                data: { type: "water-reminder", url: "/" } }, vapidConfig(env), undefined, { ttl: 300 });
+            outcome = result.ok ? "SENT" : "FAILED";
+            if (result.expired) await query(env, "UPDATE push_subscriptions SET active=0 WHERE id=?", [subscription.id]);
+          } catch { /* A sent push can have an uncertain result; never retry it automatically. */ }
+          await query(env, "UPDATE water_reminder_dispatches SET outcome=? WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?",
+            [outcome, row.user_id, subscription.id, due.localDate, due.slot]);
+        }
+      } catch (error) { if (!waterSchemaMissing(error)) console.warn("[Water] Reminder processing failed"); }
+    }
   },
 
   async processEmergencyRetries(env: Env): Promise<void> {

@@ -4,6 +4,7 @@ import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
 import { wallTimeToIso, formatWallDateTime } from "./symptom-time.js";
+import { createWaterTracker } from "./water-tracker-ui.js";
 
 const API_BASE = resolveApiBase(typeof window !== "undefined" ? window.APP_CONFIG : undefined);
 const DELETE_ICON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>';
@@ -220,6 +221,7 @@ function _handleAuthExpiry() {
 }
 
 let currentUser = null;
+const waterTracker = createWaterTracker({ apiBase: API_BASE, authFetch, getUser: () => currentUser, enablePush: () => enableDoseBuddyPush(), openModal, closeModal });
 let logs = [];
 let medsCache = [];
 let medsCacheDate = null;
@@ -685,7 +687,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showAppViews();
         switchView("dashboard-view");
         setThemeToggleVisible(true);
-        syncBrowserTimeZone();
+        syncBrowserTimeZone().then(() => waterTracker.load(true)).catch(error => console.warn("Water card refresh failed", error));
         fetchFullProfile(currentUser.id).then(fresh => {
             if (fresh) {
                 currentUser = { ...currentUser, ...fresh };
@@ -1928,7 +1930,7 @@ function completeLoginFromResponse(user) {
 
     currentUser = user;
     saveToLS(LS_CURRENT_USER_KEY, currentUser);
-    syncBrowserTimeZone();
+    syncBrowserTimeZone().then(() => waterTracker.load(true)).catch(error => console.warn("Water card refresh failed", error));
 
     // Load this user's persisted in-app notifications and refresh the badge
     loadNotifStore(currentUser.id);
@@ -3057,6 +3059,7 @@ function isMedicationActiveToday(med, todayStr) {
 async function renderDashboard() {
     if (!currentUser) return;
     refreshQuickSymptomSection();
+    waterTracker.load().catch(error => console.warn("Water card could not load", error));
     const renderId = ++_dashboardRenderId;
 
 
@@ -10627,6 +10630,8 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function openNotifPrefsModal() {
+    const waterRow = document.getElementById("notif-water-row");
+    if (waterRow) waterRow.hidden = currentUser?.role?.toUpperCase() !== "PATIENT";
     const saved = loadFromLS(NOTIF_PREFS_KEY, {
         "medicine-reminders": true,
         "missed-alerts":      true,
@@ -10672,6 +10677,13 @@ document.addEventListener("DOMContentLoaded", () => {
             const isOn = btn.classList.toggle("active");
             btn.setAttribute("aria-checked", String(isOn));
         });
+    });
+
+    waterTracker.init();
+    document.getElementById("notif-water-settings-btn")?.addEventListener("click", () => {
+        closeModal("modal-notif");
+        switchView("dashboard-view");
+        waterTracker.openSettings();
     });
 
     document.getElementById("notif-save-btn")?.addEventListener("click", async () => {

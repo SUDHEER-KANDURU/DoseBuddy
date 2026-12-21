@@ -21,6 +21,7 @@
 
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="responsive.css">
+    <link rel="stylesheet" href="water-tracker.css">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
     <link rel="stylesheet" href="auth.css">
     <script defer src="vendor/leaflet/leaflet.js"></script>
@@ -967,6 +968,46 @@
                     <button class="btn btn-secondary quick-symptom-add" type="button" data-open-quick-symptom aria-haspopup="dialog" aria-controls="quick-symptom-modal">+ Log Symptom</button>
                 </div>
                 <div id="quick-symptom-recent-content" aria-live="polite" aria-busy="false"></div>
+            </section>
+
+            <section id="water-card" class="card water-card" aria-labelledby="water-title">
+                <div class="card-header water-header">
+                    <div class="water-title-wrap"><span class="water-icon" aria-hidden="true">💧</span><div>
+                        <h2 class="card-title" id="water-title">Water Intake</h2>
+                        <p class="card-subtitle">Stay hydrated throughout your day</p>
+                    </div></div>
+                    <div class="water-header-actions"><span id="water-reminder-badge" class="water-reminder-badge">Reminders off</span>
+                        <button id="water-settings-open" class="water-settings-open" type="button" aria-label="Water settings" title="Water settings" aria-haspopup="dialog" aria-controls="water-settings-modal" disabled><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"/><path d="M19.4 15.1a1.8 1.8 0 0 0 .36 1.98l.07.07-2.68 2.68-.07-.07a1.8 1.8 0 0 0-1.98-.36 1.8 1.8 0 0 0-1.1 1.66V21h-3.8v-.11a1.8 1.8 0 0 0-1.1-1.66 1.8 1.8 0 0 0-1.98.36l-.07.07-2.68-2.68.07-.07a1.8 1.8 0 0 0 .36-1.98A1.8 1.8 0 0 0 3.14 14H3v-3.8h.14A1.8 1.8 0 0 0 4.8 9.1a1.8 1.8 0 0 0-.36-1.98l-.07-.07 2.68-2.68.07.07a1.8 1.8 0 0 0 1.98.36A1.8 1.8 0 0 0 10.2 3.14V3H14v.14a1.8 1.8 0 0 0 1.1 1.66 1.8 1.8 0 0 0 1.98-.36l.07-.07 2.68 2.68-.07.07a1.8 1.8 0 0 0-.36 1.98 1.8 1.8 0 0 0 1.66 1.1H21V14h-.14a1.8 1.8 0 0 0-1.66 1.1Z"/></svg></button>
+                    </div>
+                </div>
+                <div class="water-body" aria-busy="true">
+                    <div class="water-visual" role="img" aria-label="Water glass, 0 percent of daily goal">
+                        <div class="water-glass"><div id="water-fill" class="water-fill"><div class="water-wave"></div></div><span class="water-glass-shine"></span></div>
+                        <span id="water-glass-percent" class="water-glass-percent">0%</span>
+                    </div>
+                    <div class="water-details">
+                        <p class="water-overline">TODAY'S WATER</p>
+                        <p class="water-amount"><strong id="water-total">— ml</strong><span> / <span id="water-goal">— ml</span></span></p>
+                        <p id="water-goal-source" class="water-goal-source"></p>
+                        <div class="water-progress" role="progressbar" aria-label="Daily water goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="water-progress-fill"></span></div>
+                        <p id="water-progress-text" class="water-progress-text">Loading daily progress…</p>
+                        <p id="water-remaining" class="water-remaining"></p>
+                        <div class="water-actions" aria-label="Log water">
+                            <button type="button" data-water-add="150">+150 ml</button>
+                            <button type="button" data-water-add="250" class="water-default-action">+250 ml</button>
+                            <button type="button" data-water-add="350">+350 ml</button>
+                            <button type="button" data-water-add="500">+500 ml</button>
+                            <button type="button" id="water-custom-open">Custom</button>
+                        </div>
+                        <form id="water-custom-form" class="water-custom-form" hidden>
+                            <label for="water-custom-amount">Amount in ml</label><input id="water-custom-amount" type="number" min="1" max="2000" step="1" inputmode="numeric" required>
+                            <button type="submit">Add water</button><button type="button" id="water-custom-cancel">Cancel</button>
+                        </form>
+                        <div class="water-secondary-actions"><button type="button" id="water-undo" disabled>Undo last entry</button><button type="button" id="water-refresh">Refresh</button></div>
+                        <p id="water-status" class="water-status" role="status" aria-live="polite">Loading your water records…</p>
+                    </div>
+                </div>
+                <details id="water-history" class="water-history"><summary>Last 7 days</summary><div id="water-history-content">Open to load history.</div></details>
             </section>
 
             <div class="streak-gamification-row" id="streak-panel">
@@ -2532,6 +2573,35 @@
 </div>
 <div id="modal-backdrop" class="modal-backdrop" aria-hidden="true"></div>
 
+<div id="water-settings-modal" class="modal water-settings" role="dialog" aria-modal="true" aria-labelledby="water-settings-title" aria-hidden="true">
+    <div class="modal-box water-settings-box">
+        <div class="modal-header"><div class="modal-header-icon water-settings-icon" aria-hidden="true">💧</div><div><h2 class="modal-title" id="water-settings-title">Water settings</h2><p class="modal-subtitle">Daily goal and optional reminders</p></div><button class="modal-close" type="button" data-modal="water-settings-modal" aria-label="Close water settings">&times;</button></div>
+        <form id="water-settings-form" class="water-settings-form">
+            <div class="modal-body">
+                <p class="water-guidance">Your hydration needs vary. Adjust your goal to your personal needs or clinician's advice.</p>
+                <div class="modal-section-label">Daily goal</div>
+                <div class="water-settings-grid">
+                    <label for="water-goal-input">Daily goal or clinician limit (ml)<input id="water-goal-input" type="number" min="250" max="6000" step="1" required></label>
+                    <button type="button" id="water-reset-goal">Use starting estimate</button>
+                </div>
+                <label class="water-check"><input id="water-clinician-limit" type="checkbox"><span>I have a clinician-provided fluid limit. Keep water reminders off.</span></label>
+                <div class="modal-section-label">Reminders</div>
+                <label class="water-check"><input id="water-reminders-enabled" type="checkbox"><span>Enable water reminders</span></label>
+                <div class="water-settings-grid">
+                    <label for="water-interval">Remind every<select id="water-interval"><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option></select></label>
+                    <label for="water-wake-start">Wake from<input id="water-wake-start" type="time" required></label>
+                    <label for="water-wake-end">Wake until<input id="water-wake-end" type="time" required></label>
+                    <label for="water-quiet-start">Quiet from<input id="water-quiet-start" type="time" required></label>
+                    <label for="water-quiet-end">Quiet until<input id="water-quiet-end" type="time" required></label>
+                </div>
+                <label class="water-check"><input id="water-pause-today" type="checkbox"><span>Pause reminders for today</span></label>
+                <p id="water-settings-status" class="water-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="modal-btn-secondary" data-modal="water-settings-modal">Cancel</button><button type="submit" class="modal-btn-primary water-save">Save settings</button></div>
+        </form>
+    </div>
+</div>
+
 <!-- Past Conversations Modal (DoseBuddy Signature Cream Style) -->
 <div id="past-chats-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="past-chats-modal-title">
     <div class="modal-box modal-box-sm ai-past-chats-box">
@@ -2694,6 +2764,7 @@
                 <div class="pref-row"><div class="pref-info"><p class="pref-title">Medicine Reminders</p><p class="pref-desc">Get notified when it is time to take your medicine</p></div><button class="toggle-switch active" data-pref="medicine-reminders" role="switch" aria-checked="true"><span class="toggle-knob"></span></button></div>
                 <div class="pref-row"><div class="pref-info"><p class="pref-title">Missed Dose Alerts</p><p class="pref-desc">Alert when a scheduled dose is missed</p></div><button class="toggle-switch active" data-pref="missed-alerts" role="switch" aria-checked="true"><span class="toggle-knob"></span></button></div>
                 <div class="pref-row"><div class="pref-info"><p class="pref-title">Daily Summary</p><p class="pref-desc">Receive a daily adherence summary</p></div><button class="toggle-switch" data-pref="daily-summary" role="switch" aria-checked="false"><span class="toggle-knob"></span></button></div>
+                <div id="notif-water-row" class="pref-row"><div class="pref-info"><p class="pref-title">Water Reminders</p><p class="pref-desc">Optional reminders with separate timing and quiet hours</p></div><button id="notif-water-settings-btn" class="modal-btn-secondary" type="button">Configure</button></div>
             </div>
             <div class="modal-section-label">Channels</div>
             <div class="pref-list">
