@@ -3213,3 +3213,56 @@ body.view-ai #ai-view > .ai-emergency-panel:not([hidden]) { flex: 0 1 auto; min-
   #schedule-table tbody td:nth-child(6) .action-btn-snooze,
   #schedule-table tbody td:nth-child(6) .snooze-select { min-height: 30px; }
 }
+
+/* Keep native select controls consistent across dashboard, modals, and generated forms.
+   The browser owns the opened options window; color-scheme and option colors
+   prevent a light system menu from appearing over the dark app. */
+body select {
+  border-radius: var(--radius-full) !important;
+  color-scheme: light;
+  cursor: pointer;
+}
+body.dark-mode select { color-scheme: dark; }
+body select option, body select optgroup {
+  background-color: var(--surface);
+  color: var(--text-primary);
+}
+body.dark-mode select option, body.dark-mode select optgroup {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+/* Chrome and other supporting browsers can render a styled, accessible
+   picker. Unsupported browsers retain the native themed select above. */
+@supports (appearance: base-select) {
+  body select:not([multiple]):not([size]),
+  body select:not([multiple]):not([size])::picker(select) {
+    appearance: base-select;
+  }
+  body select:not([multiple]):not([size])::picker(select) {
+    background: var(--surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    padding: 6px;
+    max-height: min(320px, 50vh);
+    overflow-y: auto;
+  }
+  body.dark-mode select:not([multiple]):not([size])::picker(select) {
+    background: var(--bg-secondary);
+  }
+  body select:not([multiple]):not([size]) option {
+    min-height: 36px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+  }
+  body select:not([multiple]):not([size]) option:hover,
+  body select:not([multiple]):not([size]) option:focus-visible {
+    background: var(--primary-light);
+  }
+  body.dark-mode select:not([multiple]):not([size]) option:hover,
+  body.dark-mode select:not([multiple]):not([size]) option:focus-visible {
+    background: #2a3b39;
+  }
+}
