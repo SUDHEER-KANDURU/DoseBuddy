@@ -25,11 +25,13 @@ function makeDb(overrides: Record<string, any> = {}): any {
 
 const TEST_JWT_SECRET = "test-jwt-secret-32bytes-padding!!";
 
-async function makeToken(userId: number, role = "patient", patientEmail: string | null = null): Promise<string> {
+async function makeToken(userId: number, role = "patient", patientEmail: string | null = null, email = "patient@test.com"): Promise<string> {
   const enc = new TextEncoder();
   const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }))
     .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-  const claims: Record<string, unknown> = { type: "access", userId, role, exp: Math.floor(Date.now() / 1000) + 900 };
+  const now = Math.floor(Date.now() / 1000);
+  const claims: Record<string, unknown> = { type: "access", userId, role, sub: email, authVersion: 0,
+    aud: "dosebuddy:tidb:2026-12", jti: crypto.randomUUID(), iat: now, exp: now + 900 };
   if (patientEmail) claims.patientEmail = patientEmail;
   const payload = btoa(JSON.stringify(claims))
     .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
@@ -69,8 +71,8 @@ function makeWorkerDb(
   };
 }
 
-async function workerPost(path: string, body: unknown, db: any): Promise<Response> {
-  const token = await makeToken(1);
+async function workerPost(path: string, body: unknown, db: any, email = "patient@test.com"): Promise<Response> {
+  const token = await makeToken(1, "patient", null, email);
   return (worker as any).fetch(
     new Request(`https://dosebuddy.test${path}`, {
       method: "POST",
@@ -253,7 +255,7 @@ test("T9 - /api/logs/mark returns 403 when actor does not own the medication", a
   });
 
   const resp = await workerPost("/api/logs/mark",
-    { medicationId: 10, date: "2026-01-01", time: "08:00", status: "TAKEN" }, db);
+    { medicationId: 10, date: "2026-01-01", time: "08:00", status: "TAKEN" }, db, "actor@test.com");
   assert.equal(resp.status, 403, "must be 403 when actor cannot access owner's medication");
 });
 
@@ -263,17 +265,7 @@ test("T9 - /api/logs/mark returns 403 when actor does not own the medication", a
 test("T10 - /api/logs/mark returns 403 for caregiver without authorized relationship", async () => {
   // accessible() for caregivers checks actor.patient_email === target.email.
   // caregiver (id=2) has patient_email=null so accessible() returns false.
-  const enc = new TextEncoder();
-  const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }))
-    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-  const payloadObj = { type: "access", userId: 2, role: "caregiver", exp: Math.floor(Date.now() / 1000) + 900 };
-  const payload = btoa(JSON.stringify(payloadObj))
-    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-  const key = await crypto.subtle.importKey("raw", enc.encode(TEST_JWT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(`${header}.${payload}`));
-  const sigB64 = btoa(String.fromCharCode(...new Uint8Array(sig)))
-    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-  const caregiverToken = `${header}.${payload}.${sigB64}`;
+  const caregiverToken = await makeToken(2, "caregiver", null, "caregiver@test.com");
 
   const db = makeWorkerDb(2, "caregiver", "caregiver@test.com", null, (sql, values) => {
     if (sql.includes("FROM users WHERE id=?")) {

@@ -1,4 +1,4 @@
-/** Integration tests must never accept a production/Aiven URL. Keep this guard
+/** Integration tests must never accept a production URL. Keep this guard
  * centralized so adding another MySQL test cannot accidentally widen scope.
  */
 export function disposableMysqlUrl(): string | undefined {

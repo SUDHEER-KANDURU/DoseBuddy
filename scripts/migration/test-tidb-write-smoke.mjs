@@ -1,0 +1,406 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { createConnection } from 'mysql2/promise';
+import worker from '../../cloudflare-worker/index.ts';
+import { createTidbDb } from '../../cloudflare-worker/tidb-db.ts';
+import { waterReminderSlot } from '../../cloudflare-worker/water-tracker.ts';
+
+const host = 'gateway01.ap-northeast-1.prod.aws.tidbcloud.com';
+const user = '2bXkmDryt4wPNNP.root';
+const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
+const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
+const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
+const schemaHash = 'EF1C2FDD51C2DB564F17D8EB4C06CCBF7D726EBEB39CC20EAC61094F30E68BC7';
+let stage = 'preflight';
+let step = 'start';
+let native;
+let created = false;
+let password = readFileSync(0, 'utf8').replace(/\r?\n$/, '');
+
+const dateOffset = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+const assertStatus = async (response, expected, label) => {
+  assert.equal(response.status, expected, `${label} returned HTTP ${response.status}`);
+  return response;
+};
+
+try {
+  assert.ok(password && !/[\r\n]/.test(password), 'Masked password input required');
+  const ca = readFileSync(caPath);
+  assert.equal(new X509Certificate(ca).fingerprint256.replaceAll(':', '').toUpperCase(),
+    '96BCEC06264976F37460779ACF28C5A7CFE8A3C0AAE11A8FFCEE05C0BDDF08C6');
+  const source = readFileSync(sourcePath);
+  assert.equal(createHash('sha256').update(source).digest('hex').toUpperCase(), schemaHash,
+    'Reviewed schema changed; stop before creating a disposable database');
+  const statements = source.toString('utf8').replace(/^--.*$/gm, '').split(/;\s*(?:\r?\n|$)/)
+    .map(value => value.trim()).filter(Boolean);
+  assert.equal(statements.length, 32);
+  assert.ok(statements.every(value => /^CREATE TABLE IF NOT EXISTS\s+/i.test(value)));
+  const connectionOptions = { host, port: 4000, database: 'dosebuddy', user, password,
+    ssl: { ca, rejectUnauthorized: true, verifyIdentity: true, minVersion: 'TLSv1.2' },
+    connectTimeout: 10000, multipleStatements: false, timezone: 'Z', disableEval: true };
+  native = await createConnection(connectionOptions);
+  const [[identity]] = await native.query('SELECT DATABASE() AS db, VERSION() AS version');
+  const [[baseline]] = await native.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema='dosebuddy' AND table_type='BASE TABLE'");
+  assert.equal(identity.db, 'dosebuddy');
+  assert.match(String(identity.version), /TiDB/i);
+  assert.equal(native.connection.stream?.encrypted, true);
+  assert.equal(native.connection.stream?.authorized, true);
+  assert.equal(Number(baseline.n), 32);
+  console.log('TIDB_WRITE_PREFLIGHT_PASS target=dosebuddy tables=32 tls=verified');
+
+  stage = 'disposable_schema';
+  await native.query(`CREATE DATABASE \`${schema}\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`);
+  created = true;
+  await native.query(`USE \`${schema}\``);
+  for (const statement of statements) await native.query(statement);
+  const [[tableCount]] = await native.query('SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type=\'BASE TABLE\'');
+  assert.equal(Number(tableCount.n), 32);
+  console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_READY tables=32');
+
+  const url = new URL(`mysql://${host}:4000/${schema}`);
+  url.username = user;
+  // The password remains only in process memory, never in logs or a file.
+  url.password = password;
+  const testUrl = url.toString();
+  let lastDbOperation = 'none';
+  const adapter = () => {
+    const connection = createTidbDb(testUrl, undefined, schema);
+    const originalQuery = connection.query.bind(connection);
+    connection.query = async (statement, values) => {
+      const verb = /^\s*(SELECT|INSERT|UPDATE|DELETE)\b/i.exec(statement)?.[1]?.toUpperCase() ?? 'OTHER';
+      const table = /\b(?:FROM|INTO|UPDATE)\s+`?([a-z_]+)`?/i.exec(statement)?.[1] ?? 'other';
+      lastDbOperation = `${verb}_${table}`;
+      try { return await originalQuery(statement, values); }
+      catch (error) {
+        const message = String(error?.details?.message ?? error?.message ?? '');
+        const sqlCode = Number(/\b(?:ERROR\s+)?(\d{4})\s*\([0-9A-Z]{5}\)/i.exec(message)?.[1]) || 0;
+        const reason = /\bambiguous\b/i.test(message) ? 'ambiguous' :
+          /\bsyntax\b/i.test(message) ? 'syntax' :
+          /\bforeign key\b/i.test(message) ? 'foreign_key' :
+          /\bunknown column\b/i.test(message) ? 'missing_column' :
+          /\bdoesn't exist\b/i.test(message) ? 'missing_table' :
+          /\bduplicate entry\b/i.test(message) ? 'duplicate' :
+          /\b(truncat|out of range|data too long)\w*/i.test(message) ? 'data_value' : 'other';
+        console.log(`TIDB_DB_QUERY_STOP operation=${lastDbOperation} cloud_code=${Number(error?.details?.code) || 0} mysql_code=${Number(error?.errno) || 0} sql_code=${sqlCode} reason=${reason}`);
+        throw error;
+      }
+    };
+    return connection;
+  };
+  const db = adapter();
+  stage = 'driver_transactions';
+  step = 'database_identity';
+  const [identityRows] = await db.query('SELECT DATABASE() AS db');
+  assert.equal(identityRows[0].db, schema);
+  step = 'begin_commit';
+  await db.beginTransaction();
+  step = 'insert';
+  const [firstInsert] = await db.query("INSERT INTO auth_otp_rate_limits(scope,identifier_hash,window_start,request_count) VALUES ('SMOKE',?,UTC_TIMESTAMP(),1)", ['a'.repeat(64)]);
+  assert.equal(firstInsert.affectedRows, 1);
+  step = 'for_update';
+  const [locked] = await db.query("SELECT request_count FROM auth_otp_rate_limits WHERE scope='SMOKE' AND identifier_hash=? FOR UPDATE", ['a'.repeat(64)]);
+  assert.equal(Number(locked[0].request_count), 1);
+  step = 'commit';
+  await db.commit();
+  step = 'commit_visibility';
+  const [committed] = await db.query("SELECT COUNT(*) AS n FROM auth_otp_rate_limits WHERE scope='SMOKE'");
+  assert.equal(Number(committed[0].n), 1);
+  step = 'begin_rollback';
+  await db.beginTransaction();
+  step = 'rollback_insert';
+  await db.query("INSERT INTO auth_otp_rate_limits(scope,identifier_hash,window_start,request_count) VALUES ('SMOKE',?,UTC_TIMESTAMP(),1)", ['b'.repeat(64)]);
+  step = 'rollback';
+  await db.rollback();
+  step = 'rollback_visibility';
+  const [afterRollback] = await db.query("SELECT COUNT(*) AS n FROM auth_otp_rate_limits WHERE scope='SMOKE'");
+  assert.equal(Number(afterRollback[0].n), 1);
+  step = 'duplicate';
+  let duplicateError;
+  try {
+    await db.query("INSERT INTO auth_otp_rate_limits(scope,identifier_hash,window_start,request_count) SELECT scope,identifier_hash,window_start,2 FROM auth_otp_rate_limits WHERE scope='SMOKE' AND identifier_hash=?", ['a'.repeat(64)]);
+  } catch (error) { duplicateError = error; }
+  if (duplicateError) {
+    const message = String(duplicateError.details?.message ?? duplicateError.message ?? '');
+    console.log(`TIDB_DUPLICATE_DIAGNOSTIC code=${Number(duplicateError.errno) || Number(duplicateError.details?.code) || 0} mapped=${duplicateError.code === 'ER_DUP_ENTRY'} mysql1062=${/\b1062\b/.test(message)} duplicatePhrase=${/\bduplicate entry\b/i.test(message)}`);
+  }
+  assert.equal(duplicateError?.code, 'ER_DUP_ENTRY', 'duplicate key must be rejected and translated');
+  assert.equal(duplicateError?.errno, 1062);
+  await db.end();
+  console.log('TIDB_DRIVER_WRITE_PASS insert=pass duplicate=1062 for_update=pass commit=pass rollback=pass');
+
+  // Exercise a bounded real lock conflict using native TiDB sessions. It never
+  // touches application records and sends no notification.
+  stage = 'lock_conflict';
+  const lockA = await createConnection({ ...connectionOptions, database: schema });
+  const lockB = await createConnection({ ...connectionOptions, database: schema });
+  try {
+    await lockA.query('SET SESSION innodb_lock_wait_timeout=3');
+    await lockB.query('SET SESSION innodb_lock_wait_timeout=3');
+    await lockA.beginTransaction();
+    await lockA.query("SELECT request_count FROM auth_otp_rate_limits WHERE scope='SMOKE' AND identifier_hash=? FOR UPDATE", ['a'.repeat(64)]);
+    await lockB.beginTransaction();
+    let conflictCode;
+    try {
+      await lockB.query("SELECT request_count FROM auth_otp_rate_limits WHERE scope='SMOKE' AND identifier_hash=? FOR UPDATE", ['a'.repeat(64)]);
+    } catch (error) { conflictCode = Number(error.errno); }
+    assert.ok([1205, 1213].includes(conflictCode), 'TiDB did not return a recognized lock conflict');
+    console.log(`TIDB_LOCK_CONFLICT_PASS mysql_code=${conflictCode}`);
+  } finally {
+    await lockB.rollback().catch(() => {});
+    await lockA.rollback().catch(() => {});
+    await lockB.end().catch(() => {});
+    await lockA.end().catch(() => {});
+  }
+
+  stage = 'worker_flows';
+  const sent = [];
+  const runId = randomBytes(4).toString('hex');
+  const email = `smoke-${runId}@example.test`;
+  const googleEmail = `google-${runId}@example.test`;
+  const caregiverEmail = `caregiver-${runId}@example.test`;
+  const delivered = [];
+  const env = {
+    JWT_SECRET: `smoke-jwt-${randomBytes(32).toString('hex')}`,
+    OTP_HMAC_SECRET: `smoke-otp-${randomBytes(32).toString('hex')}`,
+    TEST_DB_FACTORY: async () => adapter(),
+    TEST_EMAIL_SENDER: async (address, code, purpose) => { sent.push({ address, code, purpose }); },
+    VAPID_PUBLIC_KEY: 'test-only', VAPID_PRIVATE_KEY: 'test-only', VAPID_EMAIL: 'test@example.test',
+    TEST_PUSH_SENDER: async (_subscription, payload) => {
+      delivered.push(payload);
+      return { ok: true, status: 201, expired: false, retryable: false };
+    },
+    TEST_GOOGLE_VERIFIER: async token => {
+      if (!token.startsWith('smoke:')) throw new Error('Invalid local smoke identity');
+      const address = token.slice(6);
+      return { sub: `smoke-subject:${address}`, email: address, name: 'Smoke Test' };
+    }
+  };
+  const request = (route, method = 'GET', body, bearer) => worker.fetch(new Request(`https://dosebuddy.test/api/${route}`, {
+    method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  }), env);
+  const post = (route, body, bearer) => request(route, 'POST', body, bearer);
+
+  await assertStatus(await post('auth/registration/start', { email, name: 'Smoke Test' }), 200, 'registration OTP');
+  const registrationCode = sent.find(item => item.purpose === 'REGISTER' && item.address === email)?.code;
+  assert.match(registrationCode ?? '', /^\d{6}$/);
+  const verified = await assertStatus(await post('auth/verify-email', { email, otp: registrationCode }), 200, 'OTP verification');
+  const { registrationTicket } = await verified.json();
+  const signup = await assertStatus(await post('auth/signup', { name: 'Smoke Test', email, password: 'smoke-password-1', registrationTicket, acceptedTerms: true }), 200, 'signup');
+  const registered = await signup.json();
+  assert.ok(Number.isSafeInteger(Number(registered.id)) && Number(registered.id) > 0, 'user INSERT ID');
+  await assertStatus(await post('auth/login', { email, password: 'smoke-password-1' }), 200, 'password login');
+  await assertStatus(await post('auth/google/link', { credential: `smoke:${email}`, currentPassword: 'smoke-password-1' }, registered.accessToken), 200, 'Google link');
+  await assertStatus(await post('auth/google', { credential: `smoke:${email}` }), 200, 'linked Google sign-in');
+  await assertStatus(await post('auth/google', { credential: `smoke:${googleEmail}`, acceptedTerms: true }), 200, 'new Google sign-in');
+  await assertStatus(await post('auth/forgot-password', { email }), 200, 'reset OTP');
+  const resetCode = sent.findLast(item => item.purpose === 'RESET' && item.address === email)?.code;
+  assert.match(resetCode ?? '', /^\d{6}$/);
+  await assertStatus(await post('auth/reset-password', { email, otp: resetCode, newPassword: 'smoke-password-2' }), 200, 'password reset');
+  await assertStatus(await post('auth/login', { email, password: 'smoke-password-1' }), 401, 'old password rejected');
+  const relogin = await assertStatus(await post('auth/login', { email, password: 'smoke-password-2' }), 200, 'new password login');
+  const { accessToken } = await relogin.json();
+  assert.equal(sent.length, 2, 'Only two OTPs may reach the in-memory test sender');
+  console.log('TIDB_WORKER_AUTH_PASS registration=pass otp=pass reset=pass google_signin=pass google_link=pass emails_sent=0');
+
+  const slot = new Date(Date.now() - 15 * 60000);
+  const slotDate = slot.toISOString().slice(0, 10);
+  const slotTime = slot.toISOString().slice(11, 16);
+  const medicineName = `Smoke medicine ${runId}`;
+  step = 'medicine_creation';
+  await assertStatus(await post('medications/add', { name: medicineName, dosage: '1 unit', instructions: '',
+    startDate: dateOffset(-2), endDate: dateOffset(2), times: [slotTime] }, accessToken), 200, 'medicine creation');
+  const [meds] = await adapter().query('SELECT id FROM medications WHERE user_id=? AND name=?', [registered.id, medicineName]);
+  assert.equal(meds.length, 1);
+  const medicineId = Number(meds[0].id);
+  assert.ok(Number.isSafeInteger(medicineId) && medicineId > 0, 'medicine INSERT ID');
+  step = 'dose_mark';
+  const marked = await post('logs/mark', { medicationId: medicineId, date: slotDate, time: slotTime, status: 'TAKEN' }, accessToken);
+  if (marked.status !== 200) console.log(`TIDB_DOSE_DIAGNOSTIC status=${marked.status} last_operation=${lastDbOperation}`);
+  await assertStatus(marked, 200, 'dose mark');
+  const [doses] = await adapter().query('SELECT id,state FROM dose_occurrences WHERE medication_id=? AND local_date=?', [medicineId, slotDate]);
+  assert.equal(doses.length, 1);
+  assert.equal(doses[0].state, 'TAKEN');
+  step = 'reminder_ledger';
+  const ledger = adapter();
+  await ledger.beginTransaction();
+  const [subscription] = await ledger.query('INSERT INTO push_subscriptions(user_id,endpoint,subscription_data,active) VALUES (?,?,?,0)',
+    [registered.id, `https://example.invalid/${runId}`, '{}']);
+  const [attempt] = await ledger.query("INSERT INTO push_delivery_attempts(event_id,occurrence_id,medication_id,user_id,subscription_id,attempted_at,outcome) VALUES (?,?,?,?,?,UTC_TIMESTAMP(3),'CLAIMED')",
+    [`SMOKE:${runId}`, doses[0].id, medicineId, registered.id, subscription.insertId]);
+  assert.ok(Number(attempt.insertId) > 0);
+  const [updated] = await ledger.query("UPDATE push_delivery_attempts SET outcome='RETRY',retry_count=retry_count+1,next_attempt_at=UTC_TIMESTAMP(3) WHERE id=? AND outcome='CLAIMED'", [attempt.insertId]);
+  assert.equal(updated.affectedRows, 1);
+  await ledger.commit();
+  const [reminder] = await ledger.query('SELECT outcome,retry_count FROM push_delivery_attempts WHERE id=?', [attempt.insertId]);
+  assert.equal(reminder[0].outcome, 'RETRY');
+  assert.equal(Number(reminder[0].retry_count), 1);
+  await ledger.end();
+  console.log('TIDB_WORKER_MEDICINE_PASS creation=pass dose_mark=pass reminder_state=pass pushes_sent=0');
+
+  stage = 'caregiver';
+  step = 'signup';
+  await assertStatus(await post('auth/registration/start', { email: caregiverEmail, name: 'Test Caregiver' }), 200, 'caregiver OTP');
+  const caregiverCode = sent.find(item => item.purpose === 'REGISTER' && item.address === caregiverEmail)?.code;
+  const caregiverVerified = await assertStatus(await post('auth/verify-email', { email: caregiverEmail, otp: caregiverCode }), 200, 'caregiver verification');
+  const caregiverTicket = (await caregiverVerified.json()).registrationTicket;
+  const caregiverSignup = await assertStatus(await post('auth/signup', { name: 'Test Caregiver', email: caregiverEmail,
+    password: 'smoke-password-3', role: 'CAREGIVER', registrationTicket: caregiverTicket, acceptedTerms: true }), 200, 'caregiver signup');
+  const caregiver = await caregiverSignup.json();
+  step = 'access_before_link';
+  await assertStatus(await request(`medications/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 403, 'unlinked medicine access');
+  await assertStatus(await request(`logs/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 403, 'unlinked adherence access');
+  step = 'invitation';
+  const inviteResponse = await assertStatus(await post('caregiver/invitations', { email: caregiverEmail,
+    permissions: { viewMedicationSchedule: true, viewAdherenceHistory: false, missedDoseAlerts: true }, consentGiven: true }, accessToken), 201, 'caregiver invitation');
+  const invite = await inviteResponse.json();
+  await assertStatus(await post(`caregiver/invitations/${invite.invitationId}/accept`, undefined, accessToken), 403, 'patient cannot accept');
+  await assertStatus(await post(`caregiver/invitations/${invite.invitationId}/accept`, undefined, caregiver.accessToken), 200, 'caregiver accept');
+  const [links] = await adapter().query('SELECT id,status,can_view_medication_schedule,can_view_adherence_history,receive_missed_dose_alerts FROM caregiver_relationships WHERE patient_id=? AND caregiver_user_id=?', [registered.id, caregiver.id]);
+  assert.equal(links.length, 1);
+  assert.equal(links[0].status, 'ACTIVE');
+  assert.equal(Number(links[0].can_view_medication_schedule), 1);
+  await assertStatus(await request(`medications/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 200, 'allowed medicine access');
+  await assertStatus(await request(`logs/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 403, 'denied adherence access');
+  step = 'permission_update';
+  await assertStatus(await request(`caregiver/relationships/${links[0].id}`, 'PATCH', {
+    permissions: { viewMedicationSchedule: true, viewAdherenceHistory: true, missedDoseAlerts: true }, consentGiven: true
+  }, accessToken), 200, 'permission update');
+  await assertStatus(await request(`logs/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 200, 'allowed adherence access');
+  console.log('TIDB_CAREGIVER_PASS invitation=pass linking=pass access_before=denied permission_update=pass');
+
+  stage = 'water';
+  step = 'preferences';
+  await assertStatus(await request('water/today', 'GET', undefined, caregiver.accessToken), 403, 'caregiver water restriction');
+  const preferences = { dailyGoalMl: 1800, clinicianLimit: false, remindersEnabled: true, intervalMinutes: 60,
+    wakeStart: '00:00', wakeEnd: '23:59', quietStart: '23:00', quietEnd: '23:30', pauseToday: false };
+  await assertStatus(await request('water/preferences', 'PUT', preferences, accessToken), 200, 'water preferences');
+  step = 'entry';
+  const waterRequestId = crypto.randomUUID();
+  const waterEntry = await assertStatus(await post('water/entries', { amountMl: 250, requestId: waterRequestId }, accessToken), 201, 'water entry');
+  const waterRecord = await waterEntry.json();
+  assert.equal(waterRecord.state.totalMl, 250);
+  const waterDuplicate = await assertStatus(await post('water/entries', { amountMl: 250, requestId: waterRequestId }, accessToken), 200, 'water duplicate');
+  assert.equal((await waterDuplicate.json()).duplicate, true);
+  await assertStatus(await post('water/entries', { amountMl: 300, requestId: waterRequestId }, accessToken), 409, 'water conflicting request');
+  const waterToday = await assertStatus(await request('water/today', 'GET', undefined, accessToken), 200, 'water today');
+  assert.equal((await waterToday.json()).totalMl, 250);
+  await assertStatus(await request('water/history?days=7', 'GET', undefined, accessToken), 200, 'water history');
+  await assertStatus(await request(`water/entries/${waterRecord.entryId}`, 'DELETE', undefined, accessToken), 200, 'water undo');
+  const waterAfterUndo = await assertStatus(await request('water/today', 'GET', undefined, accessToken), 200, 'water after undo');
+  assert.equal((await waterAfterUndo.json()).totalMl, 0);
+  console.log('TIDB_WATER_PASS preferences=pass create=pass duplicate=pass retrieval=pass undo=pass role_restriction=pass');
+
+  stage = 'scheduled_jobs';
+  step = 'subscription';
+  const [activeSubscription] = await adapter().query('INSERT INTO push_subscriptions(user_id,endpoint,subscription_data,active) VALUES (?,?,?,1)',
+    [registered.id, `https://example.invalid/patient-${runId}`, '{}']);
+  const [caregiverSubscription] = await adapter().query('INSERT INTO push_subscriptions(user_id,endpoint,subscription_data,active) VALUES (?,?,?,1)',
+    [caregiver.id, `https://example.invalid/caregiver-${runId}`, '{}']);
+  assert.ok(activeSubscription.insertId && caregiverSubscription.insertId);
+  step = 'due_selection';
+  const futureSlot = new Date(Date.now() + 3 * 60_000);
+  futureSlot.setUTCSeconds(0, 0);
+  const futureDate = futureSlot.toISOString().slice(0, 10);
+  const futureTime = futureSlot.toISOString().slice(11, 16);
+  const schedulerNow = new Date(futureSlot.getTime() + 30_000);
+  await assertStatus(await post('medications/add', { name: `Due ${runId}`, dosage: '1 unit', instructions: '',
+    startDate: futureDate, endDate: futureDate, times: [futureTime] }, accessToken), 200, 'scheduled medicine');
+  const [scheduledMedicine] = await adapter().query('SELECT id FROM medications WHERE user_id=? AND name=?', [registered.id, `Due ${runId}`]);
+  await worker.processDueReminders(env, schedulerNow);
+  const [dueOccurrence] = await adapter().query('SELECT id,state FROM dose_occurrences WHERE medication_id=? AND local_date=?', [scheduledMedicine[0].id, futureDate]);
+  assert.equal(dueOccurrence.length, 1);
+  assert.equal(dueOccurrence[0].state, 'PENDING');
+  const [firstClaims] = await adapter().query("SELECT id,outcome FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='REMINDER'", [dueOccurrence[0].id]);
+  assert.equal(firstClaims.length, 1);
+  assert.equal(firstClaims[0].outcome, 'SENT');
+  await worker.processDueReminders(env, schedulerNow);
+  const [[secondClaims]] = await adapter().query("SELECT COUNT(*) AS n FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='REMINDER'", [dueOccurrence[0].id]);
+  assert.equal(Number(secondClaims.n), 1, 'due reminder must not create a second delivery');
+  step = 'missed_processing';
+  // A second, older schedule exercises the real database-clock MISSED gate.
+  // Its activation is backdated inside the disposable database so a newly
+  // created test medication legitimately existed before that dose.
+  const pastSlot = new Date(Date.now() - 70 * 60_000);
+  pastSlot.setUTCSeconds(0, 0);
+  const pastDate = pastSlot.toISOString().slice(0, 10);
+  const pastTime = pastSlot.toISOString().slice(11, 16);
+  await assertStatus(await post('medications/add', { name: `Overdue ${runId}`, dosage: '1 unit', instructions: '',
+    startDate: pastDate, endDate: pastDate, times: [pastTime] }, accessToken), 200, 'overdue test medicine');
+  const [overdueMedicine] = await adapter().query('SELECT id FROM medications WHERE user_id=? AND name=?', [registered.id, `Overdue ${runId}`]);
+  await adapter().query("UPDATE activities SET created_at=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 90 MINUTE) WHERE user_id=? AND related_entity_type='MEDICATION' AND related_entity_id=? AND type='MEDICINE_ADDED'", [registered.id, overdueMedicine[0].id]);
+  await worker.processDueReminders(env, new Date(pastSlot.getTime() + 30_000));
+  const [overdueOccurrence] = await adapter().query('SELECT id,state FROM dose_occurrences WHERE medication_id=? AND local_date=?', [overdueMedicine[0].id, pastDate]);
+  assert.equal(overdueOccurrence.length, 1);
+  assert.equal(overdueOccurrence[0].state, 'PENDING');
+  const missedNow = new Date();
+  try { await worker.processMissedDoses(env, missedNow); }
+  catch (error) {
+    console.log(`TIDB_MISSED_DIAGNOSTIC phase=processor operation=${lastDbOperation} code=${typeof error?.code === 'string' && /^ER_[A-Z0-9_]+$/.test(error.code) ? error.code : 'CHECK_FAILED'}`);
+    throw error;
+  }
+  const [missedOccurrence] = await adapter().query('SELECT state FROM dose_occurrences WHERE id=?', [overdueOccurrence[0].id]);
+  console.log(`TIDB_MISSED_DIAGNOSTIC phase=state actual=${missedOccurrence[0]?.state ?? 'missing'}`);
+  assert.equal(missedOccurrence[0].state, 'MISSED');
+  const [[missedClaims]] = await adapter().query("SELECT COUNT(*) AS n FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='MISSED'", [overdueOccurrence[0].id]);
+  assert.equal(Number(missedClaims.n), 1);
+  await worker.processMissedDoses(env, missedNow);
+  const [[missedAgain]] = await adapter().query("SELECT COUNT(*) AS n FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='MISSED'", [overdueOccurrence[0].id]);
+  assert.equal(Number(missedAgain.n), 1, 'missed reminder must be idempotent');
+  step = 'water_reminder';
+  const waterNow = new Date(Date.now());
+  waterNow.setUTCDate(waterNow.getUTCDate() + 1);
+  waterNow.setUTCHours(1, 0, 0, 0);
+  assert.ok(waterReminderSlot(waterNow, 'UTC', { remindersEnabled: true, clinicianLimit: false, pausedLocalDate: null,
+    intervalMinutes: 60, wakeStart: '00:00', wakeEnd: '23:59', quietStart: '23:00', quietEnd: '23:30' }));
+  await worker.processWaterReminders(env, waterNow);
+  await worker.processWaterReminders(env, waterNow);
+  const [[waterDispatches]] = await adapter().query('SELECT COUNT(*) AS n FROM water_reminder_dispatches WHERE user_id=?', [registered.id]);
+  assert.equal(Number(waterDispatches.n), 1, 'water reminder must not duplicate');
+  step = 'emergency_retry';
+  const emergencyEventId = crypto.randomUUID();
+  await adapter().query(`INSERT INTO emergency_sharing_settings
+    (user_id,caregiver_relationship_id,auto_alerts_enabled,share_location,consent_created_at,consent_updated_at)
+    VALUES (?,?,1,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`, [registered.id, links[0].id]);
+  await adapter().query('INSERT INTO emergency_events(id,user_id,conversation_id,relationship_id) VALUES (?,?,?,?)',
+    [emergencyEventId, registered.id, `smoke-${runId}`, links[0].id]);
+  await adapter().query(`INSERT INTO emergency_delivery_attempts
+    (event_id,subscription_id,outcome,attempt_count,next_attempt_at)
+    VALUES (?,?,'RETRY',1,DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 MINUTE))`, [emergencyEventId, caregiverSubscription.insertId]);
+  await worker.processEmergencyRetries(env);
+  const [emergencyAttempt] = await adapter().query('SELECT outcome,attempt_count FROM emergency_delivery_attempts WHERE event_id=?', [emergencyEventId]);
+  assert.equal(emergencyAttempt[0].outcome, 'ACCEPTED');
+  assert.equal(Number(emergencyAttempt[0].attempt_count), 2);
+  step = 'scheduled_entry';
+  await worker.scheduled({ scheduledTime: Date.now(), cron: '* * * * *' }, env, { waitUntil() {}, passThroughOnException() {} });
+  assert.equal(sent.length, 3, 'all OTP delivery must remain in memory');
+  console.log(`TIDB_SCHEDULED_PASS due=pass reminder_dedupe=pass missed=pass missed_dedupe=pass water=pass emergency_retry=pass worker_entry=pass mocked_pushes=${delivered.length}`);
+
+  stage = 'caregiver_revocation';
+  step = 'revoke';
+  await assertStatus(await request(`caregiver/relationships/${links[0].id}`, 'DELETE', undefined, accessToken), 200, 'caregiver revoke');
+  await assertStatus(await request(`medications/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 403, 'revoked medicine access');
+  await assertStatus(await request(`logs/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 403, 'revoked adherence access');
+  console.log('TIDB_CAREGIVER_REVOKE_PASS access_after=denied');
+  console.log('TIDB_WRITE_SMOKE_PASS disposable_schema=true');
+} catch (error) {
+  // Driver and SQL errors can contain transport details. Emit no raw message.
+  const code = typeof error?.code === 'string' && /^ER_[A-Z0-9_]+$/.test(error.code) ? error.code : 'CHECK_FAILED';
+  console.error(`TIDB_WRITE_SMOKE_STOP stage=${stage} step=${step} code=${code}`);
+  process.exitCode = 1;
+} finally {
+  password = '';
+  if (native && created) {
+    try {
+      await native.query('USE `dosebuddy`');
+      await native.query(`DROP DATABASE \`${schema}\``);
+      console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_REMOVED');
+    } catch {
+      console.error('TIDB_DISPOSABLE_WRITE_CLEANUP_STOP');
+      process.exitCode = 1;
+    }
+  }
+  if (native) await native.end().catch(() => {});
+}

@@ -9783,7 +9783,7 @@ const NOTIF_HEALTH_ACTION_LABEL = {
     ENABLE:             "Enable notifications",
     RESUBSCRIBE:        "Re-register this device",
     RETRY:              "Retry",
-    TEST_PUSH:          "Send a test notification",
+    TEST_PUSH:          "Send server push test",
     NONE:               null,
 };
 
@@ -9903,10 +9903,10 @@ async function runNotificationHealthAction(action) {
             break;
         }
         case "TEST_PUSH":
-            if (typeof testBackgroundPushDirect === "function") {
-                testBackgroundPushDirect();
+            if (typeof window.testDoseBuddyPushServer === "function") {
+                await window.testDoseBuddyPushServer();
             } else {
-                (document.getElementById("notif-test-notification-btn") || document.getElementById("notif-test-btn"))?.click();
+                showToast("Server push test is unavailable. Refresh the page and try again.", "error", 5000);
             }
             break;
         case "RETRY":
@@ -10868,7 +10868,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } finally {
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = "Test Notification";
+                btn.textContent = "Test browser alert";
             }
         }
     });

@@ -159,7 +159,7 @@ test("Google sign-in reports a missing auth migration without exposing identity 
     async end() {},
     async query(sql: string) {
       assert.match(sql, /auth_external_identities/);
-      throw Object.assign(new Error(`Table 'defaultdb.auth_external_identities' doesn't exist for ${marker}`), {
+      throw Object.assign(new Error(`Table 'testdb.auth_external_identities' doesn't exist for ${marker}`), {
         code: "ER_NO_SUCH_TABLE", errno: 1146
       });
     }

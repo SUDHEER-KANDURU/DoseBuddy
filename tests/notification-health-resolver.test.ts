@@ -46,6 +46,27 @@ function aggregate(overrides: any = {}) {
   };
 }
 
+test("health panel push action calls the server test instead of the browser alert", async () => {
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function runNotificationHealthAction(action)");
+  const end = source.indexOf("\nfunction openModal(", start);
+  assert.ok(start >= 0 && end > start);
+  let serverCalls = 0;
+  const window = { testDoseBuddyPushServer: async () => { serverCalls++; } };
+  const document = { getElementById: () => { throw new Error("browser-only alert was called"); } };
+  const toast = () => { throw new Error("push test unexpectedly unavailable"); };
+  const run = new Function("window", "document", "showToast", `${source.slice(start, end)}\nreturn runNotificationHealthAction;`)(window, document, toast);
+  await run("TEST_PUSH");
+  assert.equal(serverCalls, 1);
+
+  const messages: string[] = [];
+  const unavailable = new Function("window", "document", "showToast", `${source.slice(start, end)}\nreturn runNotificationHealthAction;`)(
+    {}, document, (message: string) => messages.push(message)
+  );
+  await unavailable("TEST_PUSH");
+  assert.match(messages[0], /Server push test is unavailable/);
+});
+
 test("UNSUPPORTED wins first when the browser lacks Notification/PushManager", async () => {
   const resolve = await loadResolver();
   const r = resolve({ permission: "granted", hasBrowserSub: true, serverAggregate: aggregate(), supported: false });

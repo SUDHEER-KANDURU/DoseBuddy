@@ -1,4 +1,4 @@
-import { createConnection } from "mysql2/promise";
+import { createTidbDb } from "./tidb-db.ts";
 import bcrypt from "bcryptjs";
 import { DOSE_GRACE_MS, addLocalDays, canonicalTimeZone, doseDeadlineReached, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
 import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, preserveLegacySkippedOccurrence, preserveLegacyTakenOccurrence, transact, upsertOccurrence } from "./dose-occurrences.ts";
@@ -19,7 +19,7 @@ import { MailDeliveryError } from "./gmail-smtp.ts";
 import { DEFAULT_WATER_GOAL_ML, waterAmount, waterGoal, waterLocalDate, waterReminderSlot, validWaterTime } from "./water-tracker.ts";
 
 export interface Env extends AuthConfig {
-  HYPERDRIVE: Hyperdrive;
+  DATABASE_URL: string;
   JWT_SECRET: string;
   /** Comma-separated exact frontend origins. Never include a wildcard. */
   ALLOWED_CORS_ORIGINS?: string;
@@ -34,6 +34,8 @@ export interface Env extends AuthConfig {
   WATER_STARTING_GOAL_ML?: string;
   /** Test-only database adapter; Cloudflare bindings never provide this property. */
   TEST_DB_FACTORY?: () => Promise<any>;
+  /** Test-only push transport for isolated scheduled-job checks. */
+  TEST_PUSH_SENDER?: typeof sendWebPush;
 }
 
 interface ScheduledEvent {
@@ -50,6 +52,8 @@ type Json = Record<string, any>;
 type User = Json & { id: number; email: string; password_hash: string; role: string; patient_email?: string | null; time_zone?: string | null; auth_version?: number };
 
 const enc = new TextEncoder(), dec = new TextDecoder(), ACCESS = 900, REFRESH = 604800;
+// Old database tokens must never authenticate a reused numeric ID in TiDB.
+const TOKEN_AUDIENCE = "dosebuddy:tidb:2026-12";
 const cors = {
   "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   "access-control-allow-headers": "Authorization, Content-Type",
@@ -111,7 +115,7 @@ async function key(secret: string) {
 
 async function jwt(env: Env, claims: Json) {
   const h = b64url(enc.encode('{"alg":"HS256","typ":"JWT"}')),
-    p = b64url(enc.encode(JSON.stringify({ ...claims, iat: Math.floor(Date.now() / 1000) })));
+    p = b64url(enc.encode(JSON.stringify({ ...claims, aud: TOKEN_AUDIENCE, iat: Math.floor(Date.now() / 1000) })));
   const s = new Uint8Array(await crypto.subtle.sign("HMAC", await key(env.JWT_SECRET), enc.encode(`${h}.${p}`)));
   return `${h}.${p}.${b64url(s)}`;
 }
@@ -121,8 +125,20 @@ async function claims(env: Env, token: string) {
   if (!h || !p || !s || extra) return null;
   try {
     const valid = await crypto.subtle.verify("HMAC", await key(env.JWT_SECRET), unb64(s), enc.encode(`${h}.${p}`));
+    if (!valid) return null;
+    const header = JSON.parse(dec.decode(unb64(h))) as Json;
     const payload = JSON.parse(dec.decode(unb64(p))) as Json;
-    return valid && payload.exp > Date.now() / 1000 ? payload : null;
+    const now = Math.floor(Date.now() / 1000);
+    const lifetime = payload.type === "access" ? ACCESS : payload.type === "refresh" ? REFRESH : 0;
+    if (header?.alg !== "HS256" || header?.typ !== "JWT" || payload?.aud !== TOKEN_AUDIENCE ||
+        !Number.isSafeInteger(payload.userId) || payload.userId <= 0 ||
+        !Number.isSafeInteger(payload.authVersion) || payload.authVersion < 0 ||
+        typeof payload.sub !== "string" || normalizedEmail(payload.sub) !== payload.sub ||
+        typeof payload.jti !== "string" || !/^[0-9a-f-]{36}$/i.test(payload.jti) ||
+        !Number.isInteger(payload.iat) || !Number.isInteger(payload.exp) ||
+        payload.iat > now + 60 || payload.exp <= now || payload.exp <= payload.iat ||
+        !lifetime || payload.exp - payload.iat > lifetime + 1) return null;
+    return payload;
   } catch {
     return null;
   }
@@ -130,20 +146,7 @@ async function claims(env: Env, token: string) {
 
 async function getDbConnection(env: Env) {
   if (env.TEST_DB_FACTORY) return env.TEST_DB_FACTORY();
-  return (await createConnection({
-    host: env.HYPERDRIVE.host,
-    user: env.HYPERDRIVE.user,
-    password: env.HYPERDRIVE.password,
-    database: env.HYPERDRIVE.database,
-    port: env.HYPERDRIVE.port,
-    timezone: "Z",
-    connectTimeout: 5000,         // 5 second connection timeout
-    multipleStatements: false,    // Security: disable multiple statements
-    // mysql2's default row parser compiles code with new Function. Cloudflare
-    // Workers disallow string-based code generation, so use its interpreted
-    // parser for all Hyperdrive results.
-    disableEval: true
-  })) as any;
+  return createTidbDb(env.DATABASE_URL);
 }
 
 async function query<T = Json[]>(
@@ -187,9 +190,15 @@ async function getUser(envOrConn: Env | any, id: number) {
 async function userFor(request: Request, env: Env) {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   const c = token ? await claims(env, token) : null;
-  if (c?.type !== "access" || typeof c.userId !== "number") return null;
+  if (c?.type !== "access") return null;
   const user = await getUser(env, c.userId);
-  return user && Number(c.authVersion || 0) === Number(user.auth_version || 0) ? user : null;
+  return tokenMatchesUser(c, user) ? user : null;
+}
+
+function tokenMatchesUser(c: Json, user: User | null): user is User {
+  return Boolean(user && c.userId === Number(user.id) &&
+    c.sub === normalizedEmail(user.email) &&
+    c.authVersion === Number(user.auth_version ?? 0));
 }
 
 async function accessible(
@@ -451,8 +460,8 @@ async function upsertIntakeLog(db: any, row: {
       await query(db,
         `UPDATE intake_logs SET ${setOccurrence}taken_time=IF(?='TAKEN' AND status='PENDING',NOW(),taken_time),
            missed_time=IF(?='MISSED' AND status='PENDING',NOW(),missed_time),
-           status=IF(status IN ('TAKEN','MISSED','SKIPPED'),status,?),
-           scheduled_time=CONCAT(?,' ',?),updated_at=NOW() WHERE id=?`, values);
+           status=?,scheduled_time=CONCAT(?,' ',?),updated_at=NOW()
+         WHERE id=? AND (status IS NULL OR status NOT IN ('TAKEN','MISSED','SKIPPED'))`, values);
     };
     if (row.occurrenceId == null) {
       await update(false);
@@ -478,11 +487,22 @@ async function upsertIntakeLog(db: any, row: {
       : [row.userId, row.medicationId, row.date, row.time, row.status, row.date, row.time, row.status, row.status];
     const [result] = await query<{ insertId: number }>(db,
       `INSERT INTO intake_logs (${columns}) VALUES (${valuesSql})
-       ON DUPLICATE KEY UPDATE taken_time=IF(VALUES(status)='TAKEN' AND status='PENDING',NOW(),taken_time),
-         missed_time=IF(VALUES(status)='MISSED' AND status='PENDING',NOW(),missed_time),
-         status=IF(status IN ('TAKEN','MISSED','SKIPPED'),status,VALUES(status)),
-         updated_at=NOW(),id=LAST_INSERT_ID(id)`, values);
-    return result;
+       ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`, values);
+    let persistedId = Number(result.insertId);
+    if (!persistedId && row.occurrenceId !== null) {
+      const [persisted] = await query<Json[]>(db, "SELECT id FROM intake_logs WHERE occurrence_id=? FOR UPDATE", [row.occurrenceId]);
+      persistedId = Number(persisted[0]?.id || 0);
+    }
+    if (!persistedId) throw new Error("Intake log insert did not return its identity");
+    // A concurrent insert may have won the unique occurrence key. Keep any
+    // terminal state; transition only a previously pending row. A separate
+    // assignment avoids mixing TiDB's connection and table collations in a
+    // string-valued IF expression during ON DUPLICATE KEY UPDATE.
+    await query(db,
+      `UPDATE intake_logs SET taken_time=IF(?='TAKEN',NOW(),taken_time),
+         missed_time=IF(?='MISSED',NOW(),missed_time),status=?,updated_at=NOW()
+       WHERE id=? AND status='PENDING'`, [row.status, row.status, row.status, persistedId]);
+    return { insertId: persistedId };
   };
   if (row.occurrenceId == null) return execute(false);
   try {
@@ -558,7 +578,7 @@ function logSignupFailure(phase: string, error: unknown) {
 }
 
 async function loginBody(env: Env, user: User) {
-  const base = { userId: user.id, sub: user.email, authVersion: Number(user.auth_version || 0), jti: crypto.randomUUID() };
+  const base = { userId: Number(user.id), sub: normalizedEmail(user.email), authVersion: Number(user.auth_version ?? 0), jti: crypto.randomUUID() };
   const dobStr = safeIsoDate(user.dob);
   return {
     id: user.id,
@@ -3272,9 +3292,9 @@ const worker = {
         if (parseError) return json({ message: "Invalid JSON in request body" }, 400);
 
         const c = await claims(env, String(b.refreshToken ?? ""));
-        if (!c || c.type !== "refresh" || typeof c.userId !== "number") return json({ message: "Invalid or expired refresh token" }, 401);
+        if (!c || c.type !== "refresh") return json({ message: "Invalid or expired refresh token" }, 401);
         const user = await getUser(env, c.userId);
-        return user && Number(c.authVersion || 0) === Number(user.auth_version || 0) ? json(await loginBody(env, user)) : json({ message: "Invalid or expired refresh token" }, 401);
+        return tokenMatchesUser(c, user) ? json(await loginBody(env, user)) : json({ message: "Invalid or expired refresh token" }, 401);
       }
 
       // ── Protected Route Guard ───────────────────────────────────────────
@@ -6252,7 +6272,7 @@ const worker = {
           if (Number(claim.affectedRows) !== 1) continue;
           let outcome = "UNCERTAIN";
           try {
-            const result = await sendWebPush(JSON.parse(subscription.subscription_data) as PushSubscriptionData,
+            const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(JSON.parse(subscription.subscription_data) as PushSubscriptionData,
               { title: "Water reminder", body: "Log water if it fits your personal hydration plan.",
                 tag: `dosebuddy-water-${due.localDate}-${due.slot}`,
                 data: { type: "water-reminder", url: "/" } }, vapidConfig(env), undefined, { ttl: 300 });
@@ -6282,7 +6302,7 @@ const worker = {
       try {
         await dispatchEmergency(db, { userId: Number(row.user_id), conversationId: String(row.conversation_id),
           displayName: String(row.name || "A linked person"), config: () => vapidConfig(env),
-          push: (subscription, payload, config) => sendWebPush(subscription, payload, config,
+          push: (subscription, payload, config) => (env.TEST_PUSH_SENDER ?? sendWebPush)(subscription, payload, config,
             (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })) });
       } catch (error) { console.warn("[Emergency] Retry failed", error instanceof Error ? error.message : "unknown"); }
       finally { await db.end(); }
@@ -6486,7 +6506,7 @@ const worker = {
         await query(db, "UPDATE caregiver_alert_attempts SET dispatch_started_at=NOW(3),lease_expires_at=DATE_ADD(NOW(3),INTERVAL 2 MINUTE) WHERE event_key=? AND relationship_id=? AND subscription_id=?", [eventKey, candidate.relationship_id, candidate.subscription_id]);
         await db.commit();
         started = true;
-        const result = await sendWebPush(JSON.parse(candidate.subscription_data) as PushSubscriptionData,
+        const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(JSON.parse(candidate.subscription_data) as PushSubscriptionData,
           buildCaregiverMissedDosePayload(Number(candidate.occurrence_id)), pushConfig);
         if (result.expired) await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [candidate.subscription_id]);
         await query(db,
@@ -6635,7 +6655,7 @@ const worker = {
           medicationName: String(dose.medication_name),
           dosage: String(dose.dosage)
         });
-        const result = await sendWebPush(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig, undefined, { ttl: event.eventType === "REMINDER" ? 300 : 86400 });
+        const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig, undefined, { ttl: event.eventType === "REMINDER" ? 300 : 86400 });
         if (result.expired) {
           await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [sub.id]);
           await finalizeDelivery(db, claim, "EXPIRED", result.status);

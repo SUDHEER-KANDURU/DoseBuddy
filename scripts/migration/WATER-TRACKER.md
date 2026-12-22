@@ -1,15 +1,9 @@
 # Water tracker database setup
 
-The dashboard feature needs the three tables in `water-tracker.sql`. The Worker does not create tables on request. Until this additive migration is applied, authenticated water routes return 503 with a setup message and the card shows an error; it does not save an entry locally as a substitute.
+The production TiDB `dosebuddy` schema already contains `water_intake_preferences`, `water_intake_entries`, and `water_reminder_dispatches`. Their authoritative fresh-database definitions are in `tidb-fresh-schema.sql`. Do not run the additive `water-tracker.sql` against populated production; it remains for disposable local MySQL integration tests.
 
-The dashboard card keeps water logging and progress visible. Its gear button opens a popup for the daily goal, clinician limit, reminder interval, waking hours, quiet hours and pause setting. Notification Preferences links to the same popup.
+The dashboard card shows water logging and daily progress. Its gear opens settings for the optional goal, clinician limit, reminder interval, waking hours, quiet hours, and pause state. Notification Preferences links to the same settings. Reminders default off and stop at the goal, during quiet hours, outside waking hours, while paused, or when a clinician fluid limit is selected. The user's saved IANA time zone determines local day boundaries.
 
-## Local verification
+Run `scripts/migration/test-water-local.ps1` from the repository root to verify the local MySQL migration and authenticated add, deduplication, undo, goal, history, and account isolation. It uses a fresh `127.0.0.1` disposable schema and removes it afterward. `scripts/migration/test-tidb-write-smoke.ps1` exercises the same Worker flows against a disposable TiDB database with outbound push mocked.
 
-Run `scripts/migration/test-water-local.ps1` from the repository root. It asks for the **local** MySQL root password through a masked prompt. The runner verifies `127.0.0.1:3306`, the local server identity, MySQL 8 and a new empty `dosebuddy_test_water_...` schema before executing fixtures. It applies the migration twice, checks authenticated add/deduplication/undo/goal/history and another account's isolation, then removes only the generated schema. It never connects to Hyperdrive or Aiven.
-
-## Later production rollout
-
-This repository change does not authorize a production migration or deployment. Before a later rollout, create and verify a fresh production backup, rehearse this exact SQL against a restored disposable copy, review the production schema and table constraints, and apply the SQL through a separately approved guarded migration. Deploy the API and frontend only after the tables exist. The three tables are additive; they have foreign keys to `users` and, for the reminder ledger, `push_subscriptions`.
-
-Reminder preferences default off. A reminder is claimed once for each user, push subscription, local day and time slot. If a push result is uncertain, that slot is not retried automatically. Water reminders stop at the chosen goal, during quiet hours, outside waking hours, while paused and when a clinician fluid limit is selected. The user's saved IANA time zone determines local day boundaries.
+For future TiDB schema changes, first establish a current recovery point, rehearse against a separate database, and review the exact DDL and post-verification before changing production. See [production recovery](TIDB-PRODUCTION-RECOVERY.md).

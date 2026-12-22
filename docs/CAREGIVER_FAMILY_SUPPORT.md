@@ -2,11 +2,11 @@
 
 ## Database prerequisite
 
-The feature uses the separately registered additive migration `database-migrations-caregiver.sql` (profile `caregiver-support` in `scripts/migration/registry.mjs`). It requires the existing `users`, `dose_occurrences`, and `push_subscriptions` tables and MySQL 8.0 or later. Its profile has a dedicated read-only preflight, post-verification query, normalized SHA-256, and approval phrase. The canonical `database-migrations.sql` remains independent and is not changed by this feature.
+The production TiDB schema includes `caregiver_invitations`, `caregiver_relationships`, and `caregiver_alert_attempts`. Their definition is in `scripts/migration/tidb-fresh-schema.sql`. The additive `database-migrations-caregiver.sql` remains only for disposable local MySQL integration tests.
 
-### Controlled rollout
+### Production status
 
-Do not invoke this SQL file or a generated wrapper directly against a shared database. The supported code path is `runControlledMigration({ migrationId: "caregiver-support", ... })` in `scripts/migration/orchestrator.mjs`. The caller must provide fresh target identity, consistent backup plus isolated restore and matching fingerprints, profile-specific schema/duplicate/orphan/transaction/metadata-lock checks, exact wrapper verification, and an immediate drift/lock recheck. The workflow then requires the current operator to enter `APPROVE_DOSEBUDDY_CAREGIVER_SUPPORT_MIGRATION` for the displayed context; approval expires after ten minutes and is bound to the profile hash and evidence. Run `scripts/migration/caregiver-preflight-readonly.sql` before approval and `scripts/migration/caregiver-postverify-readonly.sql` only after successful execution. Stop if any caregiver table exists partially or if any prerequisite or result differs from the documented state. The context hash is an integrity binding, not an authenticated signature. This implementation does not authorize or perform production migration execution.
+The tables were created with the fresh TiDB database before the Worker cutover. Do not rerun the local additive SQL against populated production. Any future schema change needs a separate reviewed TiDB migration and a current recovery point.
 
 The migration creates:
 
@@ -14,7 +14,7 @@ The migration creates:
 - `caregiver_relationships` for accepted links and four independent permissions.
 - `caregiver_alert_attempts` for deduplication, bounded retries, and uncertain provider outcomes. It stores no chat message text.
 
-Until the migration is applied, caregiver endpoints return a migration-required response and caregiver authorization fails closed. Existing `users.patient_email` values do not grant access.
+Existing `users.patient_email` values do not grant caregiver access. Only accepted, active relationships and the selected permissions grant access.
 
 ## Provider configuration
 
@@ -26,7 +26,7 @@ Caregiver push alerts reuse the existing Worker VAPID configuration and the care
 
 Patients create invitations and select schedule, adherence, missed-dose, and patient-approved update permissions. Invitations remain pending for seven days and may be canceled by the patient. Caregivers must sign in with the invited email and accept. Patients can edit permissions or revoke the link; server reads and alert dispatch re-check active grants. Existing email-only caregiver links are ignored for authorization.
 
-No AI transcript is forwarded. A patient-approved chat update is sent only after the patient enters short text and explicitly presses the send button. Separately, a conservative server-side possible-emergency signal can show the assistance panel. Automatic alerts require the patient to opt in under **Care & Safety → Emergency Assistance** and choose an active caregiver; the separate `emergency-sharing` migration is required. The Worker checks that consent and relationship before sending a generic alert, and includes coordinates only with separate location-sharing consent. The panel also offers a manual “Notify My Caregiver” action with its own confirmation. Provider acceptance does not prove browser receipt or OS display. The panel shows India’s 112 call action only after the user selects India. DoseBuddy does not diagnose or operate emergency services. See [Automatic emergency caregiver alerts](EMERGENCY_SHARING.md) for the consent and retry rules.
+No AI transcript is forwarded. A patient-approved chat update is sent only after the patient enters short text and explicitly presses the send button. Separately, a conservative server-side possible-emergency signal can show the assistance panel. Automatic alerts require the patient to opt in under **Care & Safety → Emergency Assistance** and choose an active caregiver. The Worker checks that consent and relationship before sending a generic alert, and includes coordinates only with separate location-sharing consent. The panel also offers a manual “Notify My Caregiver” action with its own confirmation. Provider acceptance does not prove browser receipt or OS display. The panel shows India’s 112 call action only after the user selects India. DoseBuddy does not diagnose or operate emergency services. See [Automatic emergency caregiver alerts](EMERGENCY_SHARING.md) for the consent and retry rules.
 
 ## Local verification
 

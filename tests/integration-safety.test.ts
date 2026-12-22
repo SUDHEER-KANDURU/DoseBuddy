@@ -10,7 +10,7 @@ test("MySQL integration URL fails closed outside the local disposable schema", (
     delete process.env.DOSEBUDDY_TEST_MYSQL_DATABASE;
     assert.equal(disposableMysqlUrl(), undefined);
     for (const unsafe of [
-      "mysql://user:secret@aiven.example/dosebuddy_test",
+      "mysql://user:secret@production.example/dosebuddy_test",
       "mysql://user:secret@127.0.0.1/dosebuddy",
       "mysql://user:secret@localhost/dosebuddy_test",
       "https://127.0.0.1/dosebuddy_test"

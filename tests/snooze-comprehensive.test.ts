@@ -46,6 +46,11 @@ async function makeToken(
     type: "access",
     userId,
     role,
+    sub: userId === 2 ? "other@snooze.test" : "actor@snooze.test",
+    aud: "dosebuddy:tidb:2026-12",
+    authVersion: 0,
+    jti: crypto.randomUUID(),
+    iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 900,
   };
   const payload = btoa(JSON.stringify(claims))

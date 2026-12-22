@@ -224,6 +224,7 @@ test("missed-dose processing dispatches one MISSED push only after the atomic tr
       }
       if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("INSERT INTO intake_logs")) return [{ insertId: 11 }, undefined];
+      if (sql.startsWith("UPDATE intake_logs")) return [{ affectedRows: 0 }, undefined];
       if (sql.startsWith("INSERT INTO activities")) return [{ affectedRows: 1 }, undefined];
       if (sql.startsWith("INSERT IGNORE INTO missed_notifications")) return [{ affectedRows: 1 }, undefined];
       if (sql.includes("FROM missed_notifications n JOIN dose_occurrences")) return [[], undefined];
@@ -280,6 +281,7 @@ test("scheduler reconciles a committed MISSED occurrence when first dispatch nev
       }
       if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("INSERT INTO intake_logs")) return [{ insertId: 17 }, undefined];
+      if (sql.startsWith("UPDATE intake_logs")) return [{ affectedRows: 0 }, undefined];
       if (sql.startsWith("INSERT INTO activities")) return [{ affectedRows: 1 }, undefined];
       if (sql.startsWith("INSERT IGNORE INTO missed_notifications")) return [{ affectedRows: 1 }, undefined];
       if (sql.includes("FROM missed_notifications n JOIN dose_occurrences")) return [state === "MISSED" && !claimExists ? [row] : [], undefined];

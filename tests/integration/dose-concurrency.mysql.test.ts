@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createConnection } from "mysql2/promise";
 import { disposableMysqlConfig, disposableMysqlUrl } from "./safe-db.ts";
 
-// Deliberately no DB_URL/Hyperdrive fallback: this release gate can only use a
+// Deliberately no production database fallback: this release gate can only use a
 // disposable, explicitly configured MySQL 8 database.
 const url = disposableMysqlUrl();
 const mysqlConfig = disposableMysqlConfig();

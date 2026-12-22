@@ -8,8 +8,7 @@
 
 <p>
   <a href="https://workers.cloudflare.com/"><img src="https://img.shields.io/badge/Cloudflare_Workers-Edge_API-F38020?style=for-the-badge&logo=cloudflareworkers&logoColor=white" alt="Cloudflare Workers"/></a>
-  <a href="https://developers.cloudflare.com/hyperdrive/"><img src="https://img.shields.io/badge/Cloudflare_Hyperdrive-MySQL-FF6633?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Cloudflare Hyperdrive"/></a>
-  <a href="https://www.mysql.com/"><img src="https://img.shields.io/badge/MySQL-8.0+-4479A1?style=for-the-badge&logo=mysql&logoColor=white" alt="MySQL"/></a>
+  <a href="https://github.com/tidbcloud/serverless-js"><img src="https://img.shields.io/badge/TiDB_Cloud-Serverless-4479A1?style=for-the-badge" alt="TiDB Cloud"/></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"><img src="https://img.shields.io/badge/JavaScript-ES6+-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript"/></a>
 </p>
 <p>
@@ -31,7 +30,7 @@
 
 ## About the Project
 
-DoseBuddy helps people maintain medication routines while keeping each dose traceable. The current application uses a static browser client, a Cloudflare Worker API, Hyperdrive-backed MySQL, and a scheduled Worker reconciliation job for dose occurrences.
+DoseBuddy helps people maintain medication routines while keeping each dose traceable. The current application uses a static browser client, a Cloudflare Worker API, TiDB Cloud through `@tidbcloud/serverless`, and a scheduled Worker reconciliation job for dose occurrences.
 
 ### What DoseBuddy Provides
 
@@ -110,8 +109,8 @@ DoseBuddy helps people maintain medication routines while keeping each dose trac
 | Technology | Role |
 |---|---|
 | Cloudflare Workers | TypeScript API and scheduled reconciliation |
-| Cloudflare Hyperdrive | Managed connection path to MySQL |
-| MySQL 8 | Users, medications, intake ledger, occurrences, subscriptions, and delivery attempts |
+| TiDB Cloud Starter | Users, medications, intake ledger, occurrences, subscriptions, and delivery attempts |
+| `@tidbcloud/serverless` | Database access from the Worker over HTTPS |
 | Cloudflare Workers Static Assets | Frontend hosting |
 | Vanilla JavaScript | SPA rendering, authenticated API client, Service Worker registration |
 | Service Worker + Push API | Background notification display on supported browsers |
@@ -140,10 +139,10 @@ DoseBuddy helps people maintain medication routines while keeping each dose trac
 │                     CLOUDFLARE WORKERS                           │
 │ Auth · Medication API · Intake API · AI routes · Scheduled Cron  │
 └───────────────────────┬───────────────────────────────┬──────────┘
-                        │ Hyperdrive                     │ Web Push
+                        │ TiDB serverless                │ Web Push
                         ▼                                ▼
 ┌───────────────────────────────┐          ┌────────────────────────┐
-│            MYSQL              │          │   Browser Push Service  │
+│          TIDB CLOUD           │          │   Browser Push Service  │
 │ users · medications · times   │          │ Service Worker displays │
 │ dose_occurrences · logs       │          │ system notification     │
 │ subscriptions · delivery log  │          └────────────────────────┘
@@ -270,6 +269,7 @@ Keep secrets outside Git. The API Worker expects these secret names:
 | Secret | Required | Purpose |
 |---|---:|---|
 | JWT_SECRET | Yes | Signs access and refresh tokens |
+| DATABASE_URL | Yes | TiDB Cloud Starter connection URL; configure only as a Worker secret |
 | VAPID_PUBLIC_KEY | For Web Push | Browser subscription public key |
 | VAPID_PRIVATE_KEY | For Web Push | Server-side VAPID signing key |
 | VAPID_EMAIL | For Web Push | VAPID contact subject |
@@ -280,9 +280,7 @@ Never place private keys, connection strings, or API keys in frontend files, sou
 
 ### Step 3 — Prepare a local database
 
-Use a dedicated disposable MySQL schema for local integration testing. Apply [database-migrations.sql](database-migrations.sql) only after reviewing it and confirming the target database.
-
-The migration adds scheduling, occurrence, Push-subscription, and delivery-attempt schema support. It is additive but should be tested against a backup or disposable restore before any production use.
+Use a dedicated disposable MySQL schema for local integration testing. The production TiDB schema is already installed; [TIDB-FRESH-SETUP.md](scripts/migration/TIDB-FRESH-SETUP.md) documents its 32-table structure and disposable validation. Do not run either schema file against the populated production database.
 
 ### Step 4 — Run checks
 
@@ -299,7 +297,7 @@ MySQL integration tests require a loopback-only disposable database URL supplied
 npm run test:integration
 ~~~
 
-On Windows, the guarded local runner prompts for the MySQL password without echoing it, creates a separate disposable schema for each of the seven integration checks, and removes each schema after its check:
+On Windows, the guarded local runner prompts for the MySQL password without echoing it, creates a separate disposable schema for each integration check, and removes each schema after its check:
 
 ~~~powershell
 & '.\scripts\migration\test-all-local.ps1'
@@ -313,7 +311,7 @@ It requires local MySQL 8 on `127.0.0.1:3306` and verifies the server identity b
 npx wrangler dev
 ~~~
 
-The Worker requires a valid local database connection setup compatible with the configured Hyperdrive/MySQL access path. Do not point local test commands at a production database.
+The Worker requires an ignored local `DATABASE_URL` pointing to a disposable TiDB test database. Do not point local write-capable commands at production.
 
 ---
 
@@ -323,17 +321,16 @@ The repository contains two Cloudflare Worker configurations:
 
 | Component | Configuration | Purpose |
 |---|---|---|
-| API Worker | [wrangler.jsonc](wrangler.jsonc) | API, Cron reconciliation, Hyperdrive binding |
+| API Worker | [wrangler.jsonc](wrangler.jsonc) | API, Cron reconciliation, required secret names |
 | Frontend | [DoseBuddy_frontend/wrangler.jsonc](DoseBuddy_frontend/wrangler.jsonc) | Static application assets and Service Worker |
 
 Before deploying:
 
 1. Run the validation commands above.
 2. Confirm the intended Worker name and environment.
-3. Confirm Hyperdrive points to the intended MySQL database.
-4. Apply the reviewed schema migration through an approved database workflow.
-5. Configure Worker secrets using Cloudflare secrets management.
-6. Verify login, medication creation, timezone persistence, and a controlled push test.
+3. Confirm `DATABASE_URL` and `JWT_SECRET` are present as Worker secrets and the TiDB target is correct without printing their values.
+4. Confirm the TiDB schema and recovery snapshot before any database change.
+5. Verify login, medication creation, timezone persistence, and a controlled push test.
 
 Do not treat a successful API response or a Web Push provider acceptance as proof of on-device notification display.
 

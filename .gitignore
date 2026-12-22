@@ -30,9 +30,9 @@ NOTIFICATION_*.md
 *_RELEASE_GATE.md
 *_DEPLOYMENT_SUMMARY.md
 
-# Misplaced local MySQL Shell dump artifacts; preserve locally, never publish.
-/Userssudheer kanduruDoseBuddy-backupsaiven-defaultdb-20261016-212524/
-/Userssudheer kanduruDoseBuddy-backupsaiven-defaultdb-fresh-a80abd241a754498a1834d37eb08d261/
+# Local scratch projects and generated Worker bundles; never publish their tokens or build output.
+/cloudflare-gmail-connectivity-test/
+/.wrangler-water-check/
 
 # Local operator notes; intentionally not published.
 /docs/PRODUCTION_MIGRATION_RUNBOOK.md
