@@ -3155,11 +3155,12 @@ const worker = {
           if (existing.length) { await db.commit(); return json({ message: "An account already uses this email. Sign in with your password, then link Google in Profile Settings." }, 409); }
           if (b.acceptedTerms !== true) { await db.commit(); return json({ message: "Accept the Terms & Conditions before creating an account" }, 400); }
           const unavailablePassword = await bcrypt.hash(crypto.randomUUID() + crypto.randomUUID(), 10);
+          const signupZone = canonicalTimeZone(b.timeZone) ?? "UTC";
           stage = "user_create";
           const [created] = await query<Json>(db, `INSERT INTO users
             (name,email,password_hash,role,patient_email,accepted_terms,time_zone,accepted_terms_timestamp,email_verified_at,created_at,updated_at)
-            VALUES (?,?,?,'PATIENT',NULL,1,'UTC',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
-            [identity.name, identity.email, unavailablePassword]);
+            VALUES (?,?,?,'PATIENT',NULL,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
+            [identity.name, identity.email, unavailablePassword, signupZone]);
           stage = "identity_create";
           await query(db, "INSERT INTO auth_external_identities(user_id,provider,provider_subject,provider_email) VALUES (?,'GOOGLE',?,?)", [created.insertId, identity.sub, identity.email]);
           const user = await getUser(db, Number(created.insertId));

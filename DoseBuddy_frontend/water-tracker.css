@@ -1,4 +1,4 @@
-.water-card { margin-top: 1.25rem; overflow: hidden; }
+.water-card { margin-top: 1.25rem; margin-bottom: var(--space-5); overflow: hidden; }
 #water-card[hidden],#notif-water-row[hidden] { display: none !important; }
 .water-title-wrap { display: flex; align-items: center; gap: .7rem; }
 .water-header-actions { display: flex; align-items: center; gap: .5rem; }
@@ -27,9 +27,11 @@
 .water-progress span { display: block; width: 0%; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#19bad0,#48ded2); transition: width .7s ease; }
 .water-progress-text,.water-remaining { margin: .45rem 0 0; color: var(--text-secondary); font-size: .84rem; }
 .water-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1rem; }
-.water-actions button,.water-secondary-actions button,.water-settings-grid button,.water-custom-form button { min-height: 40px; padding: .5rem .85rem; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: .81rem; font-weight: 650; cursor: pointer; }
+.water-actions button,.water-secondary-actions button,.water-settings-grid button,.water-custom-form button { min-height: 38px; padding: .4rem .75rem; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: .78rem; font-weight: 650; cursor: pointer; }
 .water-actions button:hover,.water-secondary-actions button:hover,.water-settings-grid button:hover,.water-custom-form button:hover { border-color: #18bdd0; }
-.water-actions .water-default-action,.water-settings .water-save { background: #08b9c8; color: #002a30; border-color: #08b9c8; }
+.water-settings .water-save { background: #08b9c8; color: #002a30; border-color: #08b9c8; }
+.water-actions button:active { background: #08b9c8; color: #002a30; }
+.water-actions button:focus-visible { outline: 3px solid #08b9c8; outline-offset: 2px; }
 .water-actions button:disabled,.water-secondary-actions button:disabled,.water-settings button:disabled { opacity: .5; cursor: not-allowed; }
 .water-secondary-actions { display: flex; gap: .6rem; margin-top: .7rem; }
 .water-secondary-actions button { background: transparent; min-height: 34px; padding: .35rem .7rem; }
@@ -58,6 +60,6 @@
 #water-history-content { padding: .7rem 0; color: var(--text-secondary); font-size: .81rem; }
 .water-history-row { display: flex; justify-content: space-between; max-width: 350px; padding: .35rem 0; border-bottom: 1px solid var(--border); }
 .water-card.is-loading .water-visual,.water-card.is-loading .water-details { opacity: .55; }
-@media (max-width: 700px) { .water-body { grid-template-columns: 1fr; gap: .4rem; } .water-visual { min-height: 190px; } .water-glass { width: 110px; height: 170px; } .water-actions button { flex: 1 1 90px; } }
+@media (max-width: 700px) { .water-body { grid-template-columns: 1fr; gap: .4rem; } .water-visual { min-height: 190px; } .water-glass { width: 110px; height: 170px; } .water-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .water-actions button { min-width: 0; width: 100%; } }
 @media (max-width: 460px) { .water-header { align-items: flex-start; } .water-header-actions { flex-direction: column-reverse; align-items: flex-end; } .water-reminder-badge { font-size: .68rem; } .water-settings-grid label { flex: 1 1 130px; } .water-settings-form .modal-footer { padding: .75rem; } }
 @media (prefers-reduced-motion: reduce) { .water-fill,.water-progress span { transition: none; } .water-wave,.water-card.water-ripple .water-glass { animation: none; } }

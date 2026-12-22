@@ -122,3 +122,14 @@ test("dashboard removes late taking and treats each scheduled slot independently
   assert.equal(statusAt("PENDING", "2026-06-02", "09:00", atTen), "PENDING");
   assert.doesNotMatch(source, /Mark taken late/);
 });
+
+test("a 9 PM dose is missed after 10 PM in the saved local zone", async () => {
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const reminderHelpers = source.slice(source.indexOf("function reminderLocalParts("), source.indexOf("function triggerDoseNotification("));
+  const statusHelper = source.slice(source.indexOf("const MISSED_GRACE_MIN = 60"), source.indexOf("// Per-dose timer registry"));
+  const h = new Function("currentUser", `${reminderHelpers}\n${statusHelper}; return {reminderInstant,doseStatusAtDeadline};`)({timeZone: "Asia/Kolkata"});
+  const now = Date.parse("2026-12-22T17:10:00Z"); // 22:40 in Kolkata
+  assert.equal(new Date(h.reminderInstant("2026-12-22", "21:00")).toISOString(), "2026-12-22T15:30:00.000Z");
+  assert.equal(h.doseStatusAtDeadline("PENDING", "2026-12-22", "21:00", now), "MISSED");
+  assert.equal(new Date(h.reminderInstant("2026-12-22", "21:00", "UTC")).toISOString(), "2026-12-22T21:00:00.000Z");
+});

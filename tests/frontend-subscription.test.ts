@@ -175,10 +175,43 @@ test("logout revokes this browser before requesting endpoint-scoped server clean
 test("timezone startup honors a saved patient zone when the browser is elsewhere", async () => {
   const fn = sliceFn(await appSource(), "async function syncBrowserTimeZone(");
   const user: any = {id: 3}; const methods: string[] = [];
-  const sync = new Function("currentUser", "authFetch", "Intl", `${fn}; let _timeZoneSyncPromise=null; const LS_CURRENT_USER_KEY="user"; const API_BASE="https://api.example"; const getAccessToken=()=>"test"; const saveToLS=()=>{}; const showToast=()=>{}; return syncBrowserTimeZone;`)(user,
+  const notices: string[][] = [];
+  const sync = new Function("currentUser", "authFetch", "Intl", "showTimeZoneMismatchNotice", "renderDashboard", `${fn}; let _timeZoneSyncPromise=null; const LS_CURRENT_USER_KEY="user"; const API_BASE="https://api.example"; const getAccessToken=()=>"test"; const saveToLS=()=>{}; const showToast=()=>{throw new Error("unexpected time-zone warning")}; return syncBrowserTimeZone;`)(user,
     async (_url: string, init: any) => {methods.push(init?.method || "GET"); return {ok:true, json:async()=>({timeZone:"Asia/Kolkata"})};},
-    {DateTimeFormat: (_locale: string, options: any) => ({resolvedOptions:()=>({timeZone:options?.timeZone || "America/New_York"})})});
+    {DateTimeFormat: (_locale: string, options: any) => ({resolvedOptions:()=>({timeZone:options?.timeZone || "America/New_York"})})},
+    (...zones: string[]) => notices.push(zones), async () => {});
   await sync();
   assert.deepEqual(methods, ["GET"]);
   assert.equal(user.timeZone, "Asia/Kolkata");
+  assert.deepEqual(notices, [["Asia/Kolkata", "America/New_York"]]);
+});
+
+test("patient explicitly switches a saved reminder zone to device time", async () => {
+  const fn = sliceFn(await appSource(), "function showTimeZoneMismatchNotice(");
+  const user: any = { id: 3, role: "PATIENT", timeZone: "UTC" };
+  const notice: any = { hidden: true, querySelectorAll: () => [useButton, keepButton] };
+  const useButton: any = { disabled: false };
+  const keepButton: any = { disabled: false };
+  const label: any = { textContent: "" };
+  const elements: Record<string, any> = {
+    "time-zone-notice": notice, "time-zone-notice-text": label,
+    "time-zone-use-device": useButton, "time-zone-keep-saved": keepButton
+  };
+  const requests: any[] = [];
+  let renders = 0;
+  const show = new Function("document", "sessionStorage", "currentUser", "authFetch", "saveToLS", "invalidateDataCache", "renderDashboard", "waterTracker", "showToast", "API_BASE", "LS_CURRENT_USER_KEY",
+    `${fn}; return showTimeZoneMismatchNotice;`)(
+    { getElementById: (id: string) => elements[id] }, { getItem: () => null, setItem: () => {} }, user,
+    async (_url: string, init: any) => { requests.push(init); return { ok: true, json: async () => ({ timeZone: "Asia/Kolkata" }) }; },
+    () => {}, () => {}, async () => { renders++; }, { load: async () => {} },
+    () => {}, "https://api.example", "user"
+  );
+  show("UTC", "Asia/Kolkata");
+  assert.equal(notice.hidden, false);
+  assert.match(label.textContent, /UTC.*Asia\/Kolkata/);
+  await useButton.onclick();
+  assert.equal(JSON.parse(requests[0].body).timeZone, "Asia/Kolkata");
+  assert.equal(user.timeZone, "Asia/Kolkata");
+  assert.equal(notice.hidden, true);
+  assert.equal(renders, 1);
 });

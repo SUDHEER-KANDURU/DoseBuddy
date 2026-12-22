@@ -7,14 +7,14 @@ body.dark-mode #auth-view {
   --auth-muted: #5c716c;
   --auth-line: #cbdad6;
   --auth-soft: #f2f8f6;
-  --bg: #ffffff !important;
-  --surface: #ffffff !important;
+  --bg: #fbf7f1 !important;
+  --surface: #fbf7f1 !important;
   --border: var(--auth-line) !important;
   --text-primary: var(--auth-ink) !important;
   --text-secondary: #38544e !important;
   --text-muted: var(--auth-muted) !important;
   color: var(--auth-ink) !important;
-  background: #f1f6f4 !important;
+  background: #f7f1e9 !important;
 }
 
 #auth-view.active {
@@ -29,7 +29,7 @@ body.dark-mode #auth-view {
   max-width: 1160px !important;
   min-height: 720px !important;
   grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr) !important;
-  background: #ffffff !important;
+  background: #fbf7f1 !important;
   border: 1px solid #dce7e3 !important;
   border-radius: 24px !important;
   box-shadow: 0 28px 70px rgba(20, 59, 51, 0.10), 0 4px 18px rgba(20, 59, 51, 0.04) !important;
@@ -68,7 +68,7 @@ body.dark-mode #auth-view .auth-card {
   align-items: center;
   justify-content: center;
   padding: 48px clamp(32px, 5vw, 64px) !important;
-  background: #ffffff !important;
+  background: #fbf7f1 !important;
   color: var(--auth-ink) !important;
 }
 #auth-view .auth-card > * { width: 100%; max-width: 440px; }

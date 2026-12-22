@@ -715,7 +715,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
 }
 
 
-   Issues addressed:
+/* Issues addressed:
    1. Today's Medicines — stacked cards, no horizontal scroll
    2. Sidebar — sticky footer, nav scrolls, 100dvh enforced
    3. Auth pages — icon overlap fix for all inputs
@@ -727,7 +727,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
 /* ── FIX 1: Today's Medicines — Compact card layout on mobile ─────── */
 /*
    APPROACH: Convert the desktop table into a compact information-dense
-   card on ≤ 767px. Each card uses a 2-column CSS Grid:
+   card when the viewport is at most 1050px. Each card uses a 2-column CSS Grid:
      Col 1 (left):  Medicine name (prominent), then dosage + instructions
      Col 2 (right): Time badge + status pill (right-aligned)
    Action buttons live in a slim horizontal row at the bottom of the card.
@@ -735,10 +735,10 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
    This eliminates the tall label-per-row pattern and makes each card
    roughly 90–110px tall instead of 250px+. No JS changes needed.
 */
-@media (max-width: 767px) {
+@media (max-width: 1050px) {
 
   /* ── 1. Kill the table wrapper's horizontal scroll ── */
-  .table-wrapper {
+  .dashboard-main-grid .table-wrapper {
     overflow-x: visible;
   }
 
@@ -774,7 +774,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
 
   /* ── 4. Each row → compact card ── */
   #schedule-table tbody tr {
-    display: grid;
+    display: grid !important;
     width: 100%;
     /* [name+dosage+instructions] | [time+status] */
     grid-template-columns: 1fr auto;
@@ -868,7 +868,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
   /* td:nth-child(5) = Status pill  →  second row right */
   #schedule-table tbody td:nth-child(5) {
     grid-area: status;
-    display: flex;
+    display: flex !important;
     justify-content: flex-end;
     align-items: center;
     padding-top: 2px;
@@ -887,7 +887,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
     border-top: 1px solid var(--border-light);
     margin-top: 4px;
     padding-top: 7px;
-    display: flex;
+    display: flex !important;
     align-items: center;
   }
 

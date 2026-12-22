@@ -1302,7 +1302,8 @@ function setupSignupSteps() {
                 dob: normalizeDateInput(document.getElementById("su-dob")?.value),
                 gender: document.getElementById("su-gender")?.value || "",
                 emergencyContact,
-                acceptedTerms: document.getElementById("su-terms")?.checked || false
+                acceptedTerms: document.getElementById("su-terms")?.checked || false,
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
             };
             body.registrationTicket = registrationTicket;
 
@@ -1985,7 +1986,7 @@ async function setupGoogleSignIn() {
             try {
                 const response = link
                     ? await authFetch(`${API_BASE}/auth/google/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, currentPassword: document.getElementById("google-link-password").value }) })
-                    : await fetch(`${API_BASE}/auth/google`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, acceptedTerms: document.getElementById("google-terms").checked }) });
+                    : await fetch(`${API_BASE}/auth/google`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, acceptedTerms: document.getElementById("google-terms").checked, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {
                     if (!link && response.status === 400 && /Accept the Terms/.test(data.message || "")) {
@@ -2349,6 +2350,43 @@ function setupForgotPassword() {
 
 let _timeZoneSyncPromise = null;
 
+function showTimeZoneMismatchNotice(savedZone, deviceZone) {
+    const notice = document.getElementById("time-zone-notice");
+    if (!notice || !currentUser || currentUser.role?.toUpperCase() !== "PATIENT") return;
+    const choiceKey = `dosebuddy-zone-choice-${currentUser.id}-${savedZone}-${deviceZone}`;
+    let keptForSession = false;
+    try { keptForSession = sessionStorage.getItem(choiceKey) === "keep"; } catch { /* Private mode may block storage. */ }
+    notice.hidden = savedZone === deviceZone || keptForSession;
+    if (notice.hidden) return;
+    document.getElementById("time-zone-notice-text").textContent =
+        `Medicine times use ${savedZone}. This device uses ${deviceZone}. A 9 PM dose follows the saved zone until you change it.`;
+    document.getElementById("time-zone-keep-saved").onclick = () => {
+        try { sessionStorage.setItem(choiceKey, "keep"); } catch { /* Keep this choice for the current view. */ }
+        notice.hidden = true;
+    };
+    document.getElementById("time-zone-use-device").onclick = async () => {
+        const buttons = notice.querySelectorAll("button");
+        buttons.forEach(button => { button.disabled = true; });
+        try {
+            const response = await authFetch(`${API_BASE}/user/time-zone`, {
+                method: "PUT", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ timeZone: deviceZone })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.timeZone !== deviceZone) throw new Error(data.message || "Could not update your time zone.");
+            currentUser.timeZone = deviceZone;
+            saveToLS(LS_CURRENT_USER_KEY, currentUser);
+            notice.hidden = true;
+            invalidateDataCache("/medications/today/", "/logs/today/", "/water/today");
+            await renderDashboard();
+            await waterTracker.load(true);
+            showToast(`Medicine times now use ${deviceZone}.`, "success");
+        } catch (error) {
+            showToast(error.message || "Could not update your time zone.", "error");
+        } finally { buttons.forEach(button => { button.disabled = false; }); }
+    };
+}
+
 async function syncBrowserTimeZone() {
     if (!currentUser || !getAccessToken()) return;
     // This can be invoked from both the auth restore and dashboard startup
@@ -2387,11 +2425,14 @@ async function syncBrowserTimeZone() {
                 ? Intl.DateTimeFormat("en-US", { timeZone: profile.timeZone }).resolvedOptions().timeZone
                 : null;
         } catch { /* invalid server data will be replaced by the browser's valid zone */ }
-        if (persistedZone) { // A saved patient timezone is authoritative, even while travelling.
+        if (persistedZone) { // A saved patient timezone is authoritative until the patient changes it.
+            const previousZone = currentUser.timeZone;
             currentUser.timeZone = profile.timeZone;
             delete currentUser.schedulingAvailable;
             delete currentUser.schedulingStatusMessage;
             saveToLS(LS_CURRENT_USER_KEY, currentUser);
+            showTimeZoneMismatchNotice(persistedZone, timeZone);
+            if (previousZone !== profile.timeZone) void renderDashboard();
             return;
         }
 
@@ -2424,6 +2465,8 @@ async function syncBrowserTimeZone() {
         delete currentUser.schedulingAvailable;
         delete currentUser.schedulingStatusMessage;
         saveToLS(LS_CURRENT_USER_KEY, currentUser);
+        document.getElementById("time-zone-notice")?.setAttribute("hidden", "");
+        void renderDashboard();
     } catch (e) {
         console.warn("Time zone sync failed (non-fatal):", e.message);
         showToast("Could not sync your time zone. Medication reminder timing may be affected.", "warning", 6000);

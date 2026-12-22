@@ -65,6 +65,7 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   let callback: (value: { credential: string; state: string }) => Promise<void>;
   const context = {
     API_BASE: "https://api.example.test/api", console,
+    Intl: { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: "Asia/Kolkata" }) }) },
     document: {
       getElementById: element,
       querySelector: (selector: string) => selector === ".auth-page"
@@ -96,6 +97,7 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   await callback!({ credential: "mock-google-token", state: "signin" });
   assert.equal(requests[0].url, "https://api.example.test/api/auth/google");
   assert.equal(requests[0].body.acceptedTerms, true);
+  assert.equal(requests[0].body.timeZone, "Asia/Kolkata");
   assert.equal(requests[0].authorized, false);
   assert.equal(completed[0].id, 7);
   await callback!({ credential: "mock-link-token", state: "link" });
