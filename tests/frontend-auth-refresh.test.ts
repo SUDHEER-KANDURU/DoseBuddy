@@ -95,7 +95,7 @@ test('a protected 401 followed by a temporary refresh failure keeps the session'
   assert.equal(requests, 1, 'the protected request is not repeated with an unrefreshed token');
 });
 
-test('dashboard navigation does not initialize Google; profile navigation does', async () => {
+test('signed-in navigation does not initialize Google before the linking panel opens', async () => {
   const switchSource = extractFunction(await appSource, 'function switchView(');
   let googleInitializations = 0;
   let dashboardRenders = 0;
@@ -114,5 +114,14 @@ test('dashboard navigation does not initialize Google; profile navigation does',
   assert.equal(dashboardRenders, 1);
   assert.equal(googleInitializations, 0);
   switchView('profile-view');
+  assert.equal(googleInitializations, 0);
+  const privacySource = extractFunction(await appSource, 'function openPrivacyModal(');
+  const openPrivacy = new Function('document', 'openModal', 'loadExistingEmailVerification', 'setupGoogleSignIn',
+    `${privacySource}; return openPrivacyModal;`)(
+    { getElementById: () => ({ value: '', textContent: '', style: {} }) },
+    (id: string) => assert.equal(id, 'modal-privacy'), async () => {},
+    () => { googleInitializations++; }
+  );
+  openPrivacy();
   assert.equal(googleInitializations, 1);
 });

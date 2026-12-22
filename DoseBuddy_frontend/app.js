@@ -1052,8 +1052,6 @@ function switchView(viewId) {
         renderReports();
     } else if (viewId === "vitals-view") {
         renderVitalsView();
-    } else if (viewId === "profile-view") {
-        setupGoogleSignIn();
     }
 }
 
