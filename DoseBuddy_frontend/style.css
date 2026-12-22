@@ -841,13 +841,6 @@ p  { color: var(--text-secondary); }
 }
 
 .table-wrapper { overflow-x: auto; margin-top: var(--space-2); }
-.time-zone-notice[hidden] { display: none; }
-.time-zone-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; margin: .8rem 0; padding: .85rem 1rem; border: 1px solid var(--warning); border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--text-primary); font-size: .82rem; }
-.time-zone-notice-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.time-zone-notice button { min-height: 36px; padding: .4rem .8rem; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); color: var(--text-primary); font: inherit; font-weight: 650; cursor: pointer; }
-.time-zone-notice button:first-child { background: var(--primary); border-color: var(--primary); color: white; }
-.time-zone-notice button:disabled { opacity: .6; cursor: wait; }
-.time-zone-notice button:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
 
 .schedule-table {
   width: 100%; border-collapse: collapse; font-size: 0.8rem;

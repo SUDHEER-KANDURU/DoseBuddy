@@ -685,17 +685,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (currentUser) {
         showAppViews();
-        switchView("dashboard-view");
         setThemeToggleVisible(true);
-        syncBrowserTimeZone().then(() => waterTracker.load(true)).catch(error => console.warn("Water card refresh failed", error));
-        fetchFullProfile(currentUser.id).then(fresh => {
-            if (fresh) {
-                currentUser = { ...currentUser, ...fresh };
-                saveToLS(LS_CURRENT_USER_KEY, currentUser);
-                updateUserMenuInfo();
-                updateProfileDropdown();
-            }
-        });
+        activateDashboardAfterTimeZoneSync(currentUser.id).catch(error => console.warn("Dashboard startup failed", error));
         // Show permission banner for returning users (2 s delay so the page
         // renders first and the banner doesn't flash on load)
         if ("Notification" in window && Notification.permission === "default") {
@@ -1929,7 +1920,6 @@ function completeLoginFromResponse(user) {
 
     currentUser = user;
     saveToLS(LS_CURRENT_USER_KEY, currentUser);
-    syncBrowserTimeZone().then(() => waterTracker.load(true)).catch(error => console.warn("Water card refresh failed", error));
 
     // Load this user's persisted in-app notifications and refresh the badge
     loadNotifStore(currentUser.id);
@@ -1937,7 +1927,7 @@ function completeLoginFromResponse(user) {
     syncMissedNotificationHistory().catch(err => console.warn("[Notif] Missed history sync failed:", err));
 
     showAppViews();
-    switchView("dashboard-view");
+    activateDashboardAfterTimeZoneSync(user.id).catch(error => console.warn("Dashboard startup failed", error));
     showToast(`Welcome${currentUser.name ? ", " + currentUser.name : ""}!`, "success", 3000);
 
     // Restart the checkReminders safety-net interval if it was cleared on logout.
@@ -1949,16 +1939,19 @@ function completeLoginFromResponse(user) {
         setTimeout(() => showNotifPermissionBanner(), 2000);
     }
 
-    fetchFullProfile(user.id).then(fullProfile => {
-        if (fullProfile) {
-            currentUser = { ...currentUser, ...fullProfile };
-            saveToLS(LS_CURRENT_USER_KEY, currentUser);
-            updateUserMenuInfo();
-            updateProfileDropdown();
-        }
-    }).catch(err => {
-        console.warn("[Login] fetchFullProfile failed (non-fatal):", err.message);
-    });
+}
+
+async function activateDashboardAfterTimeZoneSync(userId) {
+    await syncBrowserTimeZone();
+    if (!currentUser || String(currentUser.id) !== String(userId)) return;
+    await switchView("dashboard-view");
+    waterTracker.load(true).catch(error => console.warn("Water card refresh failed", error));
+    const profile = await fetchFullProfile(userId);
+    if (!profile || !currentUser || String(currentUser.id) !== String(userId)) return;
+    currentUser = { ...currentUser, ...profile };
+    saveToLS(LS_CURRENT_USER_KEY, currentUser);
+    updateUserMenuInfo();
+    updateProfileDropdown();
 }
 
 async function setupGoogleSignIn() {
@@ -2350,62 +2343,27 @@ function setupForgotPassword() {
 
 let _timeZoneSyncPromise = null;
 
-function showTimeZoneMismatchNotice(savedZone, deviceZone) {
-    const notice = document.getElementById("time-zone-notice");
-    if (!notice || !currentUser || currentUser.role?.toUpperCase() !== "PATIENT") return;
-    const choiceKey = `dosebuddy-zone-choice-${currentUser.id}-${savedZone}-${deviceZone}`;
-    let keptForSession = false;
-    try { keptForSession = sessionStorage.getItem(choiceKey) === "keep"; } catch { /* Private mode may block storage. */ }
-    notice.hidden = savedZone === deviceZone || keptForSession;
-    if (notice.hidden) return;
-    document.getElementById("time-zone-notice-text").textContent =
-        `Medicine times use ${savedZone}. This device uses ${deviceZone}. A 9 PM dose follows the saved zone until you change it.`;
-    document.getElementById("time-zone-keep-saved").onclick = () => {
-        try { sessionStorage.setItem(choiceKey, "keep"); } catch { /* Keep this choice for the current view. */ }
-        notice.hidden = true;
-    };
-    document.getElementById("time-zone-use-device").onclick = async () => {
-        const buttons = notice.querySelectorAll("button");
-        buttons.forEach(button => { button.disabled = true; });
-        try {
-            const response = await authFetch(`${API_BASE}/user/time-zone`, {
-                method: "PUT", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ timeZone: deviceZone })
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok || data.timeZone !== deviceZone) throw new Error(data.message || "Could not update your time zone.");
-            currentUser.timeZone = deviceZone;
-            saveToLS(LS_CURRENT_USER_KEY, currentUser);
-            notice.hidden = true;
-            invalidateDataCache("/medications/today/", "/logs/today/", "/water/today");
-            await renderDashboard();
-            await waterTracker.load(true);
-            showToast(`Medicine times now use ${deviceZone}.`, "success");
-        } catch (error) {
-            showToast(error.message || "Could not update your time zone.", "error");
-        } finally { buttons.forEach(button => { button.disabled = false; }); }
-    };
-}
-
 async function syncBrowserTimeZone() {
     if (!currentUser || !getAccessToken()) return;
-    // This can be invoked from both the auth restore and dashboard startup
-    // paths. Share one request so they cannot race two writes to the profile.
+    // Share an in-flight request so startup paths cannot race profile writes.
     if (_timeZoneSyncPromise) return _timeZoneSyncPromise;
 
     _timeZoneSyncPromise = (async () => {
     let timeZone = null;
     try {
-        timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        timeZone = Intl.DateTimeFormat("en-US", { timeZone: deviceZone }).resolvedOptions().timeZone;
     } catch (e) {
         console.warn("Unable to resolve browser time zone");
     }
     if (!timeZone) return;
     try {
+        const userId = currentUser.id;
         // The local profile is only a cache. Read the persisted value first so
         // a stale localStorage value cannot suppress a required server update.
         const profileRes = await authFetch(`${API_BASE}/user/time-zone`);
         const profile = await profileRes.json().catch(() => null);
+        if (!currentUser || currentUser.id !== userId) return;
         if (!profileRes.ok) {
             console.warn("Time-zone read was rejected:", profileRes.status, profile?.message || "No server detail provided");
             showToast(profile?.message || "Could not check your saved time zone. Reminder timing may be affected.", "warning", 6000);
@@ -2425,23 +2383,24 @@ async function syncBrowserTimeZone() {
                 ? Intl.DateTimeFormat("en-US", { timeZone: profile.timeZone }).resolvedOptions().timeZone
                 : null;
         } catch { /* invalid server data will be replaced by the browser's valid zone */ }
-        if (persistedZone) { // A saved patient timezone is authoritative until the patient changes it.
-            const previousZone = currentUser.timeZone;
+        if (persistedZone) {
+            // Keep the server's zone in use if the update below fails.
             currentUser.timeZone = profile.timeZone;
             delete currentUser.schedulingAvailable;
             delete currentUser.schedulingStatusMessage;
             saveToLS(LS_CURRENT_USER_KEY, currentUser);
-            showTimeZoneMismatchNotice(persistedZone, timeZone);
-            if (previousZone !== profile.timeZone) void renderDashboard();
-            return;
+            if (persistedZone === timeZone) return;
         }
 
+        // The device's IANA zone is the automatic source for local medicine
+        // times. Persist it before rendering or scheduling today's doses.
         const res = await authFetch(`${API_BASE}/user/time-zone`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ timeZone })
         });
         const saved = await res.json().catch(() => null);
+        if (!currentUser || currentUser.id !== userId) return;
         if (saved?.schedulingAvailable === false && saved?.needsTimeZoneSetup === true) {
             // A legacy schema cannot persist this zone. Keep the current zone
             // unchanged and retain the explicit server state for Preferences.
@@ -2465,8 +2424,7 @@ async function syncBrowserTimeZone() {
         delete currentUser.schedulingAvailable;
         delete currentUser.schedulingStatusMessage;
         saveToLS(LS_CURRENT_USER_KEY, currentUser);
-        document.getElementById("time-zone-notice")?.setAttribute("hidden", "");
-        void renderDashboard();
+        invalidateDataCache("/medications/today/", "/logs/today/", "/water/today");
     } catch (e) {
         console.warn("Time zone sync failed (non-fatal):", e.message);
         showToast("Could not sync your time zone. Medication reminder timing may be affected.", "warning", 6000);
@@ -3098,6 +3056,8 @@ function isMedicationActiveToday(med, todayStr) {
 }
 
 async function renderDashboard() {
+    if (!currentUser) return;
+    if (_timeZoneSyncPromise) await _timeZoneSyncPromise;
     if (!currentUser) return;
     refreshQuickSymptomSection();
     waterTracker.load().catch(error => console.warn("Water card could not load", error));
@@ -5834,6 +5794,7 @@ let _dayRefreshPending = false;
 let _lastDayRefreshAt = 0;
 function checkReminders() {
     if (!currentUser) return;
+    if (_timeZoneSyncPromise) return;
     if (currentUser.role === "CAREGIVER") return;
     if (!medsCache || medsCache.length === 0) return;
 

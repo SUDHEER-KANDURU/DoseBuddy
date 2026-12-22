@@ -142,7 +142,7 @@ test("existing subscription registration failure does not claim background push 
   await h.ensurePushSubscription();
   assert.equal(h.getFlag(), false);
 });
-test("subscription retains the saved patient timezone rather than device timezone", async () => {
+test("subscription uses the persisted patient timezone", async () => {
   const h = await loadSubscription({savedZone: "Asia/Kolkata"});
   await h.ensurePushSubscription();
   assert.equal(h.posts[0].body.timeZone, "Asia/Kolkata");
@@ -172,46 +172,70 @@ test("logout revokes this browser before requesting endpoint-scoped server clean
 });
 
 
-test("timezone startup honors a saved patient zone when the browser is elsewhere", async () => {
+test("timezone startup automatically saves the device zone before showing doses", async () => {
   const fn = sliceFn(await appSource(), "async function syncBrowserTimeZone(");
-  const user: any = {id: 3}; const methods: string[] = [];
-  const notices: string[][] = [];
-  const sync = new Function("currentUser", "authFetch", "Intl", "showTimeZoneMismatchNotice", "renderDashboard", `${fn}; let _timeZoneSyncPromise=null; const LS_CURRENT_USER_KEY="user"; const API_BASE="https://api.example"; const getAccessToken=()=>"test"; const saveToLS=()=>{}; const showToast=()=>{throw new Error("unexpected time-zone warning")}; return syncBrowserTimeZone;`)(user,
-    async (_url: string, init: any) => {methods.push(init?.method || "GET"); return {ok:true, json:async()=>({timeZone:"Asia/Kolkata"})};},
-    {DateTimeFormat: (_locale: string, options: any) => ({resolvedOptions:()=>({timeZone:options?.timeZone || "America/New_York"})})},
-    (...zones: string[]) => notices.push(zones), async () => {});
+  const user: any = {id: 3, timeZone: "UTC"};
+  const methods: string[] = [];
+  const invalidated: string[][] = [];
+  const sync = new Function("currentUser", "authFetch", "Intl", "invalidateDataCache", `${fn}; let _timeZoneSyncPromise=null; const LS_CURRENT_USER_KEY="user"; const API_BASE="https://api.example"; const getAccessToken=()=>"test"; const saveToLS=()=>{}; const showToast=()=>{throw new Error("unexpected time-zone warning")}; return syncBrowserTimeZone;`)(user,
+    async (_url: string, init: any) => {
+      methods.push(init?.method || "GET");
+      if (init?.method === "PUT") {
+        assert.equal(JSON.parse(init.body).timeZone, "Asia/Kolkata");
+        return {ok:true, json:async()=>({timeZone:"Asia/Kolkata"})};
+      }
+      return {ok:true, json:async()=>({timeZone:"UTC"})};
+    },
+    {DateTimeFormat: (_locale: string, options: any) => ({resolvedOptions:()=>({timeZone:options?.timeZone || "Asia/Kolkata"})})},
+    (...fragments: string[]) => invalidated.push(fragments));
+  await sync();
+  assert.deepEqual(methods, ["GET", "PUT"]);
+  assert.equal(user.timeZone, "Asia/Kolkata");
+  assert.equal(invalidated.length, 1);
+});
+
+test("timezone startup does not rewrite an already matching device zone", async () => {
+  const fn = sliceFn(await appSource(), "async function syncBrowserTimeZone(");
+  const user: any = {id: 3, timeZone: "UTC"};
+  const methods: string[] = [];
+  const sync = new Function("currentUser", "authFetch", "Intl", "invalidateDataCache", `${fn}; let _timeZoneSyncPromise=null; const LS_CURRENT_USER_KEY="user"; const API_BASE="https://api.example"; const getAccessToken=()=>"test"; const saveToLS=()=>{}; const showToast=()=>{throw new Error("unexpected warning")}; return syncBrowserTimeZone;`)(user,
+    async (_url: string, init: any) => { methods.push(init?.method || "GET"); return {ok:true, json:async()=>({timeZone:"Asia/Kolkata"})}; },
+    {DateTimeFormat: (_locale: string, options: any) => ({resolvedOptions:()=>({timeZone:options?.timeZone || "Asia/Kolkata"})})},
+    () => { throw new Error("unexpected cache reset"); });
   await sync();
   assert.deepEqual(methods, ["GET"]);
   assert.equal(user.timeZone, "Asia/Kolkata");
-  assert.deepEqual(notices, [["Asia/Kolkata", "America/New_York"]]);
 });
 
-test("patient explicitly switches a saved reminder zone to device time", async () => {
-  const fn = sliceFn(await appSource(), "function showTimeZoneMismatchNotice(");
-  const user: any = { id: 3, role: "PATIENT", timeZone: "UTC" };
-  const notice: any = { hidden: true, querySelectorAll: () => [useButton, keepButton] };
-  const useButton: any = { disabled: false };
-  const keepButton: any = { disabled: false };
-  const label: any = { textContent: "" };
-  const elements: Record<string, any> = {
-    "time-zone-notice": notice, "time-zone-notice-text": label,
-    "time-zone-use-device": useButton, "time-zone-keep-saved": keepButton
-  };
-  const requests: any[] = [];
-  let renders = 0;
-  const show = new Function("document", "sessionStorage", "currentUser", "authFetch", "saveToLS", "invalidateDataCache", "renderDashboard", "waterTracker", "showToast", "API_BASE", "LS_CURRENT_USER_KEY",
-    `${fn}; return showTimeZoneMismatchNotice;`)(
-    { getElementById: (id: string) => elements[id] }, { getItem: () => null, setItem: () => {} }, user,
-    async (_url: string, init: any) => { requests.push(init); return { ok: true, json: async () => ({ timeZone: "Asia/Kolkata" }) }; },
-    () => {}, () => {}, async () => { renders++; }, { load: async () => {} },
-    () => {}, "https://api.example", "user"
-  );
-  show("UTC", "Asia/Kolkata");
-  assert.equal(notice.hidden, false);
-  assert.match(label.textContent, /UTC.*Asia\/Kolkata/);
-  await useButton.onclick();
-  assert.equal(JSON.parse(requests[0].body).timeZone, "Asia/Kolkata");
-  assert.equal(user.timeZone, "Asia/Kolkata");
-  assert.equal(notice.hidden, true);
-  assert.equal(renders, 1);
+test("failed automatic timezone update retains the server zone", async () => {
+  const fn = sliceFn(await appSource(), "async function syncBrowserTimeZone(");
+  const user: any = {id: 3, timeZone: "Asia/Kolkata"};
+  const warnings: string[] = [];
+  const sync = new Function("currentUser", "authFetch", "Intl", "showToast", "invalidateDataCache", `${fn}; let _timeZoneSyncPromise=null; const LS_CURRENT_USER_KEY="user"; const API_BASE="https://api.example"; const getAccessToken=()=>"test"; const saveToLS=()=>{}; return syncBrowserTimeZone;`)(user,
+    async (_url: string, init: any) => init?.method === "PUT"
+      ? {ok:false, status:503, json:async()=>({message:"Temporarily unavailable"})}
+      : {ok:true, json:async()=>({timeZone:"UTC"})},
+    {DateTimeFormat: (_locale: string, options: any) => ({resolvedOptions:()=>({timeZone:options?.timeZone || "Asia/Kolkata"})})},
+    (message: string) => warnings.push(message),
+    () => { throw new Error("failed update must not reset the cache"); });
+  await sync();
+  assert.equal(user.timeZone, "UTC");
+  assert.deepEqual(warnings, ["Temporarily unavailable"]);
+});
+
+test("dashboard waits for time-zone sync before rendering", async () => {
+  const fn = sliceFn(await appSource(), "async function activateDashboardAfterTimeZoneSync(");
+  const events: string[] = [];
+  let finishSync!: () => void;
+  const sync = new Promise<void>(resolve => { finishSync = resolve; });
+  const activate = new Function("currentUser", "syncBrowserTimeZone", "switchView", "waterTracker", "fetchFullProfile", "saveToLS", "updateUserMenuInfo", "updateProfileDropdown", `${fn}; const LS_CURRENT_USER_KEY="user"; return activateDashboardAfterTimeZoneSync;`)(
+    {id: 3}, () => sync, async () => { events.push("dashboard"); },
+    {load: async () => { events.push("water"); }}, async () => null,
+    () => {}, () => {}, () => {});
+  const pending = activate(3);
+  await Promise.resolve();
+  assert.deepEqual(events, []);
+  finishSync();
+  await pending;
+  assert.deepEqual(events, ["dashboard", "water"]);
 });
