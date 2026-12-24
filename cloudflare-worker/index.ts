@@ -5141,7 +5141,6 @@ const worker = {
         }
 
         let created = 0;
-        let dispatchPending = 0;
         let processed = 0;
         let skipped = 0;
         let failed = 0;
@@ -5266,12 +5265,11 @@ const worker = {
               processed++;
               if (transition && transition.occurrence_id) {
                 created++;
-                try {
-                  await worker.sendDoseNotification(env, db, transition);
-                } catch (error) {
-                  dispatchPending++;
-                  console.error(`[DoseBuddy API] Missed notification queued for scheduler recovery (${transition.occurrence_id}):`, error instanceof Error ? error.message : "unknown");
-                }
+                // createMissedNotification persisted a PENDING outbox record in
+                // the same transaction as the dose transition. Let the scheduled
+                // recovery worker dispatch it; keeping provider I/O out of this
+                // request prevents a slow push service from timing out a write
+                // that has already committed.
               } else if (transition) {
                 created++;
               } else {
@@ -5294,10 +5292,10 @@ const worker = {
 
           const wantsDetails = url.searchParams.get("details") === "true" || Boolean((b as any)?.details);
           if (wantsDetails) {
-            return json({ created, processed, skipped, failed, ...(dispatchPending ? { dispatchPending } : {}) });
+            return json({ created, processed, skipped, failed });
           }
 
-          return json(dispatchPending ? { created, dispatchPending } : { created });
+          return json({ created });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Unable to mark dose missed";
           console.error("[DoseBuddy API] mark-missed-batch error:", message);

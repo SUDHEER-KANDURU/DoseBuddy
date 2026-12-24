@@ -944,7 +944,7 @@ test("time-zone synchronization is idempotent and accepts a later valid zone cha
   assert.ok(writes.every(([, values]) => values[1] === patient.id));
 });
 
-test("missed batch commits one transition and shares dispatch with duplicate Cron processing", async () => {
+test("missed batch commits one transition without waiting for push delivery", async () => {
   const db = new RouteDbAdapter();
   db.actor = { ...patient, time_zone: "Asia/Kolkata" };
   let occurrenceState = "PENDING";
@@ -984,11 +984,12 @@ test("missed batch commits one transition and shares dispatch with duplicate Cro
     const first = await worker.fetch(request(), envWithDb);
     assert.equal(first.status, 200);
     assert.deepEqual(await first.json(), { created: 1 });
+    assert.equal(dispatches, 0, "the HTTP reconciliation must not wait for provider delivery");
     await worker.processMissedDoses(envWithDb, new Date("2026-01-01T03:30:00Z"));
     const duplicate = await worker.fetch(request(), envWithDb);
     assert.equal(duplicate.status, 200);
     assert.deepEqual(await duplicate.json(), { created: 0 });
-    assert.equal(dispatches, 1, "batch and repeated scheduler processing must produce one logical dispatch");
+    assert.equal(dispatches, 0, "the scheduled outbox remains responsible for delivery");
   } finally {
     mutableWorker.sendDoseNotification = originalSend;
   }
