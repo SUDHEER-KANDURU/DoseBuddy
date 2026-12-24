@@ -4877,6 +4877,7 @@ const worker = {
           // against creating an old reminder for a newly added medication.
           if (actor.id === target.id && targetZone && todayStr === zonedParts(Date.now(), targetZone).date) {
             const now = new Date();
+            const candidates: Array<{ medicationId: number; scheduleVersion: number; time: string; scheduledAt: Date }> = [];
             for (const med of meds) {
               const time = String(med.time_of_day || "").slice(0, 5);
               const priorLog = logMap.get(`${med.med_id}_${time}`);
@@ -4890,16 +4891,67 @@ const worker = {
                 schedule_effective_at: med.schedule_effective_at
               }], now).some(dose => dose.eventType === "REMINDER" && dose.localDate === todayStr);
               if (!eligible) continue;
+              candidates.push({ medicationId: Number(med.med_id), scheduleVersion: Number(med.schedule_version ?? 1), time, scheduledAt: scheduledInstant });
+            }
+            if (candidates.length) {
               try {
+                // The previous implementation opened one transaction and made
+                // several sequential database requests for every dose. Lock all
+                // affected schedules once, reconcile existing occurrences in a
+                // batch, then insert missing ones together. The medication locks
+                // serialize this with schedule edits and Cron's occurrence upsert.
                 await transact(db, async () => {
-                  const current = await findActiveScheduledMedication(db, med.med_id, todayStr, time);
-                  if (!current || Number(current.user_id) !== Number(target.id) ||
-                      Number(current.schedule_version ?? 1) !== Number(med.schedule_version ?? 1)) return;
-                  await upsertOccurrence(db, {
-                    medicationId: Number(med.med_id), userId: Number(target.id),
-                    scheduleVersion: Number(current.schedule_version ?? 1), localDate: todayStr,
-                    localTime: time, scheduledAtUtc: mysqlDateTime(scheduledInstant)
-                  });
+                  const medicationIds = [...new Set(candidates.map(item => item.medicationId))];
+                  let currentRows: Json[];
+                  try {
+                    [currentRows] = await query<Json[]>(db,
+                      `SELECT m.id AS medication_id,m.schedule_version,TIME_FORMAT(mt.time_of_day,'%H:%i') AS local_time
+                       FROM medications m JOIN medication_times mt ON mt.medication_id=m.id
+                       WHERE m.user_id=? AND m.id IN (${medicationIds.map(() => "?").join(",")})
+                         AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?) AND m.active=1
+                       FOR UPDATE`, [target.id, ...medicationIds, todayStr, todayStr]);
+                  } catch (error) {
+                    if (!medicationSchemaNotReady(error)) throw error;
+                    [currentRows] = await query<Json[]>(db,
+                      `SELECT m.id AS medication_id,1 AS schedule_version,TIME_FORMAT(mt.time_of_day,'%H:%i') AS local_time
+                       FROM medications m JOIN medication_times mt ON mt.medication_id=m.id
+                       WHERE m.user_id=? AND m.id IN (${medicationIds.map(() => "?").join(",")})
+                         AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?)
+                       FOR UPDATE`, [target.id, ...medicationIds, todayStr, todayStr]);
+                  }
+                  const activeSchedules = new Set(currentRows.map(row => `${row.medication_id}:${Number(row.schedule_version ?? 1)}:${row.local_time}`));
+                  const valid = candidates.filter(item => activeSchedules.has(`${item.medicationId}:${item.scheduleVersion}:${item.time}`));
+                  if (!valid.length) return;
+                  const validIds = [...new Set(valid.map(item => item.medicationId))];
+                  const [existingRows] = await query<Json[]>(db,
+                    `SELECT id,medication_id,schedule_version,TIME_FORMAT(local_time,'%H:%i') AS local_time
+                     FROM dose_occurrences WHERE user_id=? AND local_date=?
+                       AND medication_id IN (${validIds.map(() => "?").join(",")}) FOR UPDATE`,
+                    [target.id, todayStr, ...validIds]);
+                  const existing = new Map(existingRows.map(row =>
+                    [`${row.medication_id}:${Number(row.schedule_version)}:${row.local_time}`, Number(row.id)]));
+                  const updates: Array<{ id: number; scheduledAt: Date }> = [];
+                  const missing: typeof valid = [];
+                  for (const item of valid) {
+                    const id = existing.get(`${item.medicationId}:${item.scheduleVersion}:${item.time}`);
+                    if (id) updates.push({ id, scheduledAt: item.scheduledAt });
+                    else missing.push(item);
+                  }
+                  if (updates.length) {
+                    const cases = updates.map(() => "WHEN ? THEN ?").join(" ");
+                    const ids = updates.map(() => "?").join(",");
+                    await query(db,
+                      `UPDATE dose_occurrences SET scheduled_at_utc=CASE id ${cases} ELSE scheduled_at_utc END,updated_at=NOW(3) WHERE id IN (${ids})`,
+                      [...updates.flatMap(item => [item.id, mysqlDateTime(item.scheduledAt)]), ...updates.map(item => item.id)]);
+                  }
+                  for (let start = 0; start < missing.length; start += 100) {
+                    const chunk = missing.slice(start, start + 100);
+                    await query(db,
+                      `INSERT INTO dose_occurrences (medication_id,user_id,schedule_version,local_date,local_time,scheduled_at_utc,state,created_at,updated_at)
+                       VALUES ${chunk.map(() => "(?,?,?,?,?,?,'PENDING',NOW(3),NOW(3))").join(",")}
+                       ON DUPLICATE KEY UPDATE scheduled_at_utc=VALUES(scheduled_at_utc),updated_at=NOW(3)`,
+                      chunk.flatMap(item => [item.medicationId, target.id, item.scheduleVersion, todayStr, `${item.time}:00`, mysqlDateTime(item.scheduledAt)]));
+                  }
                 });
               } catch (error) {
                 if (!optionalTableMissing(error, "dose_occurrences")) throw error;
@@ -4997,10 +5049,43 @@ const worker = {
           db = await getDbConnection(env);
           const result = await transact(db, async () => {
             const localTime = String(b.time).substring(0, 5);
-            const med = await findActiveScheduledMedication(db, b.medicationId, b.date, localTime);
-            if (!med) throw new Error("Medication or current schedule not found");
-            const owner = await getUser(db, Number(med.user_id));
-            if (!owner || owner.id !== actor.id) throw new Error("Access denied");
+            let med: Json | undefined;
+            let owner: User | null;
+            let occurrenceId: number | null = null;
+            let snoozeUntil: string | null = null;
+            if (b.occurrenceId !== undefined) {
+              const suppliedOccurrenceId = Number(b.occurrenceId);
+              if (!Number.isSafeInteger(suppliedOccurrenceId) || suppliedOccurrenceId < 1)
+                throw new Error("Invalid dose occurrence");
+              // Today's dashboard already loaded this exact occurrence. Reuse
+              // that identity and validate ownership, current schedule, slot,
+              // and state in one locked read instead of repeating medication,
+              // user, and occurrence lookups before the write.
+              const [rows] = await query<Json[]>(db,
+                `SELECT m.*,u.time_zone,o.id AS occurrence_id,o.snooze_until
+                 FROM dose_occurrences o
+                 JOIN medications m ON m.id=o.medication_id
+                 JOIN users u ON u.id=o.user_id
+                 JOIN medication_times mt ON mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=?
+                 WHERE o.id=? AND o.user_id=? AND o.medication_id=? AND o.local_date=?
+                   AND TIME_FORMAT(o.local_time,'%H:%i')=? AND o.schedule_version=m.schedule_version
+                   AND m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?)
+                   AND o.state='PENDING' FOR UPDATE`,
+                [localTime, suppliedOccurrenceId, actor.id, Number(b.medicationId), b.date, localTime,
+                  actor.id, b.date, b.date]);
+              med = rows[0];
+              if (!med) throw new Error("Medication or current schedule not found");
+              owner = { id: Number(med.user_id), time_zone: med.time_zone } as User;
+              occurrenceId = Number(med.occurrence_id);
+              snoozeUntil = safeIsoDateTime(med.snooze_until);
+            } else {
+              // Compatibility for older clients and schemas that do not yet
+              // return occurrence_id from today's-dose reads.
+              med = await findActiveScheduledMedication(db, b.medicationId, b.date, localTime);
+              if (!med) throw new Error("Medication or current schedule not found");
+              owner = await getUser(db, Number(med.user_id));
+              if (!owner || owner.id !== actor.id) throw new Error("Access denied");
+            }
             // The zone is used only to compute the occurrence's scheduled_at_utc
             // for the notification ledger. A deployment whose schema predates the
             // users.time_zone column (or a user who never set one) must still be
@@ -5010,14 +5095,15 @@ const worker = {
             // not affect notification correctness.
             const zone = canonicalTimeZone(owner.time_zone) ?? "UTC";
             const scheduledInstant = resolveLocalOccurrence(b.date, localTime, zone);
-            let snoozeUntil: string | null = null;
-            try {
-              const [saved] = await query<Json[]>(db,
-                "SELECT snooze_until FROM dose_occurrences WHERE medication_id=? AND schedule_version=? AND local_date=? AND TIME_FORMAT(local_time,'%H:%i')=? LIMIT 1 FOR UPDATE",
-                [med.id, med.schedule_version ?? 1, b.date, localTime]);
-              snoozeUntil = safeIsoDateTime(saved?.[0]?.snooze_until);
-            } catch (error) {
-              if (!optionalTableMissing(error, "dose_occurrences") && !columnMissing(error, "snooze_until")) throw error;
+            if (occurrenceId === null) {
+              try {
+                const [saved] = await query<Json[]>(db,
+                  "SELECT snooze_until FROM dose_occurrences WHERE medication_id=? AND schedule_version=? AND local_date=? AND TIME_FORMAT(local_time,'%H:%i')=? LIMIT 1 FOR UPDATE",
+                  [med.id, med.schedule_version ?? 1, b.date, localTime]);
+                snoozeUntil = safeIsoDateTime(saved?.[0]?.snooze_until);
+              } catch (error) {
+                if (!optionalTableMissing(error, "dose_occurrences") && !columnMissing(error, "snooze_until")) throw error;
+              }
             }
             const expired = doseDeadlineReached(scheduledInstant, Date.now(), snoozeUntil);
             if (status === "TAKEN" && Date.now() < scheduledInstant.getTime()) throw new Error("Dose not yet due");
@@ -5036,19 +5122,26 @@ const worker = {
             // alone (the pre-notification behavior) is safe and correct. We fall
             // back ONLY when the error confirms dose_occurrences is missing; any
             // other failure propagates and rolls the transaction back.
-            let occurrenceId: number | null = null;
             let changed = true;
+            if (occurrenceId === null) {
+              try {
+                occurrenceId = await upsertOccurrence(db, {
+                  medicationId: Number(med.id), userId: Number(med.user_id), scheduleVersion: Number(med.schedule_version ?? 1),
+                  localDate: b.date, localTime, scheduledAtUtc: mysqlDateTime(scheduledInstant)
+                });
+              } catch (occErr) {
+                if (!optionalTableMissing(occErr, "dose_occurrences")) throw occErr;
+              }
+            }
             try {
-              occurrenceId = await upsertOccurrence(db, {
-                medicationId: Number(med.id), userId: Number(med.user_id), scheduleVersion: Number(med.schedule_version ?? 1),
-                localDate: b.date, localTime, scheduledAtUtc: mysqlDateTime(scheduledInstant)
-              });
-              if (status === "TAKEN") {
-                changed = await markOccurrenceTaken(db, occurrenceId);
-              } else if (status === "SKIPPED") {
-                changed = await markOccurrenceSkipped(db, occurrenceId);
-              } else {
-                changed = await markOccurrenceMissed(db, occurrenceId);
+              if (occurrenceId !== null) {
+                if (status === "TAKEN") {
+                  changed = await markOccurrenceTaken(db, occurrenceId);
+                } else if (status === "SKIPPED") {
+                  changed = await markOccurrenceSkipped(db, occurrenceId);
+                } else {
+                  changed = await markOccurrenceMissed(db, occurrenceId);
+                }
               }
             } catch (occErr) {
               if (!optionalTableMissing(occErr, "dose_occurrences")) throw occErr;
@@ -5069,7 +5162,7 @@ const worker = {
               time: localTime,
               scheduledAt: mysqlDateTime(scheduledInstant),
               status
-            });
+            }, existingLogs[0] ? Number(existingLogs[0].id) : null);
             if (changed) {
               const activityMsg = status === "TAKEN"
                 ? `Took ${med.name} (${med.dosage}) at ${localTime}`
@@ -5324,8 +5417,10 @@ const worker = {
             );
             const row = rows?.[0];
             if (!row) throw Object.assign(new Error("Occurrence not found"), { statusCode: 404 });
-            const owner = await getUser(db, Number(row.user_id));
-            if (!owner || owner.id !== actor.id) throw new Error("Access denied");
+            // The row's user_id is the ownership key. The authenticated actor
+            // is already a real user, so comparing IDs directly avoids an
+            // extra user lookup without weakening the access check.
+            if (Number(row.user_id) !== actor.id) throw new Error("Access denied");
             if (row.state !== "PENDING") throw Object.assign(
               new Error(`Cannot snooze a dose that is already ${row.state}`),
               { statusCode: 409 }

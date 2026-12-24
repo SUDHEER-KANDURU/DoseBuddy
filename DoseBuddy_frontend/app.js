@@ -3154,6 +3154,8 @@ async function renderDashboard() {
 
         const todayLogs = (logsRes.status === "fulfilled" && Array.isArray(logsRes.value)) ? logsRes.value : [];
         logs = todayLogs;
+        const todayLogMap = new Map(todayLogs.map(log =>
+            [`${Number(log.medId ?? log.medicationId)}_${String(log.time || "").slice(0, 5)}`, log]));
 
         const medsLoadOk = (medsRes.status === "fulfilled" && Array.isArray(medsRes.value));
         if (!medsLoadOk) {
@@ -3227,9 +3229,7 @@ async function renderDashboard() {
                     todayStr,
                     displayTime
                 );
-                const doseLog = logs.find(
-                    (l) => Number(l.medId ?? l.medicationId) === Number(med.id) && l.date === todayStr && l.time === displayTime
-                ) || null;
+                const doseLog = todayLogMap.get(`${Number(med.id)}_${displayTime}`) || null;
                 // Keep a patient-initiated snooze actionable until its own
                 // wake window ends; the server remains the final authority.
                 const doseStatus = doseStatusAtDeadline(recordedStatus, todayStr, displayTime, Date.now(), doseLog?.snooze_until);
@@ -3322,7 +3322,7 @@ async function renderDashboard() {
                     if (diff <= 0) takeBtn.addEventListener("click", async (event) => {
                         const controls = [...actionWrapper.querySelectorAll("button, select")].map(el => [el, el.disabled]);
                         lockGroup();
-                        const saved = await markDoseTaken(currentUser.id, med.id, todayStr, displayTime, med.name, event.currentTarget);
+                        const saved = await markDoseTaken(currentUser.id, med.id, todayStr, displayTime, med.name, event.currentTarget, occurrenceId);
                         if (saved) renderDashboard().catch((err) => console.warn("Dashboard refresh after dose update failed:", err));
                         else controls.forEach(([el, wasDisabled]) => { el.disabled = wasDisabled; });
                     });
@@ -3356,7 +3356,7 @@ async function renderDashboard() {
                             lockGroup();
                             try {
                                 if (selected === "skip") {
-                                    await markDoseSkipped(currentUser.id, med.id, todayStr, displayTime, med.name);
+                                    await markDoseSkipped(currentUser.id, med.id, todayStr, displayTime, med.name, null, occurrenceId);
                                 } else if (canSnooze) {
                                     const mins = Number(selected.split(":")[1]);
                                     const res = await snoozeDose(occurrenceId, mins);
@@ -3702,7 +3702,7 @@ function getDoseStatus(userId, medId, dateStr, timeStr) {
     return "PENDING";
 }
 
-async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targetButton = null) {
+async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targetButton = null, occurrenceId = null) {
     stopReminderAudio();
 
     const body = {
@@ -3711,6 +3711,7 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
         date: dateStr,
         time: timeStr,
         status: "TAKEN",
+        ...(Number.isSafeInteger(Number(occurrenceId)) && Number(occurrenceId) > 0 ? { occurrenceId: Number(occurrenceId) } : {}),
     };
 
     const initialButtonText = targetButton ? targetButton.textContent : "";
@@ -3770,8 +3771,11 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
     }
 }
 
-async function markDoseSkipped(userId, medId, dateStr, timeStr, medName = "", targetButton = null) {
-    const body = { userId, medicationId: medId, date: dateStr, time: timeStr, status: "SKIPPED" };
+async function markDoseSkipped(userId, medId, dateStr, timeStr, medName = "", targetButton = null, occurrenceId = null) {
+    const body = {
+        userId, medicationId: medId, date: dateStr, time: timeStr, status: "SKIPPED",
+        ...(Number.isSafeInteger(Number(occurrenceId)) && Number(occurrenceId) > 0 ? { occurrenceId: Number(occurrenceId) } : {}),
+    };
     if (targetButton) {
         targetButton.textContent = "Skipping...";
         targetButton.disabled = true;

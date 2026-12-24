@@ -838,14 +838,16 @@ test("today read materializes a current pending occurrence for Snooze when Cron 
     inserted = false;
     scheduleEffectiveAt: Date = new Date(now.getTime() - 86_400_000);
     override async query(sql: string, values: unknown[] = []): Promise<any> {
-      if (sql.includes("FROM medications m JOIN medication_times") && sql.includes("m.user_id=?"))
-        return [[{ med_id: 7, med_name: "Current med", dosage: "5mg", schedule_version: 3,
-          schedule_effective_at: this.scheduleEffectiveAt, time_of_day: `${time}:00` }], undefined];
+      if (sql.includes("FROM medications m JOIN medication_times") && sql.includes("m.user_id=?") && !sql.includes("FOR UPDATE"))
+        return [[7, 8].map(med_id => ({ med_id, med_name: `Current med ${med_id}`, dosage: "5mg", schedule_version: 3,
+          schedule_effective_at: this.scheduleEffectiveAt, time_of_day: `${time}:00` })), undefined];
       if (sql.startsWith("SELECT id, medication_id, DATE_FORMAT(date")) return [[], undefined];
-      if (sql.includes("SELECT id FROM dose_occurrences") && sql.includes("FOR UPDATE")) return [[], undefined];
-      if (sql.startsWith("INSERT INTO dose_occurrences")) { this.inserted = true; return [{ insertId: 91, affectedRows: 1 }, undefined]; }
+      if (sql.includes("AS medication_id") && sql.includes("JOIN medication_times") && sql.includes("FOR UPDATE"))
+        return [[7, 8].map(medication_id => ({ medication_id, schedule_version: 3, local_time: time })), undefined];
       if (sql.includes("SELECT id AS occurrence_id") && sql.includes("FROM dose_occurrences"))
-        return [this.inserted ? [{ occurrence_id: 91, medication_id: 7, local_time: time, state: "PENDING", snooze_until: null }] : [], undefined];
+        return [this.inserted ? [7, 8].map((medication_id, index) => ({ occurrence_id: 91 + index, medication_id, local_time: time, state: "PENDING", snooze_until: null })) : [], undefined];
+      if (sql.includes("FROM dose_occurrences WHERE user_id=? AND local_date=?")) return [[], undefined];
+      if (sql.startsWith("INSERT INTO dose_occurrences")) { this.calls.push([sql, values]); this.inserted = true; return [{ insertId: 91, affectedRows: 2 }, undefined]; }
       return super.query(sql, values);
     }
   }
@@ -853,8 +855,10 @@ test("today read materializes a current pending occurrence for Snooze when Cron 
   const { accessToken } = await login(db);
   const response = await worker.fetch(authorized(`/api/logs/today/1?date=${today}`, accessToken), env(db));
   assert.equal(response.status, 200);
-  assert.equal((await response.json() as any[])[0].occurrence_id, 91);
+  assert.deepEqual((await response.json() as any[]).map(row => row.occurrence_id), [91, 92]);
   assert.equal(db.inserted, true);
+  assert.equal(db.calls.filter(([sql]) => sql.startsWith("INSERT INTO dose_occurrences")).length, 1,
+    "current dose occurrences are inserted in one batched statement");
 
   const addedAfterSlot = new PendingDoseDb();
   addedAfterSlot.scheduleEffectiveAt = new Date(now.getTime() + 60_000);
@@ -2214,6 +2218,42 @@ test("mark dose as TAKEN updates a pending intake log with exact parameter bindi
   assert.equal(body.logId, 42);
   assert.equal(db.updatedStatus, "TAKEN");
   assert.ok(db.calls.some(([sql]) => sql.startsWith("UPDATE intake_logs") && sql.includes("occurrence_id=?")));
+});
+
+test("dashboard occurrence ID lets Mark Taken validate ownership and current schedule in one locked read", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:20:00Z") });
+  class FastOccurrenceDb extends RouteDbAdapter {
+    async query(statement: string, values: unknown[] = []): Promise<any> {
+      const expectedParams = (statement.match(/\?/g) || []).length;
+      if (values.length !== expectedParams) throw new Error("prepared statement parameter mismatch");
+      if (statement.includes("FROM dose_occurrences o") && statement.includes("JOIN medications m") && statement.includes("u.time_zone")) {
+        this.calls.push([statement, values]);
+        return [[{ ...this.medication, occurrence_id: 101, snooze_until: null, time_zone: "UTC" }], undefined];
+      }
+      if (statement.includes("FROM intake_logs WHERE marker_user_id=?") && statement.includes("FOR UPDATE")) {
+        this.calls.push([statement, values]);
+        return [[{ id: 42, status: "PENDING" }], undefined];
+      }
+      if (statement.startsWith("UPDATE intake_logs")) {
+        this.calls.push([statement, values]);
+        return [{ affectedRows: 1 }, undefined];
+      }
+      return super.query(statement, values);
+    }
+  }
+  const db = new FastOccurrenceDb();
+  const { accessToken } = await login(db);
+  db.calls = [];
+  const response = await worker.fetch(authorized("/api/logs/mark", accessToken, "POST", {
+    medicationId: 7, occurrenceId: 101, date: "2026-10-31", time: "20:53", status: "TAKEN"
+  }), env(db));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json() as any).logId, 42);
+  assert.equal(db.calls.filter(([sql]) => sql.includes("FROM dose_occurrences o") && sql.includes("JOIN medications m")).length, 1);
+  assert.ok(db.calls.filter(([sql]) => sql.includes("FROM users WHERE id=?")).length <= 1,
+    "the route performs no owner lookup beyond token authentication");
+  assert.equal(db.calls.some(([sql]) => sql.includes("SELECT snooze_until FROM dose_occurrences")), false, "the locked read already returned Snooze state");
+  assert.equal(db.calls.some(([sql]) => sql.startsWith("SELECT id FROM medications WHERE id=? FOR UPDATE")), false, "the existing occurrence avoids occurrence upsert probes");
 });
 
 test("mark dose as SKIPPED correctly updates an existing intake log without setting missed_time", async (t) => {
