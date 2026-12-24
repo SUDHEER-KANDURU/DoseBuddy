@@ -564,10 +564,17 @@ async function logMissedDoseActivities(meds, todayStr) {
         const res = await authFetch(`${API_BASE}/logs/mark-missed-batch`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            timeout: 30000,
             body: JSON.stringify(eligibleEntries),
         });
         if (!res.ok) {
             console.warn("[DoseBuddy] Missed dose reconciliation failed:", res.status);
+        } else {
+            const result = await res.json().catch(() => ({}));
+            if (Number(result.created) > 0) {
+                invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
+                renderDashboard().catch(error => console.warn("[DoseBuddy] Dashboard refresh after missed-dose batch failed:", error));
+            }
         }
     } catch {
         console.error("[DoseBuddy] Missed dose reconciliation failed.");
@@ -2875,16 +2882,22 @@ function setupRefillDock() {
     });
 }
 
+let _refillDockInFlight = null;
+let _refillDockRetryAfter = 0;
+
 async function loadRefillDock() {
     const dock = document.getElementById("refill-dock");
     if (!dock) return;
+    if (_refillDockInFlight) return _refillDockInFlight;
+    if (Date.now() < _refillDockRetryAfter) return;
     const requestId = ++refillDockRequestId;
     dock.hidden = true;
     if (!currentUser || currentUser.role === "CAREGIVER") return;
-    try {
+    _refillDockInFlight = (async () => { try {
         const response = await authFetch(`${API_BASE}/refill-reminders`);
         if (requestId !== refillDockRequestId) return;
         if (!response.ok) {
+            _refillDockRetryAfter = Date.now() + 30000;
             if (response.status === 503) {
                 dock.textContent = "Refill reminders are temporarily unavailable. Your saved medicines are unchanged.";
                 dock.hidden = false;
@@ -2892,6 +2905,7 @@ async function loadRefillDock() {
             return;
         }
         const { reminders } = await response.json();
+        _refillDockRetryAfter = 0;
         if (requestId !== refillDockRequestId) return;
         const notice = Array.isArray(reminders) ? reminders[0] : null;
         if (!notice || !currentUser || currentUser.role === "CAREGIVER") return;
@@ -2903,7 +2917,11 @@ async function loadRefillDock() {
         dock.innerHTML = `<div class="refill-dock-copy"><span class="refill-dock-icon" aria-hidden="true">◌</span><div><strong>Medicine refill reminder</strong><p><b>${escapeHtml(notice.medicineName)}</b> — ${escapeHtml(message)}</p></div></div>
             <div class="refill-dock-actions"><button type="button" data-refill-view="${Number(notice.medicationId)}">View Medicine</button><button type="button" data-refill-dismiss="${Number(notice.id)}" aria-label="Dismiss refill reminder for ${escapeHtml(notice.medicineName)}">Close</button></div>`;
         dock.hidden = false;
-    } catch (error) { console.warn("Refill reminder unavailable", error); }
+    } catch (error) {
+        _refillDockRetryAfter = Date.now() + 30000;
+        console.warn("Refill reminder unavailable", error);
+    } finally { _refillDockInFlight = null; } })();
+    return _refillDockInFlight;
 }
 
 async function openStockModal(medicationId, editMedicine = null) {
@@ -3472,8 +3490,8 @@ async function renderDashboard() {
 function updateMissedDoseNotifications(meds, todayStr) {
     // This function only updates the badge counter from the CURRENT notifStore.
     // It does NOT rebuild notifStore from scratch — doing so would wipe
-    // notifications created by _handleMissedDoseCheck / addNotification.
-    // Actual missed-dose notifications are created by _handleMissedDoseCheck.
+    // notifications delivered by the Worker outbox and rendered from the
+    // refreshed authoritative history.
     refreshNotifBadge();
 }
 
@@ -3846,51 +3864,6 @@ async function snoozeDose(occurrenceId, minutes) {
     }
 }
 
-const _inFlightMissedKeys = new Set();
-
-async function markDoseMissed(userId, medId, dateStr, timeStr) {
-    if (!userId || !medId || !dateStr || !timeStr) return false;
-    const cleanTime = String(timeStr).substring(0, 5);
-    const reqKey = `${userId}_${medId}_${dateStr}_${cleanTime}`;
-    if (_inFlightMissedKeys.has(reqKey)) return false;
-
-    const currentStatus = getDoseStatus(userId, medId, dateStr, cleanTime);
-    if (currentStatus === "TAKEN" || currentStatus === "SKIPPED" || currentStatus === "MISSED") {
-        return false;
-    }
-
-    _inFlightMissedKeys.add(reqKey);
-    try {
-        const res = await authFetch(`${API_BASE}/logs/mark-missed-batch`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify([{ userId, medicationId: medId, date: dateStr, time: timeStr }]),
-        });
-        if (res.ok) {
-            const result = await res.json().catch(() => ({}));
-            if (!(Number(result.created) >= 1)) return false;
-            const doseLog = Array.isArray(logs) ? logs.find(l =>
-                (l.medicationId === medId || l.medId === medId) &&
-                l.date === dateStr &&
-                (l.time || "").substring(0, 5) === cleanTime
-            ) : null;
-            if (doseLog) {
-                doseLog.status = "MISSED";
-            }
-            invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
-            return true;
-        } else {
-            console.warn("[DoseBuddy] markDoseMissed response:", res.status);
-            return false;
-        }
-    } catch (err) {
-        console.error("markDoseMissed error:", err);
-        return false;
-    } finally {
-        _inFlightMissedKeys.delete(reqKey);
-    }
-}
-
 let missedMiniChart = null;
 
 function renderMissedMiniChart(labels, missedValues) {
@@ -3978,7 +3951,7 @@ async function renderReports(preloadedHistory) {
         // and passed in as preloadedHistory. Reusing it eliminates:
         //   1. The duplicate GET /logs/history fetch (saves one full RTT)
         //   2. The race condition where renderReports fetches history before
-        //      logMissedDoseActivities' server write has fully committed
+        //      missed-dose reconciliation has completed and history is current
         //
         // When called directly (tab navigation, period change, checkReminders),
         // preloadedHistory is undefined so we fetch fresh data as before.
@@ -5755,59 +5728,13 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
         return; // deduped
     }
     firedMissedAlertKeys.add(missedKey);
-
-    // Mark on server + update in memory
-    markDoseMissed(currentUser.id, med.id, dateStr, timeStr).then(created => {
-        if (!created) {
-            firedMissedAlertKeys.delete(missedKey);
-            renderDashboard().catch(e => console.warn("[DoseBuddy Scheduler] missed status refresh:", e));
-            return;
-        }
-        invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
-
-        const existing = logs.find(
-            l => (l.medicationId === med.id || l.medId === med.id)
-              && l.date === dateStr && l.time === timeStr
-        );
-        if (!existing) {
-            logs.push({ medicationId: med.id, date: dateStr, time: timeStr, status: "MISSED" });
-        } else {
-            existing.status = "MISSED";
-        }
-
-        // The server owns missed-dose history and cross-device read state.
-        showMissedInApp(med, dateStr, timeStr);
-
-        // 2. System notification via Service Worker with fallback
-        showDoseBuddySystemNotification("Medicine Missed", {
-            body:  `You missed ${med.name} — ${med.dosage}, scheduled for ${timeStr} on ${dateStr}.`,
-            tag:   canonicalDoseTag(currentUser.id, med.id, dateStr, timeStr),
-            data:  { url: window.location.origin },
-        }).then(r => {
-            if (!r.ok) {
-                // Provide user feedback for missed dose notification failures
-                if (r.reason === "permission-denied") {
-                    showToast("Browser notifications are blocked. Please enable them to receive missed dose alerts.", "warning", 8000);
-                } else if (r.reason !== "unsupported" && r.reason !== "permission-not-granted") {
-                    console.warn("[DoseBuddy Notifications] Missed notification unavailable:", r.reason);
-                }
-            }
-        }).catch(err => {
-            console.error("[DoseBuddy Notifications] Unexpected missed dose notification error:", err);
-        });
-
-        // 3. Sound — the page plays the single reminder asset whenever a tab is open
-        // (OS notification sound is unreliable on desktop). playMissedDoseAlert()
-        // delegates to the shared player, honors the sound-alerts preference, and
-        // no-ops silently if autoplay is blocked.
-        playMissedDoseAlert();
-
-        // Re-render dashboard so "Due now" → "Missed" appears
-        setTimeout(() => {
-            renderDashboard().catch(e => console.warn("[DoseBuddy Scheduler] post-missed render:", e));
-        }, 1500);
-    }).catch(err => {
-        console.error("[DoseBuddy Scheduler] markDoseMissed failed:", err);
+    // Reconcile all overdue doses in one idempotent request. The Worker owns
+    // the state transition and the notification outbox; issuing a one-item
+    // request here as well as the dashboard batch doubled TiDB work and caused
+    // 15-second client timeouts on slower connections.
+    logMissedDoseActivities(medsCache, dateStr).catch(error => {
+        firedMissedAlertKeys.delete(missedKey);
+        console.warn("[DoseBuddy Scheduler] missed-dose batch failed:", error);
     });
 }
 
@@ -5838,6 +5765,7 @@ function checkReminders() {
     }
 
     const nowMs      = now.getTime();
+    let hasOverdueDose = false;
 
 
     for (const med of medsCache) {
@@ -5882,59 +5810,14 @@ function checkReminders() {
                 if (status === "PENDING") {
                     const missedKey = doseEventId("MISSED", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), todayStr, displayTime.slice(0, 5));
                     if (!firedMissedAlertKeys.has(missedKey)) {
-                        firedMissedAlertKeys.add(missedKey);
-
-
-                        // Mark as missed immediately
-                        markDoseMissed(currentUser.id, med.id, todayStr, displayTime).then(created => {
-                            if (!created) {
-                                firedMissedAlertKeys.delete(missedKey);
-                                renderDashboard().catch(err => console.warn("[DoseBuddy CheckReminders] missed status refresh:", err));
-                                return;
-                            }
-                            playMissedDoseAlert();
-
-                            // Update local logs array
-                            const existing = logs.find(l =>
-                                (l.medicationId === med.id || l.medId === med.id) &&
-                                l.date === todayStr && l.time === displayTime
-                            );
-                            if (existing) {
-                                existing.status = "MISSED";
-                            } else {
-                                logs.push({ medicationId: med.id, date: todayStr, time: displayTime, status: "MISSED" });
-                            }
-
-                            showMissedInApp(med, todayStr, displayTime);
-
-                            // **ADD BROWSER NOTIFICATION (WAS MISSING!)**
-                            showDoseBuddySystemNotification("Medicine Missed", {
-                                body: `You missed ${med.name} — ${med.dosage}, scheduled for ${displayTime} on ${todayStr}.`,
-                                tag: canonicalDoseTag(currentUser.id, med.id, todayStr, displayTime),
-                                data: { url: window.location.origin },
-                            }).then(result => {
-                                if (!result.ok && !["permission-denied", "permission-not-granted", "unsupported"].includes(result.reason)) {
-                                    console.warn("[DoseBuddy] Missed notification unavailable:", result.reason);
-                                }
-                            }).catch(err => {
-                                console.error("[DoseBuddy CheckReminders] Browser notification error:", err);
-                            });
-
-                            // Update dashboard status cell immediately
-                            _updateDashboardStatusCell(med.id, displayTime, "MISSED");
-
-                            // Refresh notification badge
-                            refreshNotifBadge();
-
-                        }).catch(err => {
-                            console.error(`[DoseBuddy CheckReminders] Failed to mark missed:`, err);
-                        });
-
+                        hasOverdueDose = true;
                     }
                 }
             }
         }
     }
+
+    if (hasOverdueDose) logMissedDoseActivities(medsCache, todayStr);
 
 }
 

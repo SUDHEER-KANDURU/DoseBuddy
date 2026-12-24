@@ -203,7 +203,7 @@ export async function dueRefillReminders(db: Db, userId: number, zone: string, n
     m.name,m.dosage,m.instructions,m.active,
     DATE_FORMAT(m.start_date,'%Y-%m-%d') AS schedule_start_text,
     DATE_FORMAT(m.end_date,'%Y-%m-%d') AS schedule_end_text FROM medicine_tracking t
-    JOIN medications m ON m.id=t.medication_id WHERE t.user_id=? AND m.user_id=? AND m.active=1 FOR UPDATE`, [userId, userId]);
+    JOIN medications m ON m.id=t.medication_id WHERE t.user_id=? AND m.user_id=? AND m.active=1`, [userId, userId]);
   if (!tracking.length) return [];
   const ids: number[] = [...new Set<number>(tracking.map((item: any) => Number(item.medication_id)))];
   const chunks: number[][] = [];

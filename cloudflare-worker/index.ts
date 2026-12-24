@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { DOSE_GRACE_MS, addLocalDays, canonicalTimeZone, doseDeadlineReached, effectiveDoseDeadline, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
 import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, preserveLegacySkippedOccurrence, preserveLegacyTakenOccurrence, transact, upsertOccurrence } from "./dose-occurrences.ts";
 import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
-import { claimMissedPush, createMissedNotification, finishMissedPush, startMissedPush } from "./missed-notifications.ts";
+import { createMissedNotification, summarizeMissedPush } from "./missed-notifications.ts";
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
 import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, resolveGooglePlace, searchGoogleHospitals, searchGooglePlaceSuggestions, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
 import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
@@ -390,52 +390,6 @@ async function recordMissedOccurrence(db: any, dose: Json): Promise<boolean> {
   return true;
 }
 
-/** Reconcile only the authenticated patient's current local date before a
- * dashboard read. Cron and the batch route use the same conditional occurrence
- * transition, so a competing request cannot create a second MISSED event. */
-async function reconcileTodayMissedDoses(db: any, user: Json, date: string, zone: string, medicines: Json[]): Promise<Json[]> {
-  const notifications: Json[] = [];
-  for (const item of medicines) {
-    const localTime = String(item.time_of_day || "").slice(0, 5);
-    if (!/^\d{2}:\d{2}$/.test(localTime)) continue;
-    const scheduledAtUtc = resolveLocalOccurrence(date, localTime, zone);
-    if (!doseDeadlineReached(scheduledAtUtc)) continue;
-    const dose = await transact(db, async () => {
-      const med = await findActiveScheduledMedication(db, item.med_id, date, localTime);
-      if (!med || Number(med.user_id) !== Number(user.id)) return null;
-      const [existing] = await query<Json[]>(db,
-        "SELECT id,status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? FOR UPDATE",
-        [user.id, med.id, date, localTime]);
-      const priorStates = new Set(existing.map(row => String(row.status || "").toUpperCase()));
-      if (priorStates.has("TAKEN") || priorStates.has("SKIPPED")) return null;
-      let occurrenceId: number | null = null;
-      try {
-        occurrenceId = await upsertOccurrence(db, {
-          medicationId: Number(med.id), userId: Number(user.id), scheduleVersion: Number(med.schedule_version ?? 1),
-          localDate: date, localTime, scheduledAtUtc: mysqlDateTime(scheduledAtUtc)
-        });
-      } catch (error) {
-        if (!optionalTableMissing(error, "dose_occurrences")) throw error;
-      }
-      if (priorStates.has("MISSED")) {
-        if (occurrenceId !== null) await markOccurrenceMissed(db, occurrenceId);
-        return null;
-      }
-      const candidate: Json = { occurrence_id: occurrenceId, medication_id: med.id, user_id: user.id,
-        schedule_version: med.schedule_version ?? 1, local_date: date, time_str: localTime,
-        scheduled_at_utc: mysqlDateTime(scheduledAtUtc), medication_name: med.name, dosage: med.dosage };
-      if (occurrenceId !== null) return await recordMissedOccurrence(db, candidate) ? candidate : null;
-      const log = await upsertIntakeLog(db, { occurrenceId: null, userId: Number(user.id),
-        medicationId: Number(med.id), date, time: localTime, scheduledAt: mysqlDateTime(scheduledAtUtc), status: "MISSED" });
-      await query(db, "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,'DOSE_MISSED',?,'INTAKE_LOG',?,NOW())",
-        [user.id, `Missed ${med.name} (${med.dosage}) scheduled for ${localTime}`, log.insertId]);
-      return candidate;
-    });
-    if (dose?.occurrence_id) notifications.push(dose);
-  }
-  return notifications;
-}
-
 /** Writes the adherence row on both migrated and pre-notification schemas. */
 async function upsertIntakeLog(db: any, row: {
   occurrenceId: number | null;
@@ -445,11 +399,14 @@ async function upsertIntakeLog(db: any, row: {
   time: string;
   scheduledAt: unknown;
   status: "TAKEN" | "MISSED" | "SKIPPED";
-}): Promise<{ insertId: number }> {
-  const [existingLogs] = await query<any[]>(db,
-    "SELECT id FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? ORDER BY id DESC LIMIT 1 FOR UPDATE",
-    [row.userId, row.medicationId, row.date, row.time]);
-  const existingId = Number(existingLogs?.[0]?.id || 0);
+}, knownExistingId?: number | null): Promise<{ insertId: number }> {
+  let existingId = Number(knownExistingId || 0);
+  if (knownExistingId === undefined) {
+    const [existingLogs] = await query<any[]>(db,
+      "SELECT id FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND TIME_FORMAT(time,'%H:%i')=? ORDER BY id DESC LIMIT 1 FOR UPDATE",
+      [row.userId, row.medicationId, row.date, row.time]);
+    existingId = Number(existingLogs?.[0]?.id || 0);
+  }
   if (existingId) {
     const update = async (includeOccurrenceId: boolean) => {
       const setOccurrence = includeOccurrenceId ? "occurrence_id=?," : "";
@@ -3066,6 +3023,7 @@ const worker = {
           return json({ message: "Email verification is temporarily unavailable" }, 503);
         }
         const purpose = path === "/api/auth/forgot-password" ? "RESET" : "REGISTER";
+        const requestId = crypto.randomUUID();
         const db = await getDbConnection(env);
         try {
           const [users] = await query<User[]>(db, "SELECT id FROM users WHERE email=? LIMIT 1", [email]);
@@ -3079,11 +3037,11 @@ const worker = {
             await recordOtpProbe(db, env, email, ip);
             return json({ message: "Email already registered. Sign in or use Forgot password." }, 409);
           }
-          const result = await issueOtp(db, env, email, purpose, ip);
+          const result = await issueOtp(db, env, email, purpose, ip, requestId);
           if (result.limited) return json({ message: "Please wait before requesting another code." }, 429);
           return json({ message: "Request received. If no code arrives, please try again later." });
         } catch (err) {
-          console.error("[Auth] OTP request failed");
+          console.error("[Auth] OTP request failed", { requestId, provider: selectedEmailProvider(env) ?? "invalid" });
           if (err instanceof MailDeliveryError && err.category === "uncertain")
             return json({ message: "Delivery could not be confirmed. If a code arrives, enter it; otherwise wait before requesting another." });
           return json({ message: "Email verification is temporarily unavailable. Please try again later." }, 503);
@@ -4898,13 +4856,10 @@ const worker = {
               [target.id, todayStr, todayStr]
             );
           }
-          if (actor.id === target.id && targetZone && todayStr === zonedParts(Date.now(), targetZone).date) {
-            const newlyMissed = await reconcileTodayMissedDoses(db, target, todayStr, targetZone, meds);
-            for (const dose of newlyMissed) {
-              try { await worker.sendDoseNotification(env, db, { ...dose, event_type: "MISSED" }); }
-              catch (error) { console.warn("[Logs Today] Missed notification queued for scheduler recovery", error instanceof Error ? error.message : "unknown"); }
-            }
-          }
+          // This is a read endpoint. Missed transitions and push delivery are
+          // owned by Cron and the explicit idempotent reconciliation endpoint;
+          // doing one transaction and provider dispatch per overdue dose here
+          // made a dashboard refresh block behind database/network work.
           const [logs] = await query<Json[]>(
             db,
             "SELECT id, medication_id, DATE_FORMAT(date,'%Y-%m-%d') AS date, TIME_FORMAT(time,'%H:%i') AS time, status FROM intake_logs WHERE marker_user_id=? AND date=?",
@@ -5213,15 +5168,16 @@ const worker = {
               const transition = await transact(db, async () => {
                 const med = await findActiveScheduledMedication(db, medId, req.date, localTime);
                 if (!med) return null;
-                const owner = await getUser(db, Number(med.user_id));
-                if (!owner || owner.id !== actor.id) {
+                // findActiveScheduledMedication is keyed by medication id;
+                // enforce ownership directly without a second user lookup RTT.
+                if (Number(med.user_id) !== actor.id) {
                   evaluatedAccessCount++;
                   accessDeniedCount++;
                   throw new Error("Access denied");
                 }
                 evaluatedAccessCount++;
 
-                const zone = canonicalTimeZone(owner.time_zone) ?? "UTC";
+                const zone = canonicalTimeZone(actor.time_zone) ?? "UTC";
                 let scheduledInstant: Date;
                 try {
                   scheduledInstant = resolveLocalOccurrence(req.date, localTime, zone);
@@ -5253,25 +5209,9 @@ const worker = {
                     scheduledAtUtc: mysqlDateTime(scheduledInstant)
                   });
 
-                  // Snooze delays a reminder, not the scheduled occurrence's
-                  // one-hour completion deadline.
-                  try {
-                    const [occRows] = await db.query(
-                      "SELECT state, snooze_until FROM dose_occurrences WHERE id=? FOR UPDATE",
-                      [occurrenceId]
-                    );
-                    const occRow = occRows?.[0];
-                    if (occRow) {
-                      if (occRow.state && occRow.state !== "PENDING") {
-                        return null;
-                      }
-                    }
-                  } catch (snoozeErr) {
-                    if (!columnMissing(snoozeErr, "snooze_until") && !optionalTableMissing(snoozeErr, "dose_occurrences")) {
-                      throw snoozeErr;
-                    }
-                  }
-
+                  // The conditional UPDATE in markOccurrenceMissed is the
+                  // authoritative state/one-hour deadline check. A preceding
+                  // SELECT FOR UPDATE was redundant and cost another TiDB RTT.
                   changed = await markOccurrenceMissed(db, occurrenceId);
                 } catch (occErr) {
                   if (!optionalTableMissing(occErr, "dose_occurrences")) throw occErr;
@@ -5291,7 +5231,7 @@ const worker = {
                   time: localTime,
                   scheduledAt: mysqlDateTime(scheduledInstant),
                   status: "MISSED"
-                });
+                }, existingLogs[0] ? Number(existingLogs[0].id) : null);
 
                 await query(db,
                   "INSERT INTO activities (user_id,type,message,related_entity_type,related_entity_id,created_at) VALUES (?,'DOSE_MISSED',?,'INTAKE_LOG',?,NOW())",
@@ -5627,6 +5567,15 @@ const worker = {
             attempts.push({ outcome, providerStatus, errorCategory, latencyMs, ledgerRecorded });
           }
           const accepted = attempts.filter(attempt => attempt.outcome === "SENT").length;
+          console.info("[Push Test] Delivery summary", {
+            activeSubscriptions: subscriptions.length,
+            attempts: attempts.length,
+            accepted,
+            retry: attempts.filter(attempt => attempt.outcome === "RETRY").length,
+            expired: attempts.filter(attempt => attempt.outcome === "EXPIRED").length,
+            failed: attempts.filter(attempt => attempt.outcome === "FAILED").length,
+            providerStatuses: attempts.map(attempt => attempt.providerStatus).filter((status): status is number => status !== null)
+          });
           return json({
             success: accepted > 0,
             providerAcceptedCount: accepted,
@@ -6662,30 +6611,38 @@ const worker = {
       snoozeUntil: safeIsoDateTime(dose.snooze_until)
     };
     const eventId = notificationEventId(event);
-    let missedClaim: Awaited<ReturnType<typeof claimMissedPush>> = null;
     if (event.eventType === "MISSED") {
-      try { missedClaim = await claimMissedPush(db, eventId); }
+      try {
+        const [history] = await query<any[]>(db,
+          "SELECT push_outcome FROM missed_notifications WHERE event_id=? LIMIT 1", [eventId]);
+        // Rows copied from pre-notification history are intentionally never
+        // delivered to devices registered after the historical event.
+        if (String(history[0]?.push_outcome || "") === "HISTORICAL") return;
+      }
       catch (error) {
-        // A deployment without the separate history/gate migration must never
-        // fall back to the old per-subscription replay behavior.
         if (optionalTableMissing(error, "missed_notifications")) return;
         throw error;
       }
-      if (!missedClaim) return;
     }
-    const [subscriptions] = missedClaim
-      ? [[missedClaim.subscription]]
-      : await query<any[]>(db, "SELECT * FROM push_subscriptions WHERE user_id=? AND active=1", [event.userId]);
+    const [subscriptions] = await query<any[]>(db,
+      "SELECT * FROM push_subscriptions WHERE user_id=? AND active=1 ORDER BY id", [event.userId]);
     if (!subscriptions.length) {
-      console.warn(`[Web Push] No active subscription for event ${eventId}`);
+      if (event.eventType === "MISSED") {
+        try { await summarizeMissedPush(db, eventId); }
+        catch (error) { if (!optionalTableMissing(error, "missed_notifications")) throw error; }
+      }
+      console.info("[Web Push] Delivery summary", { eventType: event.eventType, activeSubscriptions: 0, attempts: 0, sent: 0, retry: 0, failed: 0 });
       return;
     }
+    let attempted = 0;
+    let accepted = 0;
+    let retryable = 0;
+    let failed = 0;
+    const providerStatuses: number[] = [];
     for (const sub of subscriptions) {
       const claim = await claimDeliveryAttempt(db, event, Number(sub.id), dose.scheduled_at_utc);
-      if (!claim) {
-        if (missedClaim) await finishMissedPush(db, missedClaim, "UNCERTAIN");
-        continue;
-      }
+      if (!claim) continue;
+      attempted++;
       let dispatchStarted = false;
       try {
         // Validate local configuration before crossing the uncertain-delivery
@@ -6697,46 +6654,47 @@ const worker = {
         await db.beginTransaction();
         if (!await occurrenceIsCurrent(db, event, true)) {
           await obsoleteClaim(db, claim);
-          if (missedClaim) await finishMissedPush(db, missedClaim, "FAILED");
           await db.commit();
           continue;
         }
         dispatchStarted = await startDeliveryDispatch(db, claim);
-        if (dispatchStarted && missedClaim) dispatchStarted = await startMissedPush(db, missedClaim);
         await db.commit();
         if (!dispatchStarted) {
-          if (missedClaim) await finishMissedPush(db, missedClaim, "UNCERTAIN");
           continue;
         }
 
-        // Reacquire and retain the medication row lock through provider submission.
-        // A mutation that won the interval before this lock is revalidated out; one
-        // arriving afterwards blocks until the final outcome has been persisted.
-        await db.beginTransaction();
-        if (!await occurrenceIsCurrent(db, event, true)) {
-          await obsoleteClaim(db, claim);
-          if (missedClaim) await finishMissedPush(db, missedClaim, "FAILED");
-          await db.commit();
-          continue;
-        }
+        // The state and dispatch lease were checked while locked above. The
+        // provider request runs after that transaction has committed so slow
+        // push services cannot hold dose rows and block user actions.
         const payload = buildDoseNotificationPayload(event, {
           medicationName: String(dose.medication_name),
           dosage: String(dose.dosage)
         });
-        const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig, undefined, { ttl: event.eventType === "REMINDER" ? 1800 : 86400 });
+        // Never hold a TiDB transaction open while waiting for a push provider.
+        // The durable dispatch boundary and lease are committed above; after
+        // that point the outcome is finalized in a short separate transaction.
+        const sender = env.TEST_PUSH_SENDER ?? sendWebPush;
+        const result = env.TEST_PUSH_SENDER
+          ? await sender(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig,
+              undefined, { ttl: event.eventType === "REMINDER" ? 1800 : 86400 })
+          : await sender(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig,
+              (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) }),
+              { ttl: event.eventType === "REMINDER" ? 1800 : 86400 });
+        if (typeof result.status === "number") providerStatuses.push(result.status);
+        await db.beginTransaction();
         if (result.expired) {
           await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [sub.id]);
           await finalizeDelivery(db, claim, "EXPIRED", result.status);
-          if (missedClaim) await finishMissedPush(db, missedClaim, "RETRY");
+          failed++;
         } else if (result.ok) {
           await finalizeDelivery(db, claim, "SENT", result.status);
-          if (missedClaim) await finishMissedPush(db, missedClaim, "SENT");
+          accepted++;
         } else if (result.retryable) {
           await finalizeDelivery(db, claim, "RETRY", result.status, "provider");
-          if (missedClaim) await finishMissedPush(db, missedClaim, "RETRY");
+          retryable++;
         } else {
           await finalizeDelivery(db, claim, "FAILED", result.status, "provider");
-          if (missedClaim) await finishMissedPush(db, missedClaim, "FAILED");
+          failed++;
         }
         await db.commit();
       } catch (error) {
@@ -6745,11 +6703,30 @@ const worker = {
         try {
           if (dispatchStarted) await finalizeDelivery(db, claim, "UNCERTAIN", undefined, "dispatch-uncertain");
           else await releaseUnstartedClaim(db, claim, "pre-dispatch");
-          if (missedClaim) await finishMissedPush(db, missedClaim, dispatchStarted ? "UNCERTAIN" : "RETRY");
+          if (dispatchStarted) failed++; else retryable++;
         } catch {}
-        console.error(`[Web Push] Delivery failed for event ${eventId}`);
+        console.error("[Web Push] Device delivery failed", {
+          eventType: event.eventType,
+          providerStatus: undefined,
+          phase: dispatchStarted ? "dispatch" : "pre_dispatch"
+        });
       }
     }
+    if (event.eventType === "MISSED") {
+      try { await summarizeMissedPush(db, eventId); }
+      catch (error) {
+        if (!optionalTableMissing(error, "missed_notifications")) {
+          const dbError = error as { code?: unknown; errno?: unknown };
+          console.error("[Web Push] Missed history summary update failed", { code: dbError?.code, errno: dbError?.errno });
+          throw error;
+        }
+      }
+    }
+    console.info("[Web Push] Delivery summary", {
+      eventType: event.eventType, activeSubscriptions: subscriptions.length,
+      attempts: attempted, sent: accepted, retry: retryable, failed,
+      providerStatuses
+    });
   }
 };
 

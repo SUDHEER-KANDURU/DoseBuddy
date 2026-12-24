@@ -15,8 +15,8 @@ test("mark-missed-batch backend route handles empty batches and preserves schema
   // Uses findActiveScheduledMedication for schema compatibility with missing 'active' column
   assert.match(worker, /findActiveScheduledMedication\(db, medId, req\.date, localTime\)/);
 
-  // Uses canonicalTimeZone with UTC fallback
-  assert.match(worker, /canonicalTimeZone\(owner\.time_zone\)\s*\?\?\s*["']UTC["']/);
+  // Uses the authenticated owner's zone directly, avoiding one user lookup RTT per dose.
+  assert.match(worker, /canonicalTimeZone\(actor\.time_zone\)\s*\?\?\s*["']UTC["']/);
 
   // Checks existing status to never downgrade TAKEN or SKIPPED
   assert.match(worker, /existingLogStatuses\.has\("TAKEN"\) \|\| existingLogStatuses\.has\("SKIPPED"\)/);
@@ -28,18 +28,13 @@ test("mark-missed-batch backend route handles empty batches and preserves schema
   assert.match(worker, /optionalTableMissing\([a-zA-Z0-9_]+,\s*["']dose_occurrences["']\)/);
 });
 
-test("frontend markDoseMissed implements in-flight deduplication and status checking", async () => {
+test("frontend missed-dose processing uses one bounded batched request per reconciliation window", async () => {
   const app = await source("DoseBuddy_frontend/app.js");
 
-  // In-flight guard set
-  assert.match(app, /const _inFlightMissedKeys = new Set\(\);/);
-  assert.match(app, /_inFlightMissedKeys\.has\(reqKey\)/);
-  assert.match(app, /_inFlightMissedKeys\.add\(reqKey\)/);
-  assert.match(app, /_inFlightMissedKeys\.delete\(reqKey\)/);
-
-  // Status check before network request
-  assert.match(app, /getDoseStatus\(userId, medId, dateStr, cleanTime\)/);
-  assert.match(app, /currentStatus === ["']TAKEN["']\s*\|\|\s*currentStatus === ["']SKIPPED["']\s*\|\|\s*currentStatus === ["']MISSED["']/);
+  assert.match(app, /const _missedBatchAttemptAt = new Map\(\);/);
+  assert.match(app, /body: JSON\.stringify\(eligibleEntries\)/);
+  assert.match(app, /timeout: 30000/);
+  assert.doesNotMatch(app, /async function markDoseMissed\(/);
 });
 
 test("frontend checkReminders uses the saved-zone instant and one-hour deadline", async () => {

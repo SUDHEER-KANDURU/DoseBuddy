@@ -33,8 +33,8 @@ test("app.js imports the shared canonicalDoseTag and uses no obsolete per-type O
   assert.doesNotMatch(source, /tag:\s*`reminder-\$\{/, "no obsolete reminder-${...} OS tag");
   assert.doesNotMatch(source, /tag:\s*`missed-\$\{/, "no obsolete missed-${...} OS tag");
   const tagUses = source.match(/tag:\s*canonicalDoseTag\(/g) ?? [];
-  assert.ok(tagUses.length >= 3,
-    `all dose notification tags must use canonicalDoseTag (found ${tagUses.length}, expected >= 3: reminder + two missed paths)`);
+  assert.ok(tagUses.length >= 1,
+    `foreground dose reminder tags must use canonicalDoseTag (found ${tagUses.length}); missed-dose pushes are owned by the Worker`);
 });
 
 test("frontend canonicalDoseTag matches the server OS tag byte-for-byte", async () => {

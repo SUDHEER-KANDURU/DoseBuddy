@@ -6,14 +6,17 @@ export type AuthDb = { query(sql: string, values?: unknown[]): Promise<[any, unk
 export type AuthConfig = EmailConfig & { GOOGLE_CLIENT_ID?: string; OTP_HMAC_SECRET?: string; TEST_GOOGLE_VERIFIER?: (token: string) => Promise<GoogleIdentity>; TEST_EMAIL_SENDER?: (email: string, code: string, purpose: OtpPurpose) => Promise<void> };
 export type OtpPurpose = "REGISTER" | "RESET" | "VERIFY";
 export type GoogleIdentity = { sub: string; email: string; name: string };
-function logOtpFailure(env: AuthConfig, purpose: OtpPurpose, phase: string, error: unknown) {
+function logOtpFailure(env: AuthConfig, purpose: OtpPurpose, phase: string, error: unknown, requestId?: string) {
   const mailError = error instanceof MailDeliveryError ? error : null;
   const dbCode = !mailError && typeof error === "object" && error !== null && "code" in error &&
     typeof error.code === "string" && /^ER_[A-Z0-9_]+$/.test(error.code) ? error.code : undefined;
   console.error("[Auth OTP]", JSON.stringify({
-    provider: selectedEmailProvider(env) ?? "invalid", purpose, phase,
+    requestId, provider: selectedEmailProvider(env) ?? "invalid", purpose, phase,
     category: mailError?.category ?? (phase.startsWith("database_") ? "database" : "unexpected"),
-    stage: mailError?.stage, smtpCode: mailError?.smtpCode, dbCode
+    stage: mailError?.stage,
+    providerStatus: selectedEmailProvider(env) === "resend" ? mailError?.smtpCode : undefined,
+    smtpCode: selectedEmailProvider(env) === "gmail" ? mailError?.smtpCode : undefined,
+    dbCode
   }));
 }
 const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
@@ -71,7 +74,7 @@ export async function recordOtpProbe(db: AuthDb, env: AuthConfig, email: string,
   } catch (error) { await db.rollback(); throw error; }
 }
 
-export async function issueOtp(db: AuthDb, env: AuthConfig, email: string, purpose: OtpPurpose, ip: string) {
+export async function issueOtp(db: AuthDb, env: AuthConfig, email: string, purpose: OtpPurpose, ip: string, requestId = crypto.randomUUID()) {
   const code = randomSixDigitCode();
   const codeHash = await hmac(env.OTP_HMAC_SECRET || "", `${purpose}:${email}:${code}`);
   let phase = "database_begin";
@@ -96,18 +99,18 @@ export async function issueOtp(db: AuthDb, env: AuthConfig, email: string, purpo
   } catch (error) {
     if (transactionOpen) {
       try { await db.rollback(); }
-      catch (rollbackError) { logOtpFailure(env, purpose, "database_rollback", rollbackError); }
+      catch (rollbackError) { logOtpFailure(env, purpose, "database_rollback", rollbackError, requestId); }
     }
-    logOtpFailure(env, purpose, phase, error);
+    logOtpFailure(env, purpose, phase, error, requestId);
     throw error;
   }
   try {
     await mail(env, email, code, purpose);
-    if (selectedEmailProvider(env) === "gmail" && !env.TEST_EMAIL_SENDER)
-      console.info("[Auth OTP]", JSON.stringify({ provider: "gmail", purpose, phase: "smtp_delivery", category: "accepted", stage: "data_acceptance", smtpCode: 250 }));
+    if (!env.TEST_EMAIL_SENDER)
+      console.info("[Auth OTP]", JSON.stringify({ requestId, provider: selectedEmailProvider(env), purpose, phase: "smtp_delivery", category: "accepted", stage: selectedEmailProvider(env) === "gmail" ? "data_acceptance" : undefined, smtpCode: selectedEmailProvider(env) === "gmail" ? 250 : undefined }));
   }
   catch (error) {
-    logOtpFailure(env, purpose, "smtp_delivery", error);
+    logOtpFailure(env, purpose, "smtp_delivery", error, requestId);
     // Gmail or Resend may have accepted the message before the response was lost.
     // Keep that exact challenge usable; a replacement send could duplicate mail.
     if (error instanceof MailDeliveryError && error.category === "uncertain") throw error;

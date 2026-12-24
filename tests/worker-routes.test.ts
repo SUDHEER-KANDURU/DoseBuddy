@@ -1836,11 +1836,12 @@ test("push test allows 3 presses then rejects the 4th with RATE_LIMITED and no l
   }
 });
 
-test("push test rate limit counts presses not rows for a multi-device user", async () => {
+test("push test fans out to three devices and rate limit counts presses not ledger rows", async () => {
   const fixture = await webPushFixture();
   const db = new RateLimitAdapter([
     { id: 23, endpoint: fixture.subscription.endpoint, subscription_data: JSON.stringify(fixture.subscription) },
-    { id: 24, endpoint: fixture.subscription.endpoint, subscription_data: JSON.stringify(fixture.subscription) }
+    { id: 24, endpoint: fixture.subscription.endpoint + "?device=2", subscription_data: JSON.stringify({ ...fixture.subscription, endpoint: fixture.subscription.endpoint + "?device=2" }) },
+    { id: 25, endpoint: fixture.subscription.endpoint + "?device=3", subscription_data: JSON.stringify({ ...fixture.subscription, endpoint: fixture.subscription.endpoint + "?device=3" }) }
   ]);
   const { accessToken } = await login(db);
   const originalFetch = globalThis.fetch;
@@ -1852,12 +1853,12 @@ test("push test rate limit counts presses not rows for a multi-device user", asy
       const ok = await worker.fetch(authorized("/api/push/test", accessToken, "POST"), env(db, fixture.env));
       assert.equal(ok.status, 200);
     }
-    assert.equal(db.ledgerWrites, 6, "two active subs means two rows per allowed press");
+    assert.equal(db.ledgerWrites, 9, "three active subs means three rows per allowed press");
     db.presses = 3;
     const limited = await worker.fetch(authorized("/api/push/test", accessToken, "POST"), env(db, fixture.env));
     assert.equal(limited.status, 429);
     assert.equal((await limited.json() as any).code, "RATE_LIMITED");
-    assert.equal(db.ledgerWrites, 6);
+    assert.equal(db.ledgerWrites, 9);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -2356,7 +2357,7 @@ test("a recorded MISSED dose rejects a direct TAKEN request without writing", as
   assert.equal(db.calls.some(([sql]) => sql.startsWith("UPDATE intake_logs") || sql.startsWith("INSERT INTO intake_logs")), false);
 });
 
-test("today read persists the expired morning dose once while leaving tonight pending", async (t) => {
+test("today read remains read-only for expired doses while leaving Cron and explicit reconciliation authoritative", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-01T10:00:00Z") });
   class TodayDb extends RouteDbAdapter {
     missed = false;
@@ -2367,16 +2368,6 @@ test("today read persists the expired morning dose once while leaving tonight pe
       }
       if (statement.includes("FROM intake_logs WHERE marker_user_id=?") && statement.includes("FOR UPDATE")) {
         return [this.logWritten ? [{ id: 11, status: "MISSED" }] : [], undefined];
-      }
-      if (statement.startsWith("UPDATE dose_occurrences SET state='MISSED'")) {
-        if (this.missed) return [{ affectedRows: 0 }, undefined];
-        this.missed = true;
-        return [{ affectedRows: 1 }, undefined];
-      }
-      if (statement.startsWith("INSERT INTO intake_logs")) {
-        this.calls.push([statement, values]);
-        this.logWritten = true;
-        return [{ insertId: 11, affectedRows: 1 }, undefined];
       }
       if (statement.startsWith("SELECT id, medication_id, DATE_FORMAT(date")) {
         return [this.logWritten ? [{ id: 11, medication_id: 7, date: "2026-06-01", time: "09:00", status: "MISSED" }] : [], undefined];
@@ -2390,16 +2381,14 @@ test("today read persists the expired morning dose once while leaving tonight pe
   const db = new TodayDb();
   const { accessToken } = await login(db);
   const mutableWorker: any = worker;
-  const originalSend = mutableWorker.sendDoseNotification;
   let sends = 0;
-  mutableWorker.sendDoseNotification = async () => { assert.ok(db.commits > 0); sends++; };
-  try {
-    const request = () => worker.fetch(authorized("/api/logs/today/1?date=2026-06-01", accessToken), env(db));
-    const first = await request();
-    assert.equal(first.status, 200);
-    assert.deepEqual((await first.json() as any[]).map(row => row.status), ["MISSED", "PENDING"]);
-    assert.equal((await request()).status, 200);
-    assert.equal(sends, 1);
-    assert.equal(db.calls.filter(([sql]) => sql.startsWith("INSERT INTO activities") && sql.includes("DOSE_MISSED")).length, 1);
-  } finally { mutableWorker.sendDoseNotification = originalSend; }
+  mutableWorker.sendDoseNotification = async () => { sends++; };
+  const request = () => worker.fetch(authorized("/api/logs/today/1?date=2026-06-01", accessToken), env(db));
+  const first = await request();
+  assert.equal(first.status, 200);
+  assert.deepEqual((await first.json() as any[]).map(row => row.status), ["PENDING", "PENDING"]);
+  assert.equal((await request()).status, 200);
+  assert.equal(sends, 0, "a dashboard read must not run push delivery");
+  assert.equal(db.commits, 0, "a dashboard read must not hold a per-dose transition transaction");
+  assert.equal(db.calls.filter(([sql]) => sql.startsWith("INSERT INTO activities") && sql.includes("DOSE_MISSED")).length, 0);
 });

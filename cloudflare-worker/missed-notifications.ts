@@ -111,3 +111,28 @@ export async function finishMissedPush(db: Db, claim: MissedPushClaim, outcome: 
      WHERE event_id=? AND push_claim_token=? AND push_subscription_id=? AND push_outcome='CLAIMED'`,
     [outcome, outcome, claim.eventId, claim.token, claim.subscription.id]);
 }
+
+/** Summarize per-device push_delivery_attempts for the history UI. The attempt
+ * ledger remains the source of truth; this legacy single-subscription summary
+ * must never gate delivery to another active device. */
+export async function summarizeMissedPush(db: Db, eventId: string): Promise<void> {
+  const [rows] = await db.query(
+    `SELECT COUNT(*) AS attempts,
+       SUM(outcome='SENT') AS sent,
+       SUM(outcome='RETRY') AS retry,
+       SUM(outcome='CLAIMED') AS claimed,
+       SUM(outcome='UNCERTAIN') AS uncertain,
+       MIN(CASE WHEN outcome='RETRY' THEN next_attempt_at ELSE NULL END) AS retry_at,
+       MIN(CASE WHEN outcome='CLAIMED' THEN lease_expires_at ELSE NULL END) AS claim_at
+     FROM push_delivery_attempts WHERE event_id=?`, [eventId]);
+  const row = rows[0] || {};
+  const outcome = Number(row.retry) || Number(row.claimed) ? "RETRY"
+    : Number(row.sent) ? "SENT"
+    : Number(row.uncertain) ? "UNCERTAIN"
+    : Number(row.attempts) ? "FAILED" : "NO_SUBSCRIPTION";
+  await db.query(
+    `UPDATE missed_notifications SET push_outcome=?,push_next_attempt_at=?,
+       push_lease_expires_at=NULL,push_claim_token=NULL,push_subscription_id=NULL
+     WHERE event_id=? AND push_outcome<>'HISTORICAL'`,
+    [outcome, outcome === "RETRY" ? row.retry_at ?? row.claim_at ?? null : null, eventId]);
+}

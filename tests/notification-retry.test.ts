@@ -5,8 +5,8 @@ import { claimDeliveryAttempt, finalizeDelivery, notificationEventId, releaseUns
 import { webPushFixture } from "./web-push-fixture.ts";
 
 const event = { occurrenceId: 1, medicationId: 2, userId: 3, scheduleVersion: 7, localDate: "2026-10-11", localTime: "08:00", eventType: "MISSED" as const };
-// Generic provider/lease tests use REMINDER; MISSED has an additional
-// one-per-user delivery gate, exercised separately below.
+// Generic provider/lease tests use REMINDER. MISSED delivery uses the same
+// per-device attempt ledger so each active browser gets an independent claim.
 const dose = { occurrence_id: 1, medication_id: 2, user_id: 3, schedule_version: 7, local_date: "2026-10-11", time_str: "08:00", event_type: "REMINDER", medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: "2026-10-11 08:00:00.000" };
 
 test("retry reuses the exact occurrence and schedule identity", () => {
@@ -139,6 +139,69 @@ test("provider status maps to the correct delivery outcome and never SENT withou
       }
     } finally { globalThis.fetch = originalFetch; }
   }
+});
+
+test("missed-dose push fans out to three devices and a failed device cannot block the others", async () => {
+  const fixture = await webPushFixture();
+  const statuses = new Map<number, string>();
+  const subscriptions = [1, 2, 3].map(id => ({
+    id, user_id: event.userId,
+    subscription_data: JSON.stringify({ ...fixture.subscription, endpoint: `https://push.example.test/device-${id}` })
+  }));
+  const delivered: number[] = [];
+  const parentUpdates: unknown[][] = [];
+  const sqlCalls: string[] = [];
+  let transactionOpen = false;
+  const db: any = {
+    query: async (sql: string, values: unknown[] = []) => {
+      sqlCalls.push(sql);
+      if (sql.includes("FROM missed_notifications WHERE event_id=?")) return [[{ push_outcome: "PENDING" }], undefined];
+      if (sql.includes("FROM push_subscriptions WHERE user_id=? AND active=1")) return [subscriptions, undefined];
+      if (sql.startsWith("INSERT IGNORE INTO push_delivery_attempts")) {
+        const subscriptionId = Number(values[5]);
+        if (statuses.has(subscriptionId)) return [{ affectedRows: 0 }, undefined];
+        statuses.set(subscriptionId, "CLAIMED");
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (sql.startsWith("UPDATE push_delivery_attempts") && sql.includes("SET outcome='CLAIMED'")) return [{ affectedRows: 0 }, undefined];
+      if (sql.includes("FROM dose_occurrences")) return [[{ id: event.occurrenceId }], undefined];
+      if (sql.includes("SET dispatch_started_at")) return [{ affectedRows: 1 }, undefined];
+      if (sql.startsWith("UPDATE push_delivery_attempts SET outcome=?")) {
+        statuses.set(Number(values[4]), String(values[0]));
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (sql.includes("FROM push_delivery_attempts WHERE event_id=?")) {
+        const list = [...statuses.values()];
+        return [[{ attempts: list.length, sent: list.filter(value => value === "SENT").length,
+          retry: list.filter(value => value === "RETRY").length,
+          claimed: list.filter(value => value === "CLAIMED").length,
+          uncertain: list.filter(value => value === "UNCERTAIN").length }], undefined];
+      }
+      if (sql.trimStart().startsWith("UPDATE missed_notifications SET push_outcome=?")) { parentUpdates.push(values); return [{ affectedRows: 1 }, undefined]; }
+      if (sql.startsWith("UPDATE push_subscriptions SET active=0")) return [{ affectedRows: 1 }, undefined];
+      throw new Error(`Unexpected SQL ${sql}`);
+    },
+    beginTransaction: async () => { transactionOpen = true; },
+    commit: async () => { transactionOpen = false; },
+    rollback: async () => { transactionOpen = false; }
+  };
+  const env = { ...fixture.env, TEST_PUSH_SENDER: async (subscription: any) => {
+    assert.equal(transactionOpen, false, "provider requests must not hold a database transaction open");
+    const id = Number(subscription.endpoint.split("device-").pop());
+    delivered.push(id);
+    return { ok: id !== 2, expired: false, retryable: id === 2, status: id === 2 ? 503 : 201 };
+  } };
+  const missedDose = { ...dose, event_type: "MISSED" };
+  await worker.sendDoseNotification(env as any, db, missedDose);
+  assert.deepEqual(delivered, [1, 2, 3]);
+  assert.deepEqual([...statuses.values()], ["SENT", "RETRY", "SENT"]);
+  assert.equal(parentUpdates.length, 1, `missed notification summary should be updated after the device batch: ${sqlCalls.filter(sql => sql.includes("missed_notifications")).join(" | ")}`);
+  assert.equal(parentUpdates.at(-1)?.[0], "RETRY", "one transient device failure remains recoverable after other devices succeed");
+
+  // A duplicate Cron run cannot repeat delivered devices or bypass the retry
+  // schedule; every attempt is keyed by event and subscription.
+  await worker.sendDoseNotification(env as any, db, missedDose);
+  assert.deepEqual(delivered, [1, 2, 3]);
 });
 
 test("scheduled handler runs due discovery before missed-dose processing", async () => {

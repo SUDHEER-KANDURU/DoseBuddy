@@ -259,6 +259,8 @@ test("refill reminder reads stay batched as the medicine count grows", async () 
   assert.equal(calls.filter(([sql]) => sql.includes("FROM medicine_refill_reminders") && sql.includes("target_date BETWEEN")).length, 1);
   assert.equal(calls.filter(([sql]) => sql.includes("FROM medicine_refill_reminders") && sql.includes("dismissed_at IS NULL")).length, 1);
   assert.equal(calls.filter(([sql]) => sql.startsWith("INSERT INTO medicine_refill_reminders")).length, 1);
+  assert.doesNotMatch(calls[0][0], /\bFOR UPDATE\b/i,
+    "refill discovery is advisory and must not hold all medicine tracking rows while it calculates reminders");
 });
 
 test("actor without time_zone receives 409", async () => {
