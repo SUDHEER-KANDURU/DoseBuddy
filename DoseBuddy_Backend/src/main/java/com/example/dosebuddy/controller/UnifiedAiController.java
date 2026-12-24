@@ -63,7 +63,7 @@ public class UnifiedAiController {
             // Get user's current medications for context
             LocalDate today = LocalDate.now();
             List<Medication> userMedications = medicationRepository
-                .findByUserAndStartDateLessThanEqualAndEndDateGreaterThanEqual(user, today, today);
+                .findScheduledInRange(user, today, today);
 
             Map<String, Object> chatResponse = aiService.processUnifiedChat(
                 message, conversationId, conversationState, user, userMedications);

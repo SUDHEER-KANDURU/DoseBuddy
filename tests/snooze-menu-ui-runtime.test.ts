@@ -28,7 +28,7 @@ class Element {
 }
 
 const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
-const start = source.indexOf('if (currentUser.role?.toUpperCase() === "PATIENT" && diff <= 30 && diff > -MISSED_GRACE_MIN) {');
+const start = source.indexOf('if (currentUser.role?.toUpperCase() === "PATIENT" && diff <= 30 && Date.now() < doseDeadlineMs(todayStr, displayTime, doseLog?.snooze_until)) {');
 const last = 'actionWrapper.appendChild(snoozeSelect);';
 const end = source.indexOf(last, start) + last.length;
 assert.ok(start > 0 && end > start);
@@ -51,6 +51,7 @@ function renderMenu(diff: number, occurrenceId: number | null, skipAction: () =>
   const calls: string[] = [];
   const context = {
     currentUser: { id: 1, role: "patient" }, diff, MISSED_GRACE_MIN: 60, occurrenceId,
+    doseDeadlineMs: () => Number.POSITIVE_INFINITY, doseLog: null,
     med: { id: 2, name: "Test medicine" }, todayStr: "2026-12-14", displayTime: "09:00",
     document: { createElement: (tag: string) => new Element(tag) }, actionWrapper,
     statusCell: new Element("td"), snoozeBadge: null,
@@ -67,7 +68,7 @@ test("eligible dose puts Skip inside the Snooze menu and dispatches only the sel
   const { actionWrapper, calls } = renderMenu(-5, 17);
   const [select] = actionWrapper.children;
   assert.equal(actionWrapper.children.length, 1, "one dropdown and no standalone Skip button");
-  assert.deepEqual(select.children.map(option => option.value), ["", "snooze:10", "snooze:30", "snooze:60", "skip"]);
+  assert.deepEqual(select.children.map(option => option.value), ["", "snooze:10", "snooze:20", "snooze:30", "snooze:60", "skip"]);
   assert.equal(select.children[0].textContent, "Snooze");
   select.value = "skip";
   await select.listeners.get("change")!();
@@ -79,7 +80,7 @@ test("eligible dose puts Skip inside the Snooze menu and dispatches only the sel
 
 test("Snooze and Skip appear at 30 minutes before due, but not earlier", () => {
   const eligible = renderMenu(30, 17);
-  assert.deepEqual(eligible.actionWrapper.children[0].children.map(option => option.value), ["", "snooze:10", "snooze:30", "snooze:60", "skip"]);
+  assert.deepEqual(eligible.actionWrapper.children[0].children.map(option => option.value), ["", "snooze:10", "snooze:20", "snooze:30", "snooze:60", "skip"]);
   assert.equal(renderMenu(31, 17).actionWrapper.children.length, 0);
 });
 

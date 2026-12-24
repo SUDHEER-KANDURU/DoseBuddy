@@ -394,6 +394,7 @@ test("revalidationSql keeps the authorization and currency filters (case 9 contr
     assert.ok(sql.includes("o.local_date BETWEEN m.start_date AND m.end_date"), `${eventType}: date range`);
     assert.ok(sql.includes(`o.state='${requiredState}'`), `${eventType}: required state`);
   }
+  assert.match(revalidationSql("REMINDER"), /DATE_ADD\(GREATEST\(o\.scheduled_at_utc,COALESCE\(o\.snooze_until,o\.scheduled_at_utc\)\),INTERVAL 60 MINUTE\)>UTC_TIMESTAMP\(3\)/);
   assert.ok(revalidationSql("REMINDER", true).includes("FOR UPDATE"));
 });
 

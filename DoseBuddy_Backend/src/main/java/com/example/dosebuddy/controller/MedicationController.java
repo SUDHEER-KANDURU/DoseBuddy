@@ -99,9 +99,7 @@ public class MedicationController {
             return ResponseEntity.badRequest().body("Invalid date; use YYYY-MM-DD");
         }
 
-        List<Medication> meds = medRepo.findByUserAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                user, targetDate, targetDate
-        );
+        List<Medication> meds = medRepo.findScheduledInRange(user, targetDate, targetDate);
 
         return ResponseEntity.ok(meds);
     }
@@ -125,9 +123,7 @@ public class MedicationController {
             return ResponseEntity.badRequest().body("Invalid date; use YYYY-MM-DD");
         }
 
-        List<Medication> meds = medRepo.findByUserAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                user, targetDate, targetDate
-        );
+        List<Medication> meds = medRepo.findScheduledInRange(user, targetDate, targetDate);
 
         return ResponseEntity.ok(meds);
     }

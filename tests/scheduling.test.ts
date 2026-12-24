@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { addLocalDays, canonicalTimeZone, doseDeadlineReached, dueOccurrencesAtInstant, isDateInMedicationRange, occurrenceForInstant, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "../cloudflare-worker/scheduling.ts";
+
+test("morning, afternoon, evening and night doses remain due across delayed Cron runs", () => {
+  for (const time of ["08:00", "15:00", "21:00", "23:00"]) {
+    const row = { time_zone: "Asia/Kolkata", time_str: time, start_date: "2026-12-23", end_date: "2026-12-23" };
+    const scheduled = resolveLocalOccurrence("2026-12-23", time, row.time_zone);
+    const late = new Date(scheduled.getTime() + 7 * 60_000);
+    assert.equal(occurrencesThroughInstant([row], late).find(item => item.localDate === "2026-12-23")?.eventType, "REMINDER", time);
+    const pastGrace = new Date(scheduled.getTime() + 60 * 60_000);
+    assert.equal(occurrencesThroughInstant([row], pastGrace).find(item => item.localDate === "2026-12-23")?.eventType, "MISSED", time);
+  }
+});
 import worker from "../cloudflare-worker/index.ts";
 import { webPushFixture } from "./web-push-fixture.ts";
 

@@ -250,13 +250,48 @@ public class IntakeLogController {
             return ResponseEntity.ok("No entries to process");
         }
 
+        Set<Long> medicationIds = new HashSet<>();
+        LocalDate firstDate = null;
+        LocalDate lastDate = null;
+        for (MarkDoseRequest req : requests) {
+            if (req.getMedicationId() == null || req.getDate() == null || req.getTime() == null) continue;
+            try {
+                LocalDate date = LocalDate.parse(req.getDate());
+                LocalTime.parse(req.getTime());
+                medicationIds.add(req.getMedicationId());
+                if (firstDate == null || date.isBefore(firstDate)) firstDate = date;
+                if (lastDate == null || date.isAfter(lastDate)) lastDate = date;
+            } catch (Exception ignored) {
+                // Preserve the batch endpoint's behavior of skipping malformed rows.
+            }
+        }
+        if (medicationIds.isEmpty()) return ResponseEntity.ok(Map.of("created", 0));
+        Map<Long, Medication> medicines = new HashMap<>();
+        List<Long> requestedIds = new ArrayList<>(medicationIds);
+        for (int start = 0; start < requestedIds.size(); start += 200) {
+            for (Medication med : medRepo.findAllWithUserByIds(
+                    requestedIds.subList(start, Math.min(start + 200, requestedIds.size()))))
+                medicines.put(med.getId(), med);
+        }
+        medicines.values().removeIf(med -> med.getUser() == null || !canAccessUser(med.getUser(), principal));
+        if (medicines.isEmpty()) return ResponseEntity.ok(Map.of("created", 0));
+        Set<DoseKey> logged = new HashSet<>();
+        List<Long> allowedIds = new ArrayList<>(medicines.keySet());
+        for (int start = 0; start < allowedIds.size(); start += 200) {
+            for (IntakeLog log : logRepo.findOwnerLogsForMedicines(
+                    allowedIds.subList(start, Math.min(start + 200, allowedIds.size())), firstDate, lastDate)) {
+                if (log.getMedication() != null && log.getDate() != null && log.getTime() != null)
+                    logged.add(new DoseKey(log.getMedication().getId(), log.getDate(), log.getTime()));
+            }
+        }
+
         int created = 0;
         for (MarkDoseRequest req : requests) {
             if (req.getMedicationId() == null || req.getDate() == null || req.getTime() == null) {
                 continue;
             }
 
-            Medication med = medRepo.findById(req.getMedicationId()).orElse(null);
+            Medication med = medicines.get(req.getMedicationId());
             if (med == null) continue;
             User marker = med.getUser();
             if (marker == null || !canAccessUser(marker, principal)) continue;
@@ -270,8 +305,7 @@ public class IntakeLogController {
                 continue;
             }
 
-            boolean exists = logRepo.findByMarkerAndMedicationAndDateAndTime(marker, med, date, time).isPresent();
-            if (exists) continue;
+            if (!logged.add(new DoseKey(med.getId(), date, time))) continue;
 
             IntakeLog log = new IntakeLog();
             log.setMarker(marker);
@@ -292,6 +326,8 @@ public class IntakeLogController {
 
         return ResponseEntity.ok(Map.of("created", created));
     }
+
+    private record DoseKey(Long medicationId, LocalDate date, LocalTime time) {}
 
     /**
      * Returns adherence statistics for a user over the requested period.

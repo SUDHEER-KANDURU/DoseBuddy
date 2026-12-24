@@ -57,6 +57,7 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
   const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
   const helpers = source.slice(source.indexOf("function reminderLocalParts("), source.indexOf("function triggerDoseNotification("));
   const scheduler = source.slice(source.indexOf("function scheduleMedicineReminders("), source.indexOf("function _handleMissedDoseCheck("));
+  const deadline = source.slice(source.indexOf("function doseDeadlineMs("), source.indexOf("function doseStatusAtDeadline("));
   const timers: Array<{callback: Function; delay: number}> = [];
   let alerts = 0;
   let menuRefreshes = 0;
@@ -75,6 +76,7 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
     console: {log() {}, warn() {}, error(message: string) { throw new Error(message); }}
   };
   runInNewContext(`${helpers}
+${deadline}
 ${scheduler}
 scheduleMedicineReminders();`, context);
   assert.equal(alerts, 0, "no immediate reminder or missed alert for 9 AM");
@@ -91,6 +93,7 @@ test("foreground scheduler arms a saved Snooze wake before the original deadline
   const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
   const helpers = source.slice(source.indexOf("function reminderLocalParts("), source.indexOf("function triggerDoseNotification("));
   const scheduler = source.slice(source.indexOf("function scheduleMedicineReminders("), source.indexOf("function _handleMissedDoseCheck("));
+  const deadline = source.slice(source.indexOf("function doseDeadlineMs("), source.indexOf("function doseStatusAtDeadline("));
   const fixed = Date.parse("2026-12-05T08:05:00Z");
   class Clock extends Date { constructor(value?: any) { super(value === undefined ? fixed : value); } static now() { return fixed; } }
   const timers: number[] = [];
@@ -105,8 +108,8 @@ test("foreground scheduler arms a saved Snooze wake before the original deadline
     setTimeout: (_callback: Function, delay: number) => { timers.push(delay); return timers.length; },
     console: { log() {}, warn() {}, error(message: string) { throw new Error(message); } }
   };
-  runInNewContext(`${helpers}\n${scheduler}\nscheduleMedicineReminders();`, context);
-  assert.deepEqual(timers, [15 * 60_000, 55 * 60_000]);
+  runInNewContext(`${helpers}\n${deadline}\n${scheduler}\nscheduleMedicineReminders();`, context);
+  assert.deepEqual(timers, [15 * 60_000, 75 * 60_000]);
 });
 
 test("dashboard removes late taking and treats each scheduled slot independently", async () => {

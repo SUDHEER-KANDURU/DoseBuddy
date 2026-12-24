@@ -1,0 +1,111 @@
+/* Motion and interaction refinements. Colors and layout tokens remain owned by the existing theme. */
+:root {
+  --polish-ease: cubic-bezier(.22, 1, .36, 1);
+}
+
+:is(.primary-btn, .secondary-btn, .modal-btn-primary, .modal-btn-secondary, .action-btn, .nav-btn) {
+  transition-property: background-color, border-color, color, box-shadow, opacity, transform;
+  transition-duration: .2s;
+  transition-timing-function: var(--polish-ease);
+}
+
+:is(.primary-btn, .secondary-btn, .modal-btn-primary, .modal-btn-secondary):active:not(:disabled) {
+  transform: translateY(0) scale(.98);
+}
+
+:is(.primary-btn, .secondary-btn, .modal-btn-primary, .modal-btn-secondary):focus-visible,
+:is(.nav-btn, .sidebar-link, .profile-dropdown button, .notif-panel button):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+body.dark-mode :is(button, a, [role="button"]):focus-visible {
+  outline-color: var(--primary);
+}
+
+:is(input, textarea, select):focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-glow);
+}
+
+.profile-dropdown, .notif-panel {
+  transition-timing-function: var(--polish-ease);
+}
+
+/* Keep the analytics date selector a compact segmented control on phones. */
+@media (max-width: 640px) {
+  .analytics-filter-tabs {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    border-radius: var(--radius-full);
+  }
+  .analytics-filter-btn {
+    min-height: 36px;
+    padding: 5px 11px;
+    font-size: .75rem;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card:hover { transform: translateY(-1px); }
+  .stat-card:hover { transform: translateY(-2px); }
+  .secondary-btn:hover:not(:disabled),
+  .modal-btn-secondary:hover:not(:disabled) {
+    box-shadow: var(--shadow-sm);
+    transform: translateY(-1px);
+  }
+}
+
+@media (hover: none) {
+  .card:hover, .stat-card:hover { transform: none; }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .magnetic-action:not(:disabled) {
+    transition: transform .42s cubic-bezier(.18, 1.35, .34, 1),
+      background-color .2s, box-shadow .2s;
+  }
+  .magnetic-action.magnetic-active:not(:disabled) {
+    transform: translate3d(var(--magnet-x, 0px), var(--magnet-y, 0px), 0);
+    transition-duration: .1s, .2s, .2s;
+  }
+  .magnetic-action.magnetic-active:active:not(:disabled) {
+    transform: translate3d(var(--magnet-x, 0px), var(--magnet-y, 0px), 0) scale(.98);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-view.active { animation: polish-view-in .24s var(--polish-ease) both; }
+  #dashboard-view.active .stats-row .stat-card,
+  #dashboard-view.active .dashboard-main-grid > .card {
+    animation: polish-card-in .34s var(--polish-ease) both;
+  }
+  #dashboard-view.active .stats-row .stat-card:nth-child(2) { animation-delay: 35ms; }
+  #dashboard-view.active .stats-row .stat-card:nth-child(3) { animation-delay: 70ms; }
+  #dashboard-view.active .stats-row .stat-card:nth-child(4) { animation-delay: 105ms; }
+  #dashboard-view.active .dashboard-main-grid > .card { animation-delay: 90ms; }
+  .modal.modal-open .modal-box { animation: polish-modal-in .22s var(--polish-ease) both; }
+  #auth-view.active .auth-card { animation: polish-view-in .28s var(--polish-ease) both; }
+}
+
+@keyframes polish-view-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes polish-card-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes polish-modal-in {
+  from { opacity: 0; transform: translateY(8px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-view.active, #auth-view.active .auth-card,
+  #dashboard-view.active .stats-row .stat-card,
+  #dashboard-view.active .dashboard-main-grid > .card,
+  .modal.modal-open .modal-box { animation: none !important; }
+  .magnetic-action { transform: none !important; }
+}

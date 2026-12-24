@@ -81,7 +81,7 @@ export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: Do
       body: reminderNotificationBody(dose.medicationName, dose.dosage, event.localTime),
       tag,
       data: { type: "dose-reminder", doseId: eventId, userId: event.userId, medicationId: event.medicationId, url: "/" },
-      expiresAt: Date.now() + 300000,
+      expiresAt: Date.now() + 30 * 60_000,
       timestamp: Date.now(),
       requireInteraction: true
     };
@@ -100,7 +100,7 @@ export function revalidationSql(eventType: NotificationEventType, lock = false):
   // For REMINDER events, also gate on snooze_until so that a snoozed but still-PENDING
   // dose is not re-delivered before the snooze time expires.
   const snoozeGuard = eventType === "REMINDER"
-    ? "\n      AND (o.snooze_until IS NULL OR o.snooze_until<=NOW(3))"
+    ? "\n      AND (o.snooze_until IS NULL OR o.snooze_until<=UTC_TIMESTAMP(3))\n      AND DATE_ADD(GREATEST(o.scheduled_at_utc,COALESCE(o.snooze_until,o.scheduled_at_utc)),INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)"
     : "";
   return `SELECT o.id
     FROM dose_occurrences o

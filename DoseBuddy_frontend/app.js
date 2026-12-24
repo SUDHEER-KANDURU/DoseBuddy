@@ -5,6 +5,8 @@ import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
 import { wallTimeToIso, formatWallDateTime } from "./symptom-time.js";
 import { createWaterTracker } from "./water-tracker-ui.js";
+import { ensurePdfTools, ensureLeaflet } from "./optional-assets.js";
+import { setupPolishInteractions } from "./polish-interactions.js";
 
 const API_BASE = resolveApiBase(typeof window !== "undefined" ? window.APP_CONFIG : undefined);
 const DELETE_ICON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>';
@@ -668,6 +670,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setupThemeFromStorage();
     setupNotificationsUI();
     setupPrescriptionUpload();
+    setupPolishInteractions();
     registerServiceWorker();   // register sw.js for system notifications
 
     setHamburgerVisible(!!currentUser);
@@ -814,7 +817,19 @@ function renderCaregiverInvitations(invites, patients) {
     invitations.replaceChildren(); patientsList.replaceChildren();
     for (const row of invites) { const item = document.createElement("div"); item.className = "caregiver-access-item"; const title = document.createElement("p"); title.textContent = `Invitation from ${row.patientName}`; item.append(title);
         const grants = document.createElement("p"); grants.textContent = `Schedule: ${row.viewMedicationSchedule ? "yes" : "no"}; adherence: ${row.viewAdherenceHistory ? "yes" : "no"}; missed alerts: ${row.missedDoseAlerts ? "yes" : "no"}; patient-approved updates: ${row.patientApprovedChatAlerts ? "yes" : "no"}`; item.append(grants);
-        const accept = document.createElement("button"); accept.type = "button"; accept.className = "primary-btn"; accept.textContent = "Accept invitation"; accept.addEventListener("click", async () => { const response = await authFetch(`${API_BASE}/caregiver/invitations/${row.invitationId}/accept`, { method: "POST" }); const result = await response.json(); if (!response.ok) document.getElementById("caregiver-status").textContent = result.message || "Could not accept invitation."; else await loadCaregiverSupport(); }); item.append(accept); invitations.append(item);
+        const accept = document.createElement("button"); accept.type = "button"; accept.className = "primary-btn"; accept.textContent = "Accept invitation"; accept.addEventListener("click", async () => {
+            accept.disabled = true;
+            try {
+                const response = await authFetch(`${API_BASE}/caregiver/invitations/${row.invitationId}/accept`, { method: "POST" });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || "Could not accept invitation.");
+                await loadCaregiverSupport();
+                if (document.getElementById("dashboard-view")?.classList.contains("active")) await renderDashboard();
+            } catch (error) {
+                document.getElementById("caregiver-status").textContent = error.message || "Could not accept invitation.";
+                accept.disabled = false;
+            }
+        }); item.append(accept); invitations.append(item);
     }
     if (!invites.length) {
         const emp = document.createElement("div"); emp.className = "caregiver-empty-state";
@@ -859,7 +874,9 @@ async function sendCaregiverHospitalSearch(payload, fallbackSearchText = "") {
             status.textContent = "No mapped hospitals were found near this place. Try another location.";
             externalLink(); return;
         }
-        const rendered = renderHospitalResults(results, data.hospitals, data.searchLocation);
+        const leaflet = await ensureLeaflet().catch(() => null);
+        if (run !== hospitalSearchRun) return;
+        const rendered = renderHospitalResults(results, data.hospitals, data.searchLocation, leaflet);
         status.textContent = `${rendered.count} results found. Showing the first ${rendered.visibleCount()}; choose Show More for additional listings.`;
     } catch (error) {
         if (run !== hospitalSearchRun || hospitalSearchAbort.signal.aborted) return;
@@ -1945,7 +1962,6 @@ async function activateDashboardAfterTimeZoneSync(userId) {
     await syncBrowserTimeZone();
     if (!currentUser || String(currentUser.id) !== String(userId)) return;
     await switchView("dashboard-view");
-    waterTracker.load(true).catch(error => console.warn("Water card refresh failed", error));
     const profile = await fetchFullProfile(userId);
     if (!profile || !currentUser || String(currentUser.id) !== String(userId)) return;
     currentUser = { ...currentUser, ...profile };
@@ -3193,18 +3209,18 @@ async function renderDashboard() {
                     todayStr,
                     displayTime
                 );
-                // Hide actions at the deadline even if this tab has stale data.
-                // The batch endpoint or Cron persists the same transition.
-                const doseStatus = doseStatusAtDeadline(recordedStatus, todayStr, displayTime);
+                const doseLog = logs.find(
+                    (l) => Number(l.medId ?? l.medicationId) === Number(med.id) && l.date === todayStr && l.time === displayTime
+                ) || null;
+                // Keep a patient-initiated snooze actionable until its own
+                // wake window ends; the server remains the final authority.
+                const doseStatus = doseStatusAtDeadline(recordedStatus, todayStr, displayTime, Date.now(), doseLog?.snooze_until);
                 if (doseStatus === "TAKEN")  takenDoses++;
                 if (doseStatus === "MISSED") missedDoses++;
                 if (doseStatus === "SKIPPED") skippedDoses++;
                 // Resolve the matching log entry (carries occurrence_id / snooze_until
                 // added by FEAT-001) so the status pill, snooze badge, and action
                 // controls can use the backend occurrence state.
-                const doseLog = logs.find(
-                    (l) => Number(l.medId ?? l.medicationId) === Number(med.id) && l.date === todayStr && l.time === displayTime
-                ) || null;
                 const occurrenceId = doseLog && doseLog.occurrence_id != null ? Number(doseLog.occurrence_id) : null;
                 const timeCell = document.createElement("td");
                 timeCell.textContent = displayTime;
@@ -3294,7 +3310,7 @@ async function renderDashboard() {
                     });
                     actionWrapper.appendChild(takeBtn);
 
-                    if (currentUser.role?.toUpperCase() === "PATIENT" && diff <= 30 && diff > -MISSED_GRACE_MIN) {
+                    if (currentUser.role?.toUpperCase() === "PATIENT" && diff <= 30 && Date.now() < doseDeadlineMs(todayStr, displayTime, doseLog?.snooze_until)) {
                         const canSnooze = occurrenceId != null;
                         const snoozeSelect = document.createElement("select");
                         snoozeSelect.className = "snooze-select";
@@ -3303,7 +3319,7 @@ async function renderDashboard() {
                         placeholder.value = "";
                         placeholder.textContent = canSnooze ? "Snooze" : "Dose actions";
                         snoozeSelect.appendChild(placeholder);
-                        if (canSnooze) [10, 30, 60].forEach((mins) => {
+                        if (canSnooze) [10, 20, 30, 60].forEach((mins) => {
                             const opt = document.createElement("option");
                             opt.value = `snooze:${mins}`;
                             opt.textContent = mins === 60 ? "Snooze 1 hour" : `Snooze ${mins} min`;
@@ -3422,8 +3438,8 @@ async function renderDashboard() {
         // Also run checkReminders immediately to catch any existing missed doses
         checkReminders();
 
-        // Best-effort: guarantee an active push subscription so background delivery
-        // works with every tab closed (the core fix). Never throws.
+        // Reconfirm a previously granted push subscription during dashboard
+        // refreshes. The server may have deactivated an expired endpoint.
         ensurePushSubscription();
 
         // Fire-and-forget: this is a write-side-effect (marks past doses missed
@@ -5137,8 +5153,12 @@ function setupAnalyticsFilterTabs() {
     document.querySelectorAll(".analytics-filter-btn").forEach(btn => {
         btn.addEventListener("click", function () {
             // Active highlight
-            document.querySelectorAll(".analytics-filter-btn").forEach(b => b.classList.remove("active"));
+            document.querySelectorAll(".analytics-filter-btn").forEach(b => {
+                b.classList.remove("active");
+                b.setAttribute("aria-pressed", "false");
+            });
             this.classList.add("active");
+            this.setAttribute("aria-pressed", "true");
 
             // Persist the new period
             const raw = this.dataset.period;
@@ -5397,12 +5417,12 @@ function triggerDoseNotification(med, dateStr, displayTime) {
     const snoozedLog = logs.find(l => Number(l.medId ?? l.medicationId) === Number(med.id) && l.date === dateStr && l.time === displayTime);
     const snoozeUntil = snoozedLog?.snooze_until ? Date.parse(snoozedLog.snooze_until) : NaN;
     if (Number.isFinite(snoozeUntil) && Date.now() < snoozeUntil) return;
-    if (Date.now() >= reminderInstant(dateStr, displayTime) + MISSED_GRACE_MIN * 60_000) return;
+    if (Date.now() >= doseDeadlineMs(dateStr, displayTime, snoozedLog?.snooze_until)) return;
     const baseKey = doseEventId("REMINDER", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), dateStr, displayTime.slice(0, 5));
     const key = Number.isFinite(snoozeUntil) ? `${baseKey}:SNOOZE:${new Date(snoozeUntil).toISOString()}` : baseKey;
 
     // Skip already-taken doses
-    if (["TAKEN", "SKIPPED"].includes(getDoseStatus(currentUser.id, med.id, dateStr, displayTime))) {
+    if (["TAKEN", "SKIPPED", "MISSED"].includes(getDoseStatus(currentUser.id, med.id, dateStr, displayTime))) {
         return;
     }
 
@@ -5538,10 +5558,16 @@ function _updateDashboardStatusCell(medId, timeStr, newStatus) {
 // Grace period before a dose is considered missed:
 const MISSED_GRACE_MIN = 60;  // one-hour deadline for each scheduled occurrence
 
-function doseStatusAtDeadline(recordedStatus, date, time, nowMs = Date.now()) {
-    if (recordedStatus !== "PENDING") return recordedStatus;
+function doseDeadlineMs(date, time, snoozeUntil = null) {
     const scheduledAt = reminderInstant(date, time);
-    return Number.isFinite(scheduledAt) && nowMs >= scheduledAt + MISSED_GRACE_MIN * 60_000
+    const wake = snoozeUntil ? Date.parse(snoozeUntil) : NaN;
+    return Math.max(scheduledAt, Number.isFinite(wake) ? wake : scheduledAt) + MISSED_GRACE_MIN * 60_000;
+}
+
+function doseStatusAtDeadline(recordedStatus, date, time, nowMs = Date.now(), snoozeUntil = null) {
+    if (recordedStatus !== "PENDING") return recordedStatus;
+    const deadline = doseDeadlineMs(date, time, snoozeUntil);
+    return Number.isFinite(deadline) && nowMs >= deadline
         ? "MISSED" : recordedStatus;
 }
 
@@ -5654,7 +5680,6 @@ function scheduleMedicineReminders() {
             if (!reminderEligible(med, today, timeStr)) continue;
             const doseAt = new Date(reminderInstant(today, timeStr));
             const doseMs     = doseAt.getTime();
-            const missedMs   = doseMs + MISSED_GRACE_MIN * 60 * 1000;
             const timerKey   = `${med.id}-${today}-${timeStr}`;
             const snoozeMenuDelay = doseMs - 30 * 60_000 - nowMs;
             const snoozeMenuId = snoozeMenuDelay > 0 ? setTimeout(() => {
@@ -5665,6 +5690,7 @@ function scheduleMedicineReminders() {
             // ── Reminder timeout ────────────────────────────────────────
             const scheduledLog = logs.find(l => Number(l.medId ?? l.medicationId) === Number(med.id) && l.date === today && l.time === timeStr);
             const snoozeUntil = scheduledLog?.snooze_until ? Date.parse(scheduledLog.snooze_until) : NaN;
+            const missedMs = doseDeadlineMs(today, timeStr, scheduledLog?.snooze_until);
             const reminderDueMs = Number.isFinite(snoozeUntil) ? Math.max(doseMs, snoozeUntil) : doseMs;
             const reminderDelay = reminderDueMs - nowMs;
 
@@ -5677,9 +5703,9 @@ function scheduleMedicineReminders() {
                     triggerDoseNotification(capturedMed, capturedDate, capturedTime);
                     renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] due action refresh failed:", err));
                 }, reminderDelay);
-            } else if (reminderDelay > -60_000) {
-                // Dose time just passed (within grace window) and we missed the
-                // exact timeout (page load, tab was hidden). Fire now as a catch-up.
+            } else if (reminderDelay > -30 * 60_000) {
+                // A newly opened or throttled tab catches up once within the
+                // same bounded window as a background reminder payload.
                 triggerDoseNotification(med, today, timeStr);
             }
 
@@ -5832,13 +5858,15 @@ function checkReminders() {
 
             if (!reminderEligible(med, todayStr, displayTime)) continue;
             const scheduledDate = new Date(reminderInstant(todayStr, displayTime));
-            const diff = (nowMs - scheduledDate.getTime()) / 60000; // >0 = past, <0 = future
-
-
-            // NEW: Check if this is dose time (within 1 minute) and primary scheduler might have missed it
-            if (diff >= 0 && diff < 1) {
+            // The tab can be throttled or resume after the exact timeout. Use
+            // the persisted Snooze wake when present and catch up at most once.
+            const savedLog = logs.find(l => Number(l.medId ?? l.medicationId) === Number(med.id) && l.date === todayStr && l.time === displayTime);
+            const wakeMs = savedLog?.snooze_until ? Date.parse(savedLog.snooze_until) : NaN;
+            const reminderDueMs = Number.isFinite(wakeMs) ? Math.max(scheduledDate.getTime(), wakeMs) : scheduledDate.getTime();
+            if (nowMs >= reminderDueMs && nowMs - reminderDueMs < 30 * 60_000) {
                 const status = getDoseStatus(currentUser.id, med.id, todayStr, displayTime);
-                const reminderKey = doseEventId("REMINDER", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), todayStr, displayTime.slice(0, 5));
+                const baseKey = doseEventId("REMINDER", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), todayStr, displayTime.slice(0, 5));
+                const reminderKey = Number.isFinite(wakeMs) ? `${baseKey}:SNOOZE:${new Date(wakeMs).toISOString()}` : baseKey;
 
                 if (status === "PENDING" && !firedReminderKeys.has(reminderKey)) {
 
@@ -5848,7 +5876,7 @@ function checkReminders() {
             }
 
             // Check if dose should be marked as missed (>= MISSED_GRACE_MIN late)
-            if (diff >= MISSED_GRACE_MIN) {
+            if (nowMs >= doseDeadlineMs(todayStr, displayTime, savedLog?.snooze_until)) {
                 const status = getDoseStatus(currentUser.id, med.id, todayStr, displayTime);
 
                 if (status === "PENDING") {
@@ -5918,6 +5946,7 @@ function checkReminders() {
         if (document.visibilityState === "visible" && currentUser && medsCache.length > 0) {
             renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] visibility refresh failed:", err));
             checkReminders();
+            ensurePushSubscription();
         }
     });
 })();
@@ -9679,8 +9708,8 @@ async function ensurePushSubscription() {
             ? _pushEnsurePromise
             : _pushEnsurePromise.then(() => ensurePushSubscription());
     }
-    if (_pushEnsureUserId === currentUser.id &&
-        (hasActivePushSubscription || Date.now() - _pushEnsureAttemptAt < 5 * 60_000)) return;
+    const recheckMs = hasActivePushSubscription ? 15 * 60_000 : 5 * 60_000;
+    if (_pushEnsureUserId === currentUser.id && Date.now() - _pushEnsureAttemptAt < recheckMs) return;
     _pushEnsureUserId = currentUser.id;
     _pushEnsureAttemptAt = Date.now();
     _pushEnsurePromise = subscribeToPush()
@@ -11346,6 +11375,9 @@ function queueOnboardingLayout() {
 
 function startOnboarding() {
     if (localStorage.getItem(ONBOARDING_KEY)) return;
+    // A first-run tour must never cover a dialog the user has already opened.
+    // The Help menu can launch it later, and it remains available on reload.
+    if (document.querySelector(".modal.modal-open, .prx-modal-open, .stock-modal-overlay:not([hidden])")) return;
     obStep = 0;
     showOnboardingStep(0);
 }
@@ -12732,6 +12764,7 @@ async function downloadDoctorHealthReport() {
     const status = document.getElementById("doctor-report-status"), button = document.getElementById("download-health-report");
     doctorReportBusy = true; button.disabled = true; status.textContent = "Preparing your PDF…";
     try {
+        await ensurePdfTools();
         const report = await prepareDoctorHealthReport();
         const doc = buildDoctorHealthReportPdf(report);
         doc.save(`DoseBuddy_Health_Report_${report.from}_${report.to}.pdf`);
@@ -12742,7 +12775,7 @@ async function downloadDoctorHealthReport() {
 
 async function shareDoctorHealthReport() {
     const status=document.getElementById("doctor-report-status");if(!doctorHealthReport){status.textContent="Preview the report before sharing.";return;}
-    try{const doc=buildDoctorHealthReportPdf(doctorHealthReport);const blob=doc.output("blob");const file=new File([blob],`DoseBuddy_Health_Report_${doctorHealthReport.from}_${doctorHealthReport.to}.pdf`,{type:"application/pdf"});
+    try{await ensurePdfTools();const doc=buildDoctorHealthReportPdf(doctorHealthReport);const blob=doc.output("blob");const file=new File([blob],`DoseBuddy_Health_Report_${doctorHealthReport.from}_${doctorHealthReport.to}.pdf`,{type:"application/pdf"});
         if(navigator.canShare?.({files:[file]})&&navigator.share){await navigator.share({title:"DoseBuddy Health Report",text:"Health information recorded in DoseBuddy.",files:[file]});status.textContent="Report shared.";}
         else{doc.save(file.name);status.textContent="Native sharing is unavailable here. The PDF was downloaded so you can share it.";}
     }catch(e){if(e.name==="AbortError")return;status.textContent=e.message||"Could not share the report.";}
@@ -12755,6 +12788,7 @@ async function exportReportsPDF() {
     const restore = setExportLoading(btn, "Generating…");
 
     try {
+        await ensurePdfTools();
         const period = adashCurrentPeriod !== undefined
             ? (adashCurrentPeriod === "all" ? "all" : String(adashCurrentPeriod))
             : "all";
@@ -12938,6 +12972,7 @@ async function exportHistoryPDF() {
     const restore = setExportLoading(btn, "Generating…");
 
     try {
+        await ensurePdfTools();
         const [history, stats] = await Promise.all([
             fetchAllHistoryPages(currentUser.id),
             fetchJsonCached(`${API_BASE}/logs/adherence/stats/${currentUser.id}?days=0`, 10000)
@@ -13008,6 +13043,7 @@ async function exportVitalsPDF() {
     const restore = setExportLoading(btn, "Generating…");
 
     try {
+        await ensurePdfTools();
         const [vitalsRes, bmi] = await Promise.all([
             authFetch(`${API_BASE}/vitals/recent/${currentUser.id}?limit=100`),
             fetchJsonCached(`${API_BASE}/bmi/latest/${currentUser.id}`, 15000).catch(() => null)

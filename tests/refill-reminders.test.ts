@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../cloudflare-worker/index.ts";
+import { dueRefillReminders } from "../cloudflare-worker/medicine-stock.ts";
 
 const patient = { id: 1, email: "patient@example.test", password_hash: "password123", name: "Patient", role: "PATIENT", time_zone: "UTC", accepted_terms: 1 };
 const caregiver = { id: 2, email: "caregiver@example.test", password_hash: "password123", name: "Caregiver", role: "CAREGIVER", patient_email: patient.email, time_zone: "UTC", accepted_terms: 1 };
@@ -18,6 +19,7 @@ class BaseDb {
     this.calls.push([statement, values]);
     if (statement.includes("FROM users WHERE email=?")) return [[this.actor], undefined];
     if (statement.includes("FROM users WHERE id=?")) return [[this.actor], undefined];
+    if (statement.includes("FROM medication_times WHERE medication_id IN")) return [[{ medication_id: 7, time_str: "09:00" }], undefined];
     return [{ affectedRows: 1, insertId: 1 }, undefined];
   }
   async beginTransaction() {}
@@ -117,13 +119,13 @@ test("due reminder is returned with correct fields", async () => {
           active: 1, schedule_start_text: today, schedule_end_text: target }], undefined];
       }
       if (sql.includes("FROM medication_times WHERE medication_id=?")) return [[{ time_str: "09:00" }], undefined];
-      if (sql.includes("SELECT id FROM medicine_refill_reminders") && sql.includes("cycle<>?")) return [[], undefined];
+      if (sql.includes("FROM medicine_refill_reminders") && sql.includes("target_date BETWEEN")) return [[], undefined];
       if (sql.includes("INSERT INTO medicine_refill_reminders")) {
         this.reminderInserted = true;
         return [{ affectedRows: 1, insertId: 42 }, undefined];
       }
-      if (sql.includes("SELECT id,medication_id,reason,DATE_FORMAT(target_date")) {
-        return [[{ id: 42, medication_id: 7, reason: "COURSE", target_date: target }], undefined];
+      if (sql.includes("FROM medicine_refill_reminders") && sql.includes("dismissed_at IS NULL")) {
+        return [[{ id: 42, medication_id: 7, cycle: 1, reason: "COURSE", target_date: target }], undefined];
       }
       return super.query(sql, values);
     }
@@ -156,9 +158,9 @@ test("dismissed reminder is excluded from results", async () => {
           active: 1, schedule_start_text: new Date().toISOString().slice(0, 10), schedule_end_text: target }], undefined];
       }
       if (sql.includes("FROM medication_times WHERE medication_id=?")) return [[{ time_str: "09:00" }], undefined];
-      if (sql.includes("SELECT id FROM medicine_refill_reminders") && sql.includes("cycle<>?")) return [[], undefined];
+      if (sql.includes("FROM medicine_refill_reminders") && sql.includes("target_date BETWEEN")) return [[], undefined];
       if (sql.includes("INSERT INTO medicine_refill_reminders")) return [{ affectedRows: 1 }, undefined];
-      if (sql.includes("SELECT id,medication_id,reason,DATE_FORMAT(target_date")) {
+      if (sql.includes("FROM medicine_refill_reminders") && sql.includes("dismissed_at IS NULL")) {
         // Simulate dismissed: empty rows (dismissed_at IS NULL filter excludes it)
         return [[], undefined];
       }
@@ -185,9 +187,9 @@ test("duplicate prevention: prior same-target reminder for a different cycle ski
           active: 1, schedule_start_text: new Date().toISOString().slice(0, 10), schedule_end_text: target }], undefined];
       }
       if (sql.includes("FROM medication_times WHERE medication_id=?")) return [[{ time_str: "09:00" }], undefined];
-      if (sql.includes("SELECT id FROM medicine_refill_reminders") && sql.includes("cycle<>?")) {
+      if (sql.includes("FROM medicine_refill_reminders") && sql.includes("target_date BETWEEN")) {
         // Prior reminder exists for a different cycle with the same target_date
-        return [[{ id: 10 }], undefined];
+        return [[{ medication_id: 7, cycle: 1, target_date: target, reason: "COURSE" }], undefined];
       }
       if (sql.includes("INSERT INTO medicine_refill_reminders")) {
         this.insertCalled = true;
@@ -231,6 +233,32 @@ test("caregiver receives 403", async () => {
   const session = await login(db, caregiver.email);
   const response = await worker.fetch(authorized("/api/refill-reminders", session.accessToken), env(db));
   assert.equal(response.status, 403);
+});
+
+test("refill reminder reads stay batched as the medicine count grows", async () => {
+  const calls: Array<[string, unknown[]]> = [];
+  const db = {
+    async query(sql: string, values: unknown[] = []): Promise<any> {
+      calls.push([sql, values]);
+      if (sql.includes("FROM medicine_tracking t")) return [[7, 8, 9].map(id => ({
+        medication_id: id, user_id: 1, stock_enabled: 0, cycle: 1,
+        course_end_text: "2026-10-12", schedule_start_text: "2026-10-01", schedule_end_text: "2026-10-12",
+        name: `Medicine ${id}`, dosage: "1 tablet", active: 1
+      }))];
+      if (sql.includes("FROM medication_times WHERE medication_id IN"))
+        return [[7, 8, 9].map(id => ({ medication_id: id, time_str: "09:00" }))];
+      if (sql.includes("FROM medicine_refill_reminders") && sql.includes("target_date BETWEEN")) return [[]];
+      if (sql.includes("FROM medicine_refill_reminders") && sql.includes("dismissed_at IS NULL"))
+        return [[7, 8, 9].map(id => ({ id, medication_id: id, cycle: 1, reason: "COURSE", target_date: "2026-10-12" }))];
+      return [{ affectedRows: 1 }];
+    }
+  };
+  const notices = await dueRefillReminders(db as any, 1, "UTC", new Date("2026-10-11T12:00:00Z"));
+  assert.equal(notices.length, 3);
+  assert.equal(calls.filter(([sql]) => sql.includes("FROM medication_times WHERE medication_id IN")).length, 1);
+  assert.equal(calls.filter(([sql]) => sql.includes("FROM medicine_refill_reminders") && sql.includes("target_date BETWEEN")).length, 1);
+  assert.equal(calls.filter(([sql]) => sql.includes("FROM medicine_refill_reminders") && sql.includes("dismissed_at IS NULL")).length, 1);
+  assert.equal(calls.filter(([sql]) => sql.startsWith("INSERT INTO medicine_refill_reminders")).length, 1);
 });
 
 test("actor without time_zone receives 409", async () => {

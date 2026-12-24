@@ -230,12 +230,12 @@ test("dashboard waits for time-zone sync before rendering", async () => {
   const sync = new Promise<void>(resolve => { finishSync = resolve; });
   const activate = new Function("currentUser", "syncBrowserTimeZone", "switchView", "waterTracker", "fetchFullProfile", "saveToLS", "updateUserMenuInfo", "updateProfileDropdown", `${fn}; const LS_CURRENT_USER_KEY="user"; return activateDashboardAfterTimeZoneSync;`)(
     {id: 3}, () => sync, async () => { events.push("dashboard"); },
-    {load: async () => { events.push("water"); }}, async () => null,
+    {load: async () => { throw new Error("dashboard already loads water"); }}, async () => null,
     () => {}, () => {}, () => {});
   const pending = activate(3);
   await Promise.resolve();
   assert.deepEqual(events, []);
   finishSync();
   await pending;
-  assert.deepEqual(events, ["dashboard", "water"]);
+  assert.deepEqual(events, ["dashboard"]);
 });

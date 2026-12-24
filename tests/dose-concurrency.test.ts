@@ -36,7 +36,7 @@ test("missed and taken both require PENDING; taken has an atomic UTC deadline", 
   assert.equal(await markOccurrenceMissed(db, 1), true);
   assert.equal(await markOccurrenceTaken(db, 1), true);
   assert.match(sql[0], /state='PENDING'/);
-  assert.match(sql[1], /state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP\(3\) AND DATE_ADD\(scheduled_at_utc, INTERVAL 60 MINUTE\)>UTC_TIMESTAMP\(3\)/);
+  assert.match(sql[1], /state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP\(3\) AND DATE_ADD\(GREATEST\(scheduled_at_utc,COALESCE\(snooze_until,scheduled_at_utc\)\), INTERVAL 60 MINUTE\)>UTC_TIMESTAMP\(3\)/);
   assert.doesNotMatch(sql[0], /TAKEN/);
 });
 

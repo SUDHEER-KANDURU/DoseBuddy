@@ -25,6 +25,15 @@ test("water reminders require opt-in and honor local wake, quiet, pause, and cli
   assert.equal(waterReminderSlot(new Date("2026-06-01T23:00:00Z"), "UTC", prefs), null);
 });
 
+test("a delayed water Cron run reuses one slot without replaying old intervals", () => {
+  const prefs = { remindersEnabled: true, clinicianLimit: false, pausedLocalDate: null,
+    intervalMinutes: 120, wakeStart: "07:00", wakeEnd: "22:00", quietStart: "22:00", quietEnd: "07:00" };
+  assert.deepEqual(waterReminderSlot(new Date("2026-06-01T09:07:00Z"), "UTC", prefs), { localDate: "2026-06-01", slot: "09:00" });
+  assert.deepEqual(waterReminderSlot(new Date("2026-06-01T09:25:00Z"), "UTC", prefs), { localDate: "2026-06-01", slot: "09:00" });
+  assert.equal(waterReminderSlot(new Date("2026-06-01T09:31:00Z"), "UTC", prefs), null);
+  assert.deepEqual(waterReminderSlot(new Date("2026-06-01T15:04:00Z"), "UTC", prefs), { localDate: "2026-06-01", slot: "15:00" });
+});
+
 class WaterDb {
   actor: any = { id: 1, email: "water@example.test", password_hash: "password123", role: "PATIENT", time_zone: "Asia/Kolkata", auth_version: 0 };
   rows: any[] = [];

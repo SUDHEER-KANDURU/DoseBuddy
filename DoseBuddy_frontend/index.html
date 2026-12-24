@@ -13,18 +13,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-    <!-- jsPDF + AutoTable for PDF export -->
-    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="responsive.css">
     <link rel="stylesheet" href="water-tracker.css">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
     <link rel="stylesheet" href="auth.css">
-    <script defer src="vendor/leaflet/leaflet.js"></script>
+    <link rel="stylesheet" href="polish.css">
 </head>
 <body>
 
@@ -1461,11 +1457,11 @@
                 </div>
                 <div class="reports-header-right">
                     <!-- Date Filter Tabs -->
-                    <div class="analytics-filter-tabs">
-                        <button class="analytics-filter-btn active" data-period="7">7 Days</button>
-                        <button class="analytics-filter-btn" data-period="30">30 Days</button>
-                        <button class="analytics-filter-btn" data-period="90">90 Days</button>
-                        <button class="analytics-filter-btn" data-period="all">All Time</button>
+                    <div class="analytics-filter-tabs" role="group" aria-label="Analytics date range">
+                        <button class="analytics-filter-btn active" data-period="7" aria-pressed="true">7 Days</button>
+                        <button class="analytics-filter-btn" data-period="30" aria-pressed="false">30 Days</button>
+                        <button class="analytics-filter-btn" data-period="90" aria-pressed="false">90 Days</button>
+                        <button class="analytics-filter-btn" data-period="all" aria-pressed="false">All Time</button>
                     </div>
                     <!-- Export controls -->
                     <div class="export-controls" id="reports-export-controls">

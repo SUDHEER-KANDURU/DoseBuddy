@@ -8,7 +8,7 @@ import path from "node:path";
 const frontend = fileURLToPath(new URL("../DoseBuddy_frontend/", import.meta.url));
 
 test("frontend entry JavaScript parses before any UI handlers run", () => {
-  for (const name of ["app.js", "hospital-ui.js", "location-search.js", "vendor/leaflet/leaflet.js"]) {
+  for (const name of ["app.js", "hospital-ui.js", "location-search.js", "optional-assets.js", "polish-interactions.js", "vendor/leaflet/leaflet.js"]) {
     const file = path.join(frontend, name);
     assert.ok(existsSync(file), `${name} is missing`);
     const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
@@ -22,8 +22,9 @@ test("frontend entry and Leaflet assets resolve within the deployed asset direct
     ...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g),
     ...html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"/g),
   ].map(match => match[1]).filter(url => !/^https?:\/\//.test(url));
-  assert.ok(localAssets.includes("vendor/leaflet/leaflet.js"));
   assert.ok(localAssets.includes("vendor/leaflet/leaflet.css"));
+  assert.ok(localAssets.includes("polish.css"));
+  assert.match(readFileSync(path.join(frontend, "optional-assets.js"), "utf8"), /vendor\/leaflet\/leaflet\.js/);
   for (const url of localAssets) {
     const file = path.join(frontend, url.split("?")[0]);
     assert.ok(existsSync(file), `index.html references missing asset ${url}`);

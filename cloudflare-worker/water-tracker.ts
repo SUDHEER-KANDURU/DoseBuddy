@@ -36,6 +36,13 @@ export function waterReminderSlot(now: Date, zone: unknown, prefs: {
   if (wake >= end || minutes < wake || minutes >= end) return null;
   const quiet = toMinutes(prefs.quietStart), quietEnd = toMinutes(prefs.quietEnd);
   const inQuiet = quiet < quietEnd ? minutes >= quiet && minutes < quietEnd : quiet > quietEnd && (minutes >= quiet || minutes < quietEnd);
-  if (inQuiet || minutes === wake || (minutes - wake) % prefs.intervalMinutes !== 0) return null;
-  return { localDate: local.date, slot: local.time };
+  if (inQuiet) return null;
+  // Reuse the most recent slot's identity during bounded catch-up and provider
+  // retries. The unique dispatch identity prevents additional reminders.
+  const slotMinutes = wake + Math.floor((minutes - wake) / prefs.intervalMinutes) * prefs.intervalMinutes;
+  if (slotMinutes <= wake || slotMinutes >= end || minutes - slotMinutes > 30) return null;
+  const slotQuiet = quiet < quietEnd ? slotMinutes >= quiet && slotMinutes < quietEnd
+    : quiet > quietEnd && (slotMinutes >= quiet || slotMinutes < quietEnd);
+  if (slotQuiet) return null;
+  return { localDate: local.date, slot: `${String(Math.floor(slotMinutes / 60)).padStart(2, "0")}:${String(slotMinutes % 60).padStart(2, "0")}` };
 }

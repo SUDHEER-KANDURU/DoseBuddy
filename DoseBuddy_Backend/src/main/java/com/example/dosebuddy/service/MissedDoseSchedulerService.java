@@ -14,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @ConditionalOnProperty(name = "dosebuddy.legacy-missed-scheduler.enabled", havingValue = "true")
@@ -38,7 +40,13 @@ public class MissedDoseSchedulerService {
         LocalDate today  = LocalDate.now();
         LocalTime cutoff = LocalTime.now().minusMinutes(5); // 5-minute grace period
 
-        List<Medication> allMeds = medRepo.findByStartDateLessThanEqualAndEndDateGreaterThanEqual(today, today);
+        List<Medication> allMeds = medRepo.findScheduledTodayWithTimesAndUser(today);
+        Set<DoseKey> logged = new HashSet<>();
+        for (IntakeLog log : logRepo.findOwnerLogsByDate(today)) {
+            if (log.getMedication() != null && log.getTime() != null) {
+                logged.add(new DoseKey(log.getMedication().getId(), log.getTime()));
+            }
+        }
 
         for (Medication med : allMeds) {
 
@@ -54,10 +62,8 @@ public class MissedDoseSchedulerService {
 
                 if (!scheduledTime.isBefore(cutoff)) continue;
 
-                boolean exists = logRepo
-                        .findByMarkerAndMedicationAndDateAndTime(owner, med, today, scheduledTime)
-                        .isPresent();
-                if (exists) continue;
+                DoseKey key = new DoseKey(med.getId(), scheduledTime);
+                if (!logged.add(key)) continue;
 
                 IntakeLog log = new IntakeLog();
                 log.setMarker(owner);
@@ -76,4 +82,6 @@ public class MissedDoseSchedulerService {
             }
         }
     }
+
+    private record DoseKey(Long medicationId, LocalTime time) {}
 }

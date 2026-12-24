@@ -1,6 +1,6 @@
 import { createTidbDb } from "./tidb-db.ts";
 import bcrypt from "bcryptjs";
-import { DOSE_GRACE_MS, addLocalDays, canonicalTimeZone, doseDeadlineReached, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
+import { DOSE_GRACE_MS, addLocalDays, canonicalTimeZone, doseDeadlineReached, effectiveDoseDeadline, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
 import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, preserveLegacySkippedOccurrence, preserveLegacyTakenOccurrence, transact, upsertOccurrence } from "./dose-occurrences.ts";
 import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
 import { claimMissedPush, createMissedNotification, finishMissedPush, startMissedPush } from "./missed-notifications.ts";
@@ -12,7 +12,7 @@ import { dispatchEmergency, emergencySettings, saveEmergencySettings, EMERGENCY_
 import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insertTracking, parseTrackingInput, STOCK_UNITS } from "./medicine-stock.ts";
 import { prescriptionCourse } from "./prescription-course.ts";
 import { calculateStreak, type DayCounts } from "./streaks.ts";
-import { archiveMedicationDoses } from "./streak-history.ts";
+import { archiveMedicationDoses, archiveUserMedicationDoses } from "./streak-history.ts";
 import { consumeOtp, createRegistrationTicket, issueOtp, normalizedEmail, recordOtpProbe, validRegistrationTicket, verifyGoogle, type AuthConfig } from "./auth-upgrade.ts";
 import { emailProviderReady, selectedEmailProvider } from "./email-provider.ts";
 import { MailDeliveryError } from "./gmail-smtp.ts";
@@ -4075,12 +4075,13 @@ const worker = {
           const logState = todayLogMap.get(key) || "";
           const storedState = ["TAKEN", "MISSED", "SKIPPED"].includes(occurrenceState) ? occurrenceState : logState;
           const scheduledAt = resolveLocalOccurrence(today, time, zone).getTime();
+          const snoozeUntil = safeIsoDateTime(occurrence?.snooze_until);
           if (!occurrence && !logState && row.schedule_effective_at &&
               scheduledAt < new Date(safeIsoDateTime(row.schedule_effective_at) || "").getTime()) return null;
           let status = ["TAKEN", "MISSED", "SKIPPED"].includes(storedState) ? storedState
             : nowInstant < scheduledAt ? "UPCOMING"
-            : nowInstant >= scheduledAt + 60 * 60_000 ? "MISSED" : "PENDING";
-          if (status === "PENDING" && occurrence?.snooze_until && new Date(safeIsoDateTime(occurrence.snooze_until) || "").getTime() > nowInstant) status = "SNOOZED";
+            : nowInstant >= effectiveDoseDeadline(new Date(scheduledAt), snoozeUntil) ? "MISSED" : "PENDING";
+          if (status === "PENDING" && snoozeUntil && Date.parse(snoozeUntil) > nowInstant) status = "SNOOZED";
           return { medicationId: Number(row.id), name: String(row.name || ""), dosage: row.dosage || null,
             instructions: row.instructions || null, scheduledTime: time, status };
         }).filter((dose): dose is NonNullable<typeof dose> => dose !== null);
@@ -4583,9 +4584,9 @@ const worker = {
             );
           }
 
-          for (const time of b.times) {
-            await query(db, "INSERT INTO medication_times (medication_id,time_of_day) VALUES (?,?)", [r.insertId, time]);
-          }
+          await query(db,
+            `INSERT INTO medication_times (medication_id,time_of_day) VALUES ${b.times.map(() => "(?,?)").join(",")}`,
+            b.times.flatMap(time => [r.insertId, time]));
           // Plain medicines have no stock/course row and never depend on the
           // optional stock migration. A requested course or stock is atomic.
           if (tracking.value!.enabled || tracking.value!.courseEndDate) {
@@ -4795,7 +4796,9 @@ const worker = {
              b.active === false ? 0 : Number(medication.active ?? 1), del[1]]);
           if (times) {
             await query(db, "DELETE FROM medication_times WHERE medication_id=?", [del[1]]);
-            for (const time of times) await query(db, "INSERT INTO medication_times (medication_id,time_of_day) VALUES (?,?)", [del[1], time]);
+            if (times.length) await query(db,
+              `INSERT INTO medication_times (medication_id,time_of_day) VALUES ${times.map(() => "(?,?)").join(",")}`,
+              times.flatMap(time => [del[1], time]));
           }
           try {
             await query(db, `UPDATE medicine_tracking SET cycle=cycle+1,
@@ -5052,7 +5055,16 @@ const worker = {
             // not affect notification correctness.
             const zone = canonicalTimeZone(owner.time_zone) ?? "UTC";
             const scheduledInstant = resolveLocalOccurrence(b.date, localTime, zone);
-            const expired = doseDeadlineReached(scheduledInstant);
+            let snoozeUntil: string | null = null;
+            try {
+              const [saved] = await query<Json[]>(db,
+                "SELECT snooze_until FROM dose_occurrences WHERE medication_id=? AND schedule_version=? AND local_date=? AND TIME_FORMAT(local_time,'%H:%i')=? LIMIT 1 FOR UPDATE",
+                [med.id, med.schedule_version ?? 1, b.date, localTime]);
+              snoozeUntil = safeIsoDateTime(saved?.[0]?.snooze_until);
+            } catch (error) {
+              if (!optionalTableMissing(error, "dose_occurrences") && !columnMissing(error, "snooze_until")) throw error;
+            }
+            const expired = doseDeadlineReached(scheduledInstant, Date.now(), snoozeUntil);
             if (status === "TAKEN" && Date.now() < scheduledInstant.getTime()) throw new Error("Dose not yet due");
             if (expired && status !== "MISSED") throw new Error("Dose deadline passed");
             if (!expired && status === "MISSED") throw new Error("Dose deadline has not passed");
@@ -5362,7 +5374,7 @@ const worker = {
       if (snoozeRoute && request.method === "POST") {
         const { body: b } = await requestBody(request);
         const minutes = Number(b.minutes);
-        if (![10, 15, 30, 60].includes(minutes)) return json({ message: "minutes must be 10, 15, 30, or 60" }, 400);
+        if (![10, 15, 20, 30, 60].includes(minutes)) return json({ message: "minutes must be 10, 15, 20, 30, or 60" }, 400);
         const occurrenceId = Number(snoozeRoute[1]);
         let db: any = null;
         try {
@@ -5380,16 +5392,17 @@ const worker = {
               new Error(`Cannot snooze a dose that is already ${row.state}`),
               { statusCode: 409 }
             );
-            // An early Snooze delays the scheduled reminder by the selected
-            // duration. The database clock and original deadline remain the
-            // authority for both eligibility and the persisted wake time.
+            // A repeated request while this snooze is active must not push the
+            // wake time forward. The patient may snooze again after it wakes.
+            const currentWake = safeIsoDateTime(row.snooze_until);
+            if (currentWake && Date.parse(currentWake) > Date.now()) return { occurrenceId, snoozeUntil: currentWake };
+            // Use the action timestamp after the dose is due. The original
+            // scheduled_at_utc stays unchanged for history and daily identity.
             const [updated] = await db.query(
-              `UPDATE dose_occurrences SET snooze_until=LEAST(
-                 DATE_ADD(GREATEST(UTC_TIMESTAMP(3),scheduled_at_utc),INTERVAL ? MINUTE),
-                 DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)),updated_at=UTC_TIMESTAMP(3)
+              `UPDATE dose_occurrences SET snooze_until=DATE_ADD(GREATEST(UTC_TIMESTAMP(3),scheduled_at_utc),INTERVAL ? MINUTE),updated_at=UTC_TIMESTAMP(3)
                WHERE id=? AND user_id=? AND state='PENDING'
                  AND DATE_SUB(scheduled_at_utc, INTERVAL 30 MINUTE)<=UTC_TIMESTAMP(3)
-                 AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)
+                 AND DATE_ADD(GREATEST(scheduled_at_utc,COALESCE(snooze_until,scheduled_at_utc)), INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)
                  AND EXISTS (SELECT 1 FROM medications m WHERE m.id=dose_occurrences.medication_id
                    AND m.user_id=dose_occurrences.user_id AND m.active=1
                    AND m.schedule_version=dose_occurrences.schedule_version
@@ -5439,10 +5452,10 @@ const worker = {
           const db = await getDbConnection(env);
           try {
             await transact(db, async () => {
-              const [medicines] = await query<Json[]>(db, "SELECT id FROM medications WHERE user_id=? FOR UPDATE", [actor.id]);
+              await query<Json[]>(db, "SELECT id FROM medications WHERE user_id=? FOR UPDATE", [actor.id]);
               const priorZone = canonicalTimeZone(actor.time_zone) || "UTC";
               const localToday = zonedParts(Date.now(), priorZone).date;
-              for (const medicine of medicines) await archiveMedicationDoses(db, Number(medicine.id), actor.id, priorZone, localToday, false);
+              await archiveUserMedicationDoses(db, actor.id, priorZone, localToday);
               await query(db, "UPDATE users SET time_zone=?,updated_at=NOW() WHERE id=?", [timeZone, actor.id]);
             });
           } finally { await db.end(); }
@@ -6242,6 +6255,11 @@ const worker = {
     if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.VAPID_EMAIL) return;
     let candidates: Json[];
     try {
+      // A crashed claim is retryable only if provider dispatch had not begun.
+      await query(env, `UPDATE water_reminder_dispatches
+        SET outcome=IF(dispatch_started_at IS NULL,'FAILED','UNCERTAIN'),
+            next_attempt_at=IF(dispatch_started_at IS NULL,UTC_TIMESTAMP(3),NULL),lease_expires_at=NULL
+        WHERE outcome='CLAIMED' AND lease_expires_at<=UTC_TIMESTAMP(3)`);
       [candidates] = await query<Json[]>(env,
         `SELECT p.user_id,p.daily_goal_ml,p.clinician_limit,p.reminders_enabled,p.interval_minutes,
            TIME_FORMAT(p.wake_start,'%H:%i') AS wake_start,TIME_FORMAT(p.wake_end,'%H:%i') AS wake_end,
@@ -6251,37 +6269,91 @@ const worker = {
          WHERE p.reminders_enabled=1 AND p.clinician_limit=0 AND u.time_zone IS NOT NULL
          ORDER BY p.user_id`);
     } catch (error) { if (waterSchemaMissing(error)) return; throw error; }
+    const dueCandidates: Array<{ row: Json; due: NonNullable<ReturnType<typeof waterReminderSlot>> }> = [];
     for (const row of candidates) {
       const due = waterReminderSlot(now, row.time_zone, {
         remindersEnabled: Boolean(row.reminders_enabled), clinicianLimit: Boolean(row.clinician_limit),
         pausedLocalDate: row.paused_local_date, intervalMinutes: Number(row.interval_minutes),
         wakeStart: row.wake_start, wakeEnd: row.wake_end, quietStart: row.quiet_start, quietEnd: row.quiet_end
       });
-      if (!due) continue;
-      try {
-        const [[total], [subscriptions]] = await Promise.all([
-          query<Json[]>(env, "SELECT COALESCE(SUM(amount_ml),0) AS totalMl FROM water_intake_entries WHERE user_id=? AND local_date=?", [row.user_id, due.localDate]),
-          query<Json[]>(env, "SELECT id,subscription_data FROM push_subscriptions WHERE user_id=? AND active=1", [row.user_id])
-        ]);
-        if (Number(total[0]?.totalMl || 0) >= Number(row.daily_goal_ml)) continue;
+      if (due) dueCandidates.push({ row, due });
+    }
+    if (!dueCandidates.length) return;
+    const totals = new Map<string, number>();
+    const subscriptionsByUser = new Map<number, Json[]>();
+    try {
+      for (let start = 0; start < dueCandidates.length; start += 200) {
+        const chunk = dueCandidates.slice(start, start + 200);
+        const [totalRows] = await query<Json[]>(env,
+          `SELECT user_id,DATE_FORMAT(local_date,'%Y-%m-%d') AS local_date,SUM(amount_ml) AS totalMl
+           FROM water_intake_entries WHERE (user_id,local_date) IN (${chunk.map(() => "(?,?)").join(",")})
+           GROUP BY user_id,local_date`, chunk.flatMap(({ row, due }) => [row.user_id, due.localDate]));
+        for (const total of totalRows) totals.set(`${total.user_id}:${total.local_date}`, Number(total.totalMl || 0));
+        const userIds = [...new Set(chunk.map(({ row }) => Number(row.user_id)))];
+        const [subscriptions] = await query<Json[]>(env,
+          `SELECT id,user_id,subscription_data FROM push_subscriptions WHERE user_id IN (${userIds.map(() => "?").join(",")}) AND active=1`, userIds);
         for (const subscription of subscriptions) {
+          const id = Number(subscription.user_id);
+          const list = subscriptionsByUser.get(id) || [];
+          list.push(subscription);
+          subscriptionsByUser.set(id, list);
+        }
+      }
+    } catch (error) { if (waterSchemaMissing(error)) return; throw error; }
+    for (const { row, due } of dueCandidates) {
+      try {
+        if ((totals.get(`${row.user_id}:${due.localDate}`) || 0) >= Number(row.daily_goal_ml)) continue;
+        for (const subscription of subscriptionsByUser.get(Number(row.user_id)) || []) {
           const [claim] = await query<Json>(env,
-            `INSERT IGNORE INTO water_reminder_dispatches (user_id,subscription_id,local_date,local_time)
-             SELECT p.user_id,?,?,? FROM water_intake_preferences p
+            `INSERT IGNORE INTO water_reminder_dispatches (user_id,subscription_id,local_date,local_time,lease_expires_at)
+             SELECT p.user_id,?,?,?,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) FROM water_intake_preferences p
              WHERE p.user_id=? AND p.reminders_enabled=1 AND p.clinician_limit=0 AND (p.paused_local_date IS NULL OR p.paused_local_date<>?)`,
             [subscription.id, due.localDate, due.slot, row.user_id, due.localDate]);
-          if (Number(claim.affectedRows) !== 1) continue;
-          let outcome = "UNCERTAIN";
+          let claimed = Number(claim.affectedRows) === 1;
+          if (!claimed) {
+            const [retry] = await query<Json>(env,
+              `UPDATE water_reminder_dispatches SET outcome='CLAIMED',attempt_count=attempt_count+1,
+                 next_attempt_at=NULL,dispatch_started_at=NULL,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE)
+               WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?
+                 AND outcome='FAILED' AND next_attempt_at<=UTC_TIMESTAMP(3) AND attempt_count<3`,
+              [row.user_id, subscription.id, due.localDate, due.slot]);
+            claimed = Number(retry.affectedRows) === 1;
+          }
+          if (!claimed) continue;
+          const identity = [row.user_id, subscription.id, due.localDate, due.slot];
+          let dispatchStarted = false;
           try {
-            const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(JSON.parse(subscription.subscription_data) as PushSubscriptionData,
+            const pushConfig = vapidConfig(env);
+            const pushSubscription = JSON.parse(subscription.subscription_data) as PushSubscriptionData;
+            const [started] = await query<Json>(env,
+              `UPDATE water_reminder_dispatches d
+                 JOIN water_intake_preferences p ON p.user_id=d.user_id
+                 JOIN push_subscriptions s ON s.id=d.subscription_id
+               SET d.dispatch_started_at=UTC_TIMESTAMP(3)
+               WHERE d.user_id=? AND d.subscription_id=? AND d.local_date=? AND d.local_time=?
+                 AND d.outcome='CLAIMED' AND d.lease_expires_at>UTC_TIMESTAMP(3)
+                 AND p.reminders_enabled=1 AND p.clinician_limit=0
+                 AND (p.paused_local_date IS NULL OR p.paused_local_date<>d.local_date)
+                 AND s.active=1`, identity);
+            if (Number(started.affectedRows) !== 1) continue;
+            dispatchStarted = true;
+            const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(pushSubscription,
               { title: "Water reminder", body: "Log water if it fits your personal hydration plan.",
                 tag: `dosebuddy-water-${due.localDate}-${due.slot}`,
-                data: { type: "water-reminder", url: "/" } }, vapidConfig(env), undefined, { ttl: 300 });
-            outcome = result.ok ? "SENT" : "FAILED";
+                data: { type: "water-reminder", url: "/" } }, pushConfig, undefined, { ttl: 1800 });
             if (result.expired) await query(env, "UPDATE push_subscriptions SET active=0 WHERE id=?", [subscription.id]);
-          } catch { /* A sent push can have an uncertain result; never retry it automatically. */ }
-          await query(env, "UPDATE water_reminder_dispatches SET outcome=? WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?",
-            [outcome, row.user_id, subscription.id, due.localDate, due.slot]);
+            await query(env, `UPDATE water_reminder_dispatches SET outcome=?,provider_status=?,
+              next_attempt_at=IF(?=1 AND attempt_count<3,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE),NULL),lease_expires_at=NULL
+              WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=? AND outcome='CLAIMED'`,
+              [result.ok ? "SENT" : "FAILED", result.status, result.retryable ? 1 : 0, ...identity]);
+          } catch {
+            // Once dispatch starts, a network exception is ambiguous. Never
+            // resend automatically; provider 5xx responses above are known failures.
+            await query(env, `UPDATE water_reminder_dispatches SET outcome=?,
+              next_attempt_at=${dispatchStarted ? "NULL" : "DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE)"},lease_expires_at=NULL
+              WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=? AND outcome='CLAIMED'`,
+              [dispatchStarted ? "UNCERTAIN" : "FAILED", ...identity]);
+          }
         }
       } catch (error) { if (!waterSchemaMissing(error)) console.warn("[Water] Reminder processing failed"); }
     }
@@ -6357,14 +6429,17 @@ const worker = {
             await preserveLegacySkippedOccurrence(db, occurrenceId);
             return null;
           }
-          if (scheduled.eventType === "MISSED") {
-            return await recordMissedOccurrence(db, occurrenceDose) ? occurrenceDose : null;
-          }
           try {
             const [snoozeRows] = await query<any[]>(db, "SELECT snooze_until FROM dose_occurrences WHERE id=?", [occurrenceId]);
             occurrenceDose.snooze_until = safeIsoDateTime(snoozeRows[0]?.snooze_until);
           } catch (error) {
             if (!columnMissing(error, "snooze_until")) throw error;
+          }
+          const eventType = doseDeadlineReached(scheduled.scheduledAtUtc, now.getTime(), occurrenceDose.snooze_until)
+            ? "MISSED" : "REMINDER";
+          occurrenceDose.event_type = eventType;
+          if (eventType === "MISSED") {
+            return await recordMissedOccurrence(db, occurrenceDose) ? occurrenceDose : null;
           }
           // Do not create a delivery claim while Snooze is active. A claim
           // rejected by revalidation would be marked OBSOLETE and could not
@@ -6373,8 +6448,15 @@ const worker = {
           return occurrenceDose;
         });
         if (delivery) await this.sendDoseNotification(env, db, delivery);
+      } catch (error) {
+        // A bad occurrence or one transient database/provider failure must not
+        // prevent later medicine slots from being discovered in this Cron run.
+        const code = error && typeof error === "object" && "code" in error &&
+          typeof error.code === "string" && /^ER_[A-Z0-9_]+$/.test(error.code) ? error.code : "unexpected";
+        console.error("[DoseBuddy Cron] Due reminder failed", { code });
       } finally {
-        await db.end();
+        try { await db.end(); }
+        catch { console.error("[DoseBuddy Cron] Due reminder cleanup failed"); }
       }
     }
   },
@@ -6383,9 +6465,7 @@ const worker = {
     // Product grace period is one hour. Cron runs every minute, so the
     // observed transition can be up to roughly one scheduler interval late.
     const cutoff = mysqlDateTime(new Date(now.getTime() - DOSE_GRACE_MS));
-    let rows: any[] = [];
-    try {
-      const [r] = await query<any[]>(env,
+    const [rows] = await query<any[]>(env,
         `SELECT o.id AS occurrence_id,o.medication_id,o.user_id,o.schedule_version,
                 DATE_FORMAT(o.local_date,'%Y-%m-%d') AS local_date,TIME_FORMAT(o.local_time,'%H:%i') AS time_str,
                 o.scheduled_at_utc,m.name AS medication_name,m.dosage
@@ -6393,19 +6473,6 @@ const worker = {
          WHERE o.state='PENDING' AND o.scheduled_at_utc<=? AND m.active=1
            AND o.schedule_version=m.schedule_version AND o.local_date BETWEEN m.start_date AND m.end_date
            AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))`, [cutoff]);
-      rows = r;
-    } catch (err) {
-      if (!columnMissing(err, "snooze_until")) throw err;
-      const [r] = await query<any[]>(env,
-        `SELECT o.id AS occurrence_id,o.medication_id,o.user_id,o.schedule_version,
-                DATE_FORMAT(o.local_date,'%Y-%m-%d') AS local_date,TIME_FORMAT(o.local_time,'%H:%i') AS time_str,
-                o.scheduled_at_utc,m.name AS medication_name,m.dosage
-         FROM dose_occurrences o JOIN medications m ON m.id=o.medication_id
-         WHERE o.state='PENDING' AND o.scheduled_at_utc<=? AND m.active=1
-           AND o.schedule_version=m.schedule_version AND o.local_date BETWEEN m.start_date AND m.end_date
-           AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))`, [cutoff]);
-      rows = r;
-    }
     for (const dose of rows) {
       const db = await getDbConnection(env);
       let transitioned = false;
@@ -6656,7 +6723,7 @@ const worker = {
           medicationName: String(dose.medication_name),
           dosage: String(dose.dosage)
         });
-        const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig, undefined, { ttl: event.eventType === "REMINDER" ? 300 : 86400 });
+        const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig, undefined, { ttl: event.eventType === "REMINDER" ? 1800 : 86400 });
         if (result.expired) {
           await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [sub.id]);
           await finalizeDelivery(db, claim, "EXPIRED", result.status);

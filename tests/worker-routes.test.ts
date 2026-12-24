@@ -653,8 +653,10 @@ test("medication, push, and TAKEN routes execute through the database adapter", 
   assert.equal(today.status, 200);
   assert.equal((await today.json() as any[])[0].id, 7);
 
-  const update = await worker.fetch(authorized("/api/medications/7", accessToken, "PUT", { times: ["09:00"] }), env(db));
+  const update = await worker.fetch(authorized("/api/medications/7", accessToken, "PUT", { times: ["09:00", "13:00", "18:00"] }), env(db));
   assert.equal(update.status, 200);
+  assert.deepEqual(db.calls.filter(([sql]) => sql.startsWith("INSERT INTO medication_times")).at(-1)?.[1],
+    ["7", "09:00", "7", "13:00", "7", "18:00"]);
   assert.ok(db.calls.some(([sql]) => sql.includes("schedule_version=schedule_version+1")));
   assert.ok(db.calls.some(([sql]) => sql.includes("outcome='OBSOLETE'")));
 
@@ -1110,7 +1112,7 @@ test("prescription medication save accepts default and multi-slot schedules for 
   }), env(db));
   assert.equal(response.status, 200);
   assert.deepEqual(db.calls.find(([sql]) => sql.startsWith("INSERT INTO medications"))?.[1], [patient.id, "Example (generic)", "10mg", "with food", "2026-10-12", "2026-11-11"]);
-  assert.deepEqual(db.calls.filter(([sql]) => sql.startsWith("INSERT INTO medication_times")).map(([, values]) => values), [[8, "08:00"], [8, "13:00"], [8, "18:00"]]);
+  assert.deepEqual(db.calls.filter(([sql]) => sql.startsWith("INSERT INTO medication_times")).map(([, values]) => values), [[8, "08:00", 8, "13:00", 8, "18:00"]]);
 });
 
 test("medication create rejects malformed schedules before database writes", async () => {

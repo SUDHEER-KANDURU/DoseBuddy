@@ -224,8 +224,15 @@ export function occurrencesThroughInstant<T extends ScheduledDoseRow>(
 /** A dose becomes missed at this exact elapsed time after its resolved UTC slot. */
 export const DOSE_GRACE_MS = 60 * 60_000;
 
-export function doseDeadlineReached(scheduledAtUtc: Date, nowMs = Date.now()): boolean {
-  return nowMs >= scheduledAtUtc.getTime() + DOSE_GRACE_MS;
+/** A patient-initiated snooze starts a fresh action window at its wake time. */
+export function effectiveDoseDeadline(scheduledAtUtc: Date, snoozeUntil?: Date | string | null): number {
+  const wake = snoozeUntil instanceof Date ? snoozeUntil.getTime()
+    : snoozeUntil ? Date.parse(snoozeUntil) : NaN;
+  return Math.max(scheduledAtUtc.getTime(), Number.isFinite(wake) ? wake : scheduledAtUtc.getTime()) + DOSE_GRACE_MS;
+}
+
+export function doseDeadlineReached(scheduledAtUtc: Date, nowMs = Date.now(), snoozeUntil?: Date | string | null): boolean {
+  return nowMs >= effectiveDoseDeadline(scheduledAtUtc, snoozeUntil);
 }
 
 export function addLocalDays(date: string, days: number): string {

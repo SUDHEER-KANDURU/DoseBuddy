@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 public interface MedicationRepository extends JpaRepository<Medication, Long> {
@@ -23,7 +24,15 @@ public interface MedicationRepository extends JpaRepository<Medication, Long> {
             LocalDate end
     );
 
-    @EntityGraph(attributePaths = "times")
+    @EntityGraph(attributePaths = {"times", "user"})
+    @Query("SELECT DISTINCT m FROM Medication m WHERE m.startDate <= :today AND m.endDate >= :today")
+    List<Medication> findScheduledTodayWithTimesAndUser(@Param("today") LocalDate today);
+
+    @EntityGraph(attributePaths = "user")
+    @Query("SELECT m FROM Medication m WHERE m.id IN :ids")
+    List<Medication> findAllWithUserByIds(@Param("ids") Collection<Long> ids);
+
+    @EntityGraph(attributePaths = {"times", "user"})
     @Query("SELECT DISTINCT m FROM Medication m " +
            "WHERE m.user = :user AND m.startDate <= :end AND m.endDate >= :start")
     List<Medication> findScheduledInRange(@Param("user") User user,

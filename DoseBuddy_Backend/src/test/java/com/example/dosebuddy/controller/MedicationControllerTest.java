@@ -87,7 +87,7 @@ class MedicationControllerTest {
         Medication med = new Medication();
         med.setId(10L);
         med.setName("Aspirin");
-        when(medRepo.findByUserAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+        when(medRepo.findScheduledInRange(
                 eq(user), eq(REQUESTED_DATE), eq(REQUESTED_DATE)))
                 .thenReturn(List.of(med));
 
@@ -100,7 +100,7 @@ class MedicationControllerTest {
         // The requested date (not LocalDate.now()) must be used for BOTH bounds.
         ArgumentCaptor<LocalDate> startCap = ArgumentCaptor.forClass(LocalDate.class);
         ArgumentCaptor<LocalDate> endCap = ArgumentCaptor.forClass(LocalDate.class);
-        verify(medRepo).findByUserAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+        verify(medRepo).findScheduledInRange(
                 eq(user), startCap.capture(), endCap.capture());
         assertThat(startCap.getValue()).isEqualTo(REQUESTED_DATE);
         assertThat(endCap.getValue()).isEqualTo(REQUESTED_DATE);
@@ -155,7 +155,7 @@ class MedicationControllerTest {
 
         Medication med = new Medication();
         med.setId(20L);
-        when(medRepo.findByUserAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+        when(medRepo.findScheduledInRange(
                 eq(patient), eq(REQUESTED_DATE), eq(REQUESTED_DATE)))
                 .thenReturn(List.of(med));
 

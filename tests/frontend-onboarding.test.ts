@@ -84,3 +84,23 @@ test("narrow layouts retain the spotlight and position the tooltip in code", () 
   assert.doesNotMatch(responsive, /\.onboarding-spotlight\s*\{\s*display:\s*none\s*!important/);
   assert.doesNotMatch(responsive, /\.onboarding-tooltip\s*\{[^}]*top:\s*50%\s*!important/s);
 });
+
+test("automatic tour waits while a settings dialog is open", () => {
+  const begin = app.indexOf("function startOnboarding()");
+  const finish = app.indexOf("function showOnboardingStep(", begin);
+  assert.ok(begin >= 0 && finish > begin);
+  let dialogOpen = true;
+  let opened = 0;
+  const startTour = new Function("localStorage", "document", "showOnboardingStep", "ONBOARDING_KEY",
+    `let obStep = -1; ${app.slice(begin, finish)}; return startOnboarding;`)(
+      { getItem: () => null },
+      { querySelector: () => dialogOpen ? {} : null },
+      () => { opened++; },
+      "dosebuddy_onboarding_done"
+    );
+  startTour();
+  assert.equal(opened, 0);
+  dialogOpen = false;
+  startTour();
+  assert.equal(opened, 1);
+});

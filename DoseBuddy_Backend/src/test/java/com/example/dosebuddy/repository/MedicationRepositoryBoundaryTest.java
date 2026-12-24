@@ -1,7 +1,10 @@
 package com.example.dosebuddy.repository;
 
 import com.example.dosebuddy.model.Medication;
+import com.example.dosebuddy.model.MedicationTime;
 import com.example.dosebuddy.model.User;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Persistence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +33,9 @@ class MedicationRepositoryBoundaryTest {
     @Autowired
     private UserRepository userRepo;
 
+    @Autowired
+    private EntityManager entityManager;
+
     private User user;
 
     @BeforeEach
@@ -53,7 +59,33 @@ class MedicationRepositoryBoundaryTest {
     }
 
     private List<Medication> queryTarget() {
-        return medRepo.findByUserAndStartDateLessThanEqualAndEndDateGreaterThanEqual(user, TARGET, TARGET);
+        return medRepo.findScheduledInRange(user, TARGET, TARGET);
+    }
+
+    @Test
+    void scheduledMedicinesLoadTimesAndOwnerWithTheList() {
+        Medication med = new Medication();
+        med.setUser(user);
+        med.setName("scheduled");
+        med.setStartDate(TARGET);
+        med.setEndDate(TARGET);
+        med = medRepo.saveAndFlush(med);
+        MedicationTime time = new MedicationTime();
+        time.setMedication(med);
+        time.setTimeOfDay(java.time.LocalTime.of(9, 0));
+        entityManager.persist(time);
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Medication> result = queryTarget();
+        assertThat(result).hasSize(1);
+        assertThat(Persistence.getPersistenceUtil().isLoaded(result.get(0), "times")).isTrue();
+        assertThat(Persistence.getPersistenceUtil().isLoaded(result.get(0), "user")).isTrue();
+        assertThat(result.get(0).getTimes()).hasSize(1);
+        List<Medication> scheduled = medRepo.findScheduledTodayWithTimesAndUser(TARGET);
+        assertThat(scheduled).hasSize(1);
+        assertThat(Persistence.getPersistenceUtil().isLoaded(scheduled.get(0), "times")).isTrue();
+        assertThat(Persistence.getPersistenceUtil().isLoaded(scheduled.get(0), "user")).isTrue();
     }
 
     @Test

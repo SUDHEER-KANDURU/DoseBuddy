@@ -44,6 +44,7 @@ function harness() {
     document: { getElementById: (id: string) => controls[id], createElement: () => new Element() },
     currentUser: { timeZone: "UTC" }, Date: FixedDate, Intl, URLSearchParams,
     window: { jspdf: { jsPDF: class { constructor() { return doc; } } } },
+    ensurePdfTools: async () => {},
     pdfHeader: () => 20, pdfSection: (_doc: any, y: number, heading: string) => { headings.push(heading); return y + 6; },
     pdfInfoRow: (_doc: any, y: number) => y + 4, pdfFooter: () => {},
     PDF_BRAND: [0, 150, 145], PDF_DARK: [20, 20, 20], PDF_MUTED: [100, 100, 100], PDF_BORDER: [200, 200, 200]

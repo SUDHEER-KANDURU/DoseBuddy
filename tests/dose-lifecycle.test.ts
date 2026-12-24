@@ -108,7 +108,7 @@ test("T2 - markOccurrenceTaken accepts only PENDING before the UTC deadline", as
   const result = await markOccurrenceTaken(db, 7);
   assert.equal(result, true);
   assert.ok(sqls.some(s => s.includes("state='TAKEN'")), "must set state=TAKEN");
-  assert.ok(sqls.some(s => s.includes("state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP(3) AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)")));
+  assert.ok(sqls.some(s => s.includes("state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP(3) AND DATE_ADD(GREATEST(scheduled_at_utc,COALESCE(snooze_until,scheduled_at_utc)), INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)")));
 });
 
 // ---------------------------------------------------------------------------
@@ -148,8 +148,8 @@ test("T4 - snooze SQL sets snooze_until without touching state", async () => {
   const snoozeSql = sqls.find(s => s.includes("snooze_until") && s.includes("UPDATE dose_occurrences"));
   if (snoozeSql) {
     assert.ok(!snoozeSql.slice(0, snoozeSql.indexOf(" WHERE ")).includes("state="), "snooze UPDATE must NOT change state column");
-    assert.ok(snoozeSql.includes("snooze_until=LEAST(") && snoozeSql.includes("DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE))"),
-      "snooze UPDATE must cap snooze_until at the original deadline");
+    assert.ok(snoozeSql.includes("snooze_until=DATE_ADD(GREATEST(UTC_TIMESTAMP(3),scheduled_at_utc),INTERVAL ? MINUTE)"),
+      "snooze UPDATE must use the action time after the dose is due");
   }
 });
 
@@ -165,7 +165,7 @@ test("snooze cannot extend a pending dose beyond its database deadline", async (
   });
   const response = await workerPost("/api/doses/5/snooze", { minutes: 15 }, db);
   assert.equal(response.status, 409);
-  assert.ok(sqls.some(sql => sql.includes("DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)")));
+  assert.ok(sqls.some(sql => sql.includes("DATE_ADD(GREATEST(scheduled_at_utc,COALESCE(snooze_until,scheduled_at_utc)), INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)")));
 });
 
 // ---------------------------------------------------------------------------

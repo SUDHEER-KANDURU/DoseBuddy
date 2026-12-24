@@ -11,7 +11,7 @@ const user = '2bXkmDryt4wPNNP.root';
 const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
 const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
 const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
-const schemaHash = 'EF1C2FDD51C2DB564F17D8EB4C06CCBF7D726EBEB39CC20EAC61094F30E68BC7';
+const schemaHash = '0C8F60037629F3DE49E96F4B3786B337697CE63073D928A9894966AF4CEA83F3';
 let stage = 'preflight';
 let step = 'start';
 let native;
@@ -57,6 +57,42 @@ try {
   const [[tableCount]] = await native.query('SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type=\'BASE TABLE\'');
   assert.equal(Number(tableCount.n), 32);
   console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_READY tables=32');
+
+  // Recreate the already-deployed water dispatch table shape, then rehearse
+  // the additive migration before any Worker flow can use its new columns.
+  stage = 'water_reliability_migration';
+  step = 'legacy_shape';
+  await native.query('DROP TABLE water_reminder_dispatches');
+  await native.query(`CREATE TABLE water_reminder_dispatches (
+    user_id BIGINT NOT NULL,
+    subscription_id INT NOT NULL,
+    local_date DATE NOT NULL,
+    local_time TIME NOT NULL,
+    outcome VARCHAR(16) NOT NULL DEFAULT 'CLAIMED',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (user_id,subscription_id,local_date,local_time),
+    KEY idx_water_dispatch_date (local_date),
+    CONSTRAINT fk_water_dispatch_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_water_dispatch_sub FOREIGN KEY (subscription_id) REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+    CONSTRAINT chk_water_dispatch_outcome CHECK (outcome IN ('CLAIMED','SENT','FAILED','UNCERTAIN'))
+  )`);
+  step = 'apply';
+  const waterMigration = readFileSync(new URL('./water-reminder-reliability.sql', import.meta.url), 'utf8')
+    .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+  assert.equal(waterMigration.length, 2);
+  for (const statement of waterMigration) {
+    assert.match(statement, /^ALTER TABLE water_reminder_dispatches/i);
+    await native.query(statement);
+  }
+  step = 'verify';
+  const [[waterColumns]] = await native.query(`SELECT COUNT(*) AS n FROM information_schema.columns
+    WHERE table_schema=DATABASE() AND table_name='water_reminder_dispatches'
+      AND column_name IN ('attempt_count','next_attempt_at','lease_expires_at','dispatch_started_at','provider_status')`);
+  const [[waterIndex]] = await native.query(`SELECT COUNT(*) AS n FROM information_schema.statistics
+    WHERE table_schema=DATABASE() AND table_name='water_reminder_dispatches' AND index_name='idx_water_dispatch_retry'`);
+  assert.equal(Number(waterColumns.n), 5);
+  assert.equal(Number(waterIndex.n), 2);
+  console.log('TIDB_WATER_RELIABILITY_MIGRATION_PASS columns=5 index_columns=2');
 
   const url = new URL(`mysql://${host}:4000/${schema}`);
   url.username = user;
@@ -388,6 +424,10 @@ try {
 } catch (error) {
   // Driver and SQL errors can contain transport details. Emit no raw message.
   const code = typeof error?.code === 'string' && /^ER_[A-Z0-9_]+$/.test(error.code) ? error.code : 'CHECK_FAILED';
+  if (stage === 'water_reliability_migration') {
+    const sqlCode = Number(error?.errno) || Number(error?.code) || 0;
+    console.error(`TIDB_WATER_MIGRATION_DIAGNOSTIC sql_code=${Number.isInteger(sqlCode) ? sqlCode : 0}`);
+  }
   console.error(`TIDB_WRITE_SMOKE_STOP stage=${stage} step=${step} code=${code}`);
   process.exitCode = 1;
 } finally {

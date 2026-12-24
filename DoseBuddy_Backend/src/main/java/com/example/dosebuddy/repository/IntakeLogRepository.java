@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Collection;
 
 public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long> {
 
@@ -33,6 +34,15 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long> {
                                            @Param("end") LocalDate end);
 
     List<IntakeLog> findByMarkerAndDate(User marker, LocalDate date);
+
+    @Query("SELECT l FROM IntakeLog l JOIN l.medication m WHERE l.date = :date AND l.marker.id = m.user.id")
+    List<IntakeLog> findOwnerLogsByDate(@Param("date") LocalDate date);
+
+    @Query("SELECT l FROM IntakeLog l JOIN l.medication m WHERE m.id IN :medicationIds " +
+           "AND l.marker.id = m.user.id AND l.date BETWEEN :start AND :end")
+    List<IntakeLog> findOwnerLogsForMedicines(@Param("medicationIds") Collection<Long> medicationIds,
+                                               @Param("start") LocalDate start,
+                                               @Param("end") LocalDate end);
 
     List<IntakeLog> findByMarker(User marker);
 

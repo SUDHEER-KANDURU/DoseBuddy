@@ -191,6 +191,17 @@ test("SNOOZE-01: successful 15-minute snooze returns 200 with snoozeUntil", asyn
   );
 });
 
+test("9:55 PM snooze wakes at 10:05 or 10:15 PM without changing the 9 PM slot", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-01T21:55:00Z") });
+  for (const [minutes, expected] of [[10, "2026-10-01T22:05:00.000Z"], [20, "2026-10-01T22:15:00.000Z"]] as const) {
+    const db = makeSnoozeDb({ id: minutes, user_id: 1, medication_id: 5, state: "PENDING", snooze_until: null });
+    const response = await snoozeRequest(minutes, minutes, db);
+    assert.equal(response.status, 200);
+    const body = await response.json() as any;
+    assert.equal(body.snoozeUntil, expected);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 2. Successful 30-minute snooze
 // ---------------------------------------------------------------------------
@@ -690,9 +701,9 @@ test("SNOOZE-14: snooze does not query or update medicine_tracking or medicine_s
 });
 
 // ---------------------------------------------------------------------------
-// 15. Snooze does not extend the one-hour deadline
+// 15. Snooze keeps a one-hour action window after the saved wake time
 // ---------------------------------------------------------------------------
-test("SNOOZE-15: snooze UPDATE enforces the one-hour deadline via DATE_ADD in the WHERE clause", async () => {
+test("SNOOZE-15: snooze UPDATE checks the effective deadline in the WHERE clause", async () => {
   const capturedSqls: string[] = [];
 
   const db = {
@@ -717,8 +728,8 @@ test("SNOOZE-15: snooze UPDATE enforces the one-hour deadline via DATE_ADD in th
   const updateSql = capturedSqls.find(s => s.startsWith("UPDATE dose_occurrences SET snooze_until"));
   assert.ok(updateSql, "snooze UPDATE must have been issued");
   assert.ok(
-    updateSql!.includes("DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)"),
-    "snooze UPDATE WHERE clause must enforce the one-hour deadline; got: " + updateSql
+    updateSql!.includes("DATE_ADD(GREATEST(scheduled_at_utc,COALESCE(snooze_until,scheduled_at_utc)), INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)"),
+    "snooze UPDATE WHERE clause must enforce the effective deadline; got: " + updateSql
   );
 });
 
@@ -760,9 +771,9 @@ test("SNOOZE-16b: notification-delivery.ts revalidationSql for REMINDER includes
     new URL("../cloudflare-worker/notification-delivery.ts", import.meta.url), "utf8"
   );
   assert.ok(
-    source.includes("snooze_until IS NULL OR o.snooze_until<=NOW(3)"),
+    source.includes("snooze_until IS NULL OR o.snooze_until<=UTC_TIMESTAMP(3)"),
     "notification-delivery.ts revalidationSql must gate REMINDER delivery on " +
-    "snooze_until IS NULL OR o.snooze_until<=NOW(3)"
+    "snooze_until IS NULL OR o.snooze_until<=UTC_TIMESTAMP(3)"
   );
 });
 
@@ -770,7 +781,7 @@ test("SNOOZE-16b-runtime: revalidationSql('REMINDER') output includes the snooze
   const { revalidationSql } = await import("../cloudflare-worker/notification-delivery.ts");
   const sql = revalidationSql("REMINDER");
   assert.ok(
-    sql.includes("snooze_until IS NULL OR o.snooze_until<=NOW(3)"),
+    sql.includes("snooze_until IS NULL OR o.snooze_until<=UTC_TIMESTAMP(3)"),
     "revalidationSql('REMINDER') must include snooze_until guard; got: " + sql
   );
   // MISSED events must NOT carry the snooze guard (irrelevant once dose is MISSED)
@@ -898,12 +909,12 @@ test("SNOOZE-SOURCE: worker source includes the complete snooze route", async ()
     "worker source must define the snooze route pattern"
   );
   assert.ok(
-    source.includes("[10, 15, 30, 60].includes(minutes)"),
+    source.includes("[10, 15, 20, 30, 60].includes(minutes)"),
     "worker source must validate minutes against the supported durations"
   );
   assert.ok(
-    source.includes("snooze_until=LEAST(") && source.includes("DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)),updated_at=UTC_TIMESTAMP(3)"),
-    "worker source UPDATE must cap snooze at the original deadline"
+    source.includes("snooze_until=DATE_ADD(GREATEST(UTC_TIMESTAMP(3),scheduled_at_utc),INTERVAL ? MINUTE)"),
+    "worker source UPDATE must use the action timestamp"
   );
   assert.ok(
     source.includes("state='PENDING'"),

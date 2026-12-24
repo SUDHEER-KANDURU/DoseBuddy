@@ -36,6 +36,7 @@ async function updateOccurrenceState(
   // the later timestamp columns. Drop only the specifically missing optional
   // timestamp and retry; unrelated SQL failures remain visible to the caller.
   const remaining = new Set(timestamps);
+  let condition = predicate;
   while (true) {
     const assignments = state === "TAKEN"
       ? [...remaining].map(column => column === "taken_at" ? "taken_at=NOW(3)" : column === "missed_at" ? "missed_at=NULL" : "updated_at=NOW(3)")
@@ -44,12 +45,18 @@ async function updateOccurrenceState(
       : [...remaining].map(column => column === "skipped_at" ? "skipped_at=NOW(3)" : "updated_at=NOW(3)");
     const set = [`state='${state}'`, ...assignments].join(",");
     try {
-      const [result] = await db.query(`UPDATE dose_occurrences SET ${set} WHERE id=? AND ${predicate}`, [occurrenceId]);
+      const [result] = await db.query(`UPDATE dose_occurrences SET ${set} WHERE id=? AND ${condition}`, [occurrenceId]);
       return Number(result.affectedRows) === 1;
     } catch (error) {
-      const missing = missingOccurrenceTimestamp(error, remaining);
+      const missing = missingOccurrenceTimestamp(error, new Set([...remaining, "snooze_until"]));
       if (!missing) throw error;
       remaining.delete(missing);
+      if (missing === "snooze_until") {
+        condition = condition.replace(
+          "DATE_ADD(GREATEST(scheduled_at_utc,COALESCE(snooze_until,scheduled_at_utc)), INTERVAL 60 MINUTE)",
+          "DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)"
+        );
+      }
     }
   }
 }
@@ -82,14 +89,14 @@ export async function upsertOccurrence(db: SqlConnection, occurrence: Occurrence
 
 export async function markOccurrenceMissed(db: SqlConnection, occurrenceId: number): Promise<boolean> {
   return updateOccurrenceState(db, "MISSED", occurrenceId, ["missed_at", "snooze_until", "updated_at"],
-    "state='PENDING' AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)<=UTC_TIMESTAMP(3)");
+    "state='PENDING' AND DATE_ADD(GREATEST(scheduled_at_utc,COALESCE(snooze_until,scheduled_at_utc)), INTERVAL 60 MINUTE)<=UTC_TIMESTAMP(3)");
 }
 
 export async function markOccurrenceTaken(db: SqlConnection, occurrenceId: number): Promise<boolean> {
   // The database clock and the persisted UTC occurrence time close the race
   // between a last-second request and the automatic MISSED transition.
   return updateOccurrenceState(db, "TAKEN", occurrenceId, ["taken_at", "updated_at"],
-    "state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP(3) AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)");
+    "state='PENDING' AND scheduled_at_utc<=UTC_TIMESTAMP(3) AND DATE_ADD(GREATEST(scheduled_at_utc,COALESCE(snooze_until,scheduled_at_utc)), INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)");
 }
 
 /** Reconcile a TAKEN intake record created before occurrence tracking existed.
@@ -105,7 +112,7 @@ export async function preserveLegacySkippedOccurrence(db: SqlConnection, occurre
 
 export async function markOccurrenceSkipped(db: SqlConnection, occurrenceId: number): Promise<boolean> {
   return updateOccurrenceState(db, "SKIPPED", occurrenceId, ["skipped_at", "updated_at"],
-    "state='PENDING' AND DATE_ADD(scheduled_at_utc, INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)");
+    "state='PENDING' AND DATE_ADD(GREATEST(scheduled_at_utc,COALESCE(snooze_until,scheduled_at_utc)), INTERVAL 60 MINUTE)>UTC_TIMESTAMP(3)");
 }
 
 function isDeadlockError(error: unknown): boolean {

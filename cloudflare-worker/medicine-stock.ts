@@ -204,10 +204,24 @@ export async function dueRefillReminders(db: Db, userId: number, zone: string, n
     DATE_FORMAT(m.start_date,'%Y-%m-%d') AS schedule_start_text,
     DATE_FORMAT(m.end_date,'%Y-%m-%d') AS schedule_end_text FROM medicine_tracking t
     JOIN medications m ON m.id=t.medication_id WHERE t.user_id=? AND m.user_id=? AND m.active=1 FOR UPDATE`, [userId, userId]);
-  const notices: any[] = [];
+  if (!tracking.length) return [];
+  const ids: number[] = [...new Set<number>(tracking.map((item: any) => Number(item.medication_id)))];
+  const chunks: number[][] = [];
+  for (let start = 0; start < ids.length; start += 200) chunks.push(ids.slice(start, start + 200));
+  const timesByMedicine = new Map<number, string[]>();
+  for (const chunk of chunks) {
+    const [rows] = await db.query(`SELECT medication_id,TIME_FORMAT(time_of_day,'%H:%i') AS time_str
+      FROM medication_times WHERE medication_id IN (${chunk.map(() => "?").join(",")}) ORDER BY medication_id,time_of_day`, chunk);
+    for (const row of rows) {
+      const id = Number(row.medication_id);
+      const times = timesByMedicine.get(id) || [];
+      times.push(String(row.time_str));
+      timesByMedicine.set(id, times);
+    }
+  }
+  const candidates: Array<{ item: any; target: { date: string; reason: "COURSE" | "STOCK"; dueDate: string } }> = [];
   for (const item of tracking) {
-    const [timeRows] = await db.query("SELECT TIME_FORMAT(time_of_day,'%H:%i') AS time_str FROM medication_times WHERE medication_id=? ORDER BY time_of_day", [item.medication_id]);
-    const times: string[] = timeRows.map((row: any) => String(row.time_str));
+    const times = timesByMedicine.get(Number(item.medication_id)) || [];
     const stockDate = item.stock_enabled ? estimateStockExhaustion({
       remaining: Number(item.quantity), startDate: dateValue(item.schedule_start_text) || "", endDate: dateValue(item.schedule_end_text) || "",
       today, nowTime, times, quantityByTime: doseQuantities(item.quantity_by_time),
@@ -218,25 +232,58 @@ export async function dueRefillReminders(db: Db, userId: number, zone: string, n
     const scheduleEnd = dateValue(item.schedule_end_text);
     if (!target || !scheduleEnd || target.date > scheduleEnd || today < target.dueDate || today > target.date ||
         (today === target.dueDate && nowTime < "09:00")) continue;
+    candidates.push({ item, target });
+  }
+  if (!candidates.length) return [];
+  const firstTarget = candidates.reduce((min, candidate) => candidate.target.date < min ? candidate.target.date : min, candidates[0].target.date);
+  const lastTarget = candidates.reduce((max, candidate) => candidate.target.date > max ? candidate.target.date : max, candidates[0].target.date);
+  const candidateIds = [...new Set(candidates.map(({ item }) => Number(item.medication_id)))];
+  const candidateChunks: number[][] = [];
+  for (let start = 0; start < candidateIds.length; start += 200) candidateChunks.push(candidateIds.slice(start, start + 200));
+  const prior = new Map<string, Set<number>>();
+  for (const chunk of candidateChunks) {
+    const [rows] = await db.query(`SELECT medication_id,cycle,DATE_FORMAT(target_date,'%Y-%m-%d') AS target_date,reason
+      FROM medicine_refill_reminders WHERE user_id=? AND medication_id IN (${chunk.map(() => "?").join(",")})
+        AND target_date BETWEEN ? AND ?`, [userId, ...chunk, firstTarget, lastTarget]);
+    for (const row of rows) {
+      const key = `${row.medication_id}:${dateValue(row.target_date)}:${row.reason}`;
+      const cycles = prior.get(key) || new Set<number>();
+      cycles.add(Number(row.cycle));
+      prior.set(key, cycles);
+    }
+  }
+  const inserted: typeof candidates = [];
+  for (const { item, target } of candidates) {
     // A refill advances the cycle, but cannot make an identical reminder for
     // the same course/run-out date appear again immediately.
-    const [priorSameTarget] = await db.query(`SELECT id FROM medicine_refill_reminders
-      WHERE medication_id=? AND user_id=? AND cycle<>? AND target_date=? AND reason=? LIMIT 1`,
-      [item.medication_id, userId, item.cycle, target.date, target.reason]);
-    if (priorSameTarget.length) continue;
+    const cycles = prior.get(`${item.medication_id}:${target.date}:${target.reason}`);
+    if (cycles && [...cycles].some(cycle => cycle !== Number(item.cycle))) continue;
+    inserted.push({ item, target });
+  }
+  if (!inserted.length) return [];
+  for (let start = 0; start < inserted.length; start += 100) {
+    const chunk = inserted.slice(start, start + 100);
     await db.query(`INSERT INTO medicine_refill_reminders
       (medication_id,user_id,cycle,target_date,due_date,reason)
-      VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE
+      VALUES ${chunk.map(() => "(?,?,?,?,?,?)").join(",")} ON DUPLICATE KEY UPDATE
       target_date=IF(dismissed_at IS NULL AND superseded_at IS NULL,VALUES(target_date),target_date),
       due_date=IF(dismissed_at IS NULL AND superseded_at IS NULL,VALUES(due_date),due_date),
       reason=IF(dismissed_at IS NULL AND superseded_at IS NULL,VALUES(reason),reason)`,
-      [item.medication_id, userId, item.cycle, target.date, target.dueDate, target.reason]);
-    const [rows] = await db.query(`SELECT id,medication_id,reason,DATE_FORMAT(target_date,'%Y-%m-%d') AS target_date
-      FROM medicine_refill_reminders WHERE medication_id=? AND user_id=? AND cycle=? AND dismissed_at IS NULL AND superseded_at IS NULL`,
-      [item.medication_id, userId, item.cycle]);
-    if (rows.length) notices.push({ id: rows[0].id, medicationId: item.medication_id, medicineName: item.name,
-      dosage: item.dosage, reason: rows[0].reason, targetDate: rows[0].target_date,
-      daysRemaining: calendarDaysBetween(today, rows[0].target_date) });
+      chunk.flatMap(({ item, target }) => [item.medication_id, userId, item.cycle, target.date, target.dueDate, target.reason]));
+  }
+  const active = new Map<string, any>();
+  for (const chunk of candidateChunks) {
+    const [rows] = await db.query(`SELECT id,medication_id,cycle,reason,DATE_FORMAT(target_date,'%Y-%m-%d') AS target_date
+      FROM medicine_refill_reminders WHERE user_id=? AND medication_id IN (${chunk.map(() => "?").join(",")})
+        AND dismissed_at IS NULL AND superseded_at IS NULL`, [userId, ...chunk]);
+    for (const row of rows) active.set(`${row.medication_id}:${row.cycle}`, row);
+  }
+  const notices: any[] = [];
+  for (const { item } of inserted) {
+    const row = active.get(`${item.medication_id}:${item.cycle}`);
+    if (row) notices.push({ id: row.id, medicationId: item.medication_id, medicineName: item.name,
+      dosage: item.dosage, reason: row.reason, targetDate: row.target_date,
+      daysRemaining: calendarDaysBetween(today, row.target_date) });
   }
   return notices.sort((a, b) => a.targetDate.localeCompare(b.targetDate) || a.medicineName.localeCompare(b.medicineName));
 }

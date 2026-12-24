@@ -47,10 +47,10 @@ test("frontend checkReminders uses the saved-zone instant and one-hour deadline"
 
   // Scheduled date millisecond diff
   assert.match(app, /const scheduledDate = new Date\(reminderInstant\(todayStr, displayTime\)\);/);
-  assert.match(app, /const diff = \(nowMs - scheduledDate\.getTime\(\)\) \/ 60000;/);
+  assert.match(app, /const reminderDueMs = Number\.isFinite\(wakeMs\) \? Math\.max\(scheduledDate\.getTime\(\), wakeMs\) : scheduledDate\.getTime\(\);/);
 
   assert.match(app, /const MISSED_GRACE_MIN = 60/);
-  assert.match(app, /if \(diff >= MISSED_GRACE_MIN\)/);
+  assert.match(app, /if \(nowMs >= doseDeadlineMs\(todayStr, displayTime, savedLog\?\.snooze_until\)\)/);
 });
 
 test("Audio priming unbinds gesture listeners once unlocked", async () => {

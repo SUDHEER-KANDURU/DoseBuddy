@@ -58,6 +58,6 @@ test("reminder and missed-dose pushes include the scheduled medicine details and
     if (eventType === "REMINDER") assert.equal(payload.body, "Private medicine — Private dosage. Your scheduled dose is due at 8:00 AM.");
     else assert.match(payload.body, /Private medicine.*Private dosage.*8:00 AM.*2026-10-11/);
     assert.ok(payload.expiresAt > Date.now());
-    assert.ok(payload.expiresAt <= Date.now() + (eventType === "REMINDER" ? 300000 : 86400000));
+    assert.ok(payload.expiresAt <= Date.now() + (eventType === "REMINDER" ? 1800000 : 86400000));
   }
 });

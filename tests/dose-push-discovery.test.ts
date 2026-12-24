@@ -92,6 +92,35 @@ test("processDueReminders finds due occurrences from the database alone (no HTTP
   } finally { mutableWorker.sendDoseNotification = originalSend; }
 });
 
+test("one failed medicine occurrence does not block the next due reminder", async () => {
+  const rows = [2, 3].map(id => ({ medication_id: id, user_id: 7,
+    medication_name: `Test ${id}`, dosage: "5mg", start_date: "2026-10-11",
+    end_date: "2026-10-11", schedule_version: 1, time_zone: "UTC", time_str: "15:00" }));
+  const db: any = {
+    query: async (sql: string, values: unknown[] = []) => {
+      if (sql.includes("FROM medications m JOIN medication_times")) return [rows, undefined];
+      if (sql.includes("FROM intake_logs")) return [[], undefined];
+      if (sql.startsWith("INSERT INTO dose_occurrences")) return [{ affectedRows: 1, insertId: Number(values[0]) }, undefined];
+      if (sql.includes("SELECT snooze_until FROM dose_occurrences") && Number(values[0]) === 2) throw new Error("test occurrence failure");
+      return [{ affectedRows: 1 }, undefined];
+    },
+    beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, end: async () => {}
+  };
+  const mutable: any = worker;
+  const originalSend = mutable.sendDoseNotification;
+  const originalError = console.error;
+  const sent: number[] = [];
+  mutable.sendDoseNotification = async (_env: unknown, _db: unknown, dose: any) => { sent.push(Number(dose.medication_id)); };
+  console.error = () => {};
+  try {
+    await worker.processDueReminders({ TEST_DB_FACTORY: async () => db } as any, new Date("2026-10-11T15:02:00Z"));
+    assert.deepEqual(sent, [3]);
+  } finally {
+    mutable.sendDoseNotification = originalSend;
+    console.error = originalError;
+  }
+});
+
 test("due discovery carries the saved Snooze time into its distinct reminder event", async () => {
   const snoozeUntil = "2026-10-11T08:15:00.000Z";
   const dueRow = {
