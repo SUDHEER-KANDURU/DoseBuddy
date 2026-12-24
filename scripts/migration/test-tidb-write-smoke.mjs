@@ -76,6 +76,21 @@ try {
     CONSTRAINT fk_water_dispatch_sub FOREIGN KEY (subscription_id) REFERENCES push_subscriptions(id) ON DELETE CASCADE,
     CONSTRAINT chk_water_dispatch_outcome CHECK (outcome IN ('CLAIMED','SENT','FAILED','UNCERTAIN'))
   )`);
+  const [waterUser] = await native.query(`INSERT INTO users(email,password_hash,name,role,time_zone)
+    VALUES (?,?,?,'PATIENT','UTC')`, [`water-migration-${schema}@example.test`, 'smoke-hash', 'Water Migration Smoke']);
+  const waterUserId = Number(waterUser.insertId);
+  const [waterSubscription] = await native.query(`INSERT INTO push_subscriptions(user_id,endpoint,subscription_data,active)
+    VALUES (?,?,?,1)`, [waterUserId, `https://example.invalid/${schema}`, '{}']);
+  const waterSubscriptionId = Number(waterSubscription.insertId);
+  const legacyWaterIdentity = [waterUserId, waterSubscriptionId, '2026-06-01', '09:00'];
+  await native.query(`INSERT INTO water_reminder_dispatches
+    (user_id,subscription_id,local_date,local_time,outcome)
+    VALUES (?,?,?,?,'SENT')`, legacyWaterIdentity);
+  const [[legacyWaterBefore]] = await native.query(`SELECT user_id,subscription_id,
+    DATE_FORMAT(local_date,'%Y-%m-%d') AS local_date,TIME_FORMAT(local_time,'%H:%i') AS local_time,outcome
+    FROM water_reminder_dispatches WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?`, legacyWaterIdentity);
+  assert.deepEqual(legacyWaterBefore, { user_id: waterUserId, subscription_id: waterSubscriptionId,
+    local_date: '2026-06-01', local_time: '09:00', outcome: 'SENT' });
   step = 'apply';
   const waterMigration = readFileSync(new URL('./water-reminder-reliability.sql', import.meta.url), 'utf8')
     .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
@@ -85,14 +100,43 @@ try {
     await native.query(statement);
   }
   step = 'verify';
-  const [[waterColumns]] = await native.query(`SELECT COUNT(*) AS n FROM information_schema.columns
+  const [waterColumnRows] = await native.query(`SELECT column_name,data_type,column_type,is_nullable,column_default,datetime_precision
+    FROM information_schema.columns
     WHERE table_schema=DATABASE() AND table_name='water_reminder_dispatches'
-      AND column_name IN ('attempt_count','next_attempt_at','lease_expires_at','dispatch_started_at','provider_status')`);
-  const [[waterIndex]] = await native.query(`SELECT COUNT(*) AS n FROM information_schema.statistics
-    WHERE table_schema=DATABASE() AND table_name='water_reminder_dispatches' AND index_name='idx_water_dispatch_retry'`);
-  assert.equal(Number(waterColumns.n), 5);
-  assert.equal(Number(waterIndex.n), 2);
-  console.log('TIDB_WATER_RELIABILITY_MIGRATION_PASS columns=5 index_columns=2');
+      AND column_name IN ('attempt_count','next_attempt_at','lease_expires_at','dispatch_started_at','provider_status')
+    ORDER BY column_name`);
+  const columnDefinitions = new Map(waterColumnRows.map(row => [row.column_name, row]));
+  assert.equal(columnDefinitions.size, 5);
+  assert.equal(columnDefinitions.get('attempt_count')?.column_type, 'int');
+  assert.equal(columnDefinitions.get('attempt_count')?.is_nullable, 'NO');
+  assert.equal(Number(columnDefinitions.get('attempt_count')?.column_default), 1);
+  for (const name of ['next_attempt_at','lease_expires_at','dispatch_started_at']) {
+    assert.equal(columnDefinitions.get(name)?.data_type, 'datetime', name);
+    assert.equal(Number(columnDefinitions.get(name)?.datetime_precision), 3, name);
+    assert.equal(columnDefinitions.get(name)?.is_nullable, 'YES', name);
+  }
+  assert.equal(columnDefinitions.get('provider_status')?.column_type, 'int');
+  assert.equal(columnDefinitions.get('provider_status')?.is_nullable, 'YES');
+  const [retryIndex] = await native.query(`SELECT seq_in_index,column_name,non_unique
+    FROM information_schema.statistics WHERE table_schema=DATABASE()
+      AND table_name='water_reminder_dispatches' AND index_name='idx_water_dispatch_retry'
+    ORDER BY seq_in_index`);
+  assert.deepEqual(retryIndex.map(row => [Number(row.seq_in_index), row.column_name, Number(row.non_unique)]),
+    [[1, 'outcome', 1], [2, 'next_attempt_at', 1]]);
+  const [[legacyWaterAfter]] = await native.query(`SELECT user_id,subscription_id,
+    DATE_FORMAT(local_date,'%Y-%m-%d') AS local_date,TIME_FORMAT(local_time,'%H:%i') AS local_time,outcome
+    FROM water_reminder_dispatches WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?`, legacyWaterIdentity);
+  assert.deepEqual(legacyWaterAfter, legacyWaterBefore, 'pre-existing dispatch data must survive migration');
+  let duplicateDispatchError;
+  try {
+    await native.query(`INSERT INTO water_reminder_dispatches
+      (user_id,subscription_id,local_date,local_time,outcome) VALUES (?,?,?,?,'CLAIMED')`, legacyWaterIdentity);
+  } catch (error) { duplicateDispatchError = error; }
+  assert.equal(Number(duplicateDispatchError?.errno), 1062, 'same dispatch identity must be rejected');
+  const [[dispatchIdentityCount]] = await native.query(`SELECT COUNT(*) AS n FROM water_reminder_dispatches
+    WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?`, legacyWaterIdentity);
+  assert.equal(Number(dispatchIdentityCount.n), 1, 'duplicate dispatch must not create another row');
+  console.log('TIDB_WATER_RELIABILITY_MIGRATION_PASS columns=5 index=(outcome,next_attempt_at) legacy_rows=preserved duplicate_identity=rejected');
 
   const url = new URL(`mysql://${host}:4000/${schema}`);
   url.username = user;
@@ -196,6 +240,7 @@ try {
   const googleEmail = `google-${runId}@example.test`;
   const caregiverEmail = `caregiver-${runId}@example.test`;
   const delivered = [];
+  let failNextWaterPush = false;
   const env = {
     JWT_SECRET: `smoke-jwt-${randomBytes(32).toString('hex')}`,
     OTP_HMAC_SECRET: `smoke-otp-${randomBytes(32).toString('hex')}`,
@@ -204,6 +249,10 @@ try {
     VAPID_PUBLIC_KEY: 'test-only', VAPID_PRIVATE_KEY: 'test-only', VAPID_EMAIL: 'test@example.test',
     TEST_PUSH_SENDER: async (_subscription, payload) => {
       delivered.push(payload);
+      if (payload?.data?.type === 'water-reminder' && failNextWaterPush) {
+        failNextWaterPush = false;
+        return { ok: false, status: 503, expired: false, retryable: true };
+      }
       return { ok: true, status: 201, expired: false, retryable: false };
     },
     TEST_GOOGLE_VERIFIER: async token => {
@@ -391,10 +440,33 @@ try {
   waterNow.setUTCHours(1, 0, 0, 0);
   assert.ok(waterReminderSlot(waterNow, 'UTC', { remindersEnabled: true, clinicianLimit: false, pausedLocalDate: null,
     intervalMinutes: 60, wakeStart: '00:00', wakeEnd: '23:59', quietStart: '23:00', quietEnd: '23:30' }));
+  const waterPrefs = { remindersEnabled: true, clinicianLimit: false, pausedLocalDate: null,
+    intervalMinutes: 60, wakeStart: '00:00', wakeEnd: '23:59', quietStart: '23:00', quietEnd: '23:30' };
+  const initialWaterSlot = waterReminderSlot(waterNow, 'UTC', waterPrefs);
+  const delayedWaterNow = new Date(waterNow.getTime() + 25 * 60_000);
+  assert.deepEqual(waterReminderSlot(delayedWaterNow, 'UTC', waterPrefs), initialWaterSlot,
+    'delayed scheduled run must retain the original dispatch identity');
+  failNextWaterPush = true;
   await worker.processWaterReminders(env, waterNow);
-  await worker.processWaterReminders(env, waterNow);
-  const [[waterDispatches]] = await adapter().query('SELECT COUNT(*) AS n FROM water_reminder_dispatches WHERE user_id=?', [registered.id]);
+  const [failedWaterDispatch] = await adapter().query(`SELECT outcome,attempt_count,provider_status,next_attempt_at
+    FROM water_reminder_dispatches WHERE user_id=? AND local_date=? AND local_time=?`,
+    [registered.id, initialWaterSlot.localDate, initialWaterSlot.slot]);
+  assert.equal(failedWaterDispatch.length, 1);
+  assert.equal(failedWaterDispatch[0].outcome, 'FAILED');
+  assert.equal(Number(failedWaterDispatch[0].attempt_count), 1);
+  assert.equal(Number(failedWaterDispatch[0].provider_status), 503);
+  assert.ok(failedWaterDispatch[0].next_attempt_at);
+  await adapter().query(`UPDATE water_reminder_dispatches SET next_attempt_at=DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 SECOND)
+    WHERE user_id=? AND local_date=? AND local_time=? AND outcome='FAILED'`,
+    [registered.id, initialWaterSlot.localDate, initialWaterSlot.slot]);
+  await worker.processWaterReminders(env, delayedWaterNow);
+  await worker.processWaterReminders(env, new Date(delayedWaterNow.getTime() + 60_000));
+  const [[waterDispatches]] = await adapter().query(`SELECT COUNT(*) AS n,MAX(attempt_count) AS attempts,
+    MAX(outcome) AS outcome FROM water_reminder_dispatches WHERE user_id=? AND local_date=? AND local_time=?`,
+    [registered.id, initialWaterSlot.localDate, initialWaterSlot.slot]);
   assert.equal(Number(waterDispatches.n), 1, 'water reminder must not duplicate');
+  assert.equal(Number(waterDispatches.attempts), 2, 'definite failure must retry once');
+  assert.equal(waterDispatches.outcome, 'SENT', 'retry must record provider acceptance');
   step = 'emergency_retry';
   const emergencyEventId = crypto.randomUUID();
   await adapter().query(`INSERT INTO emergency_sharing_settings
@@ -412,7 +484,7 @@ try {
   step = 'scheduled_entry';
   await worker.scheduled({ scheduledTime: Date.now(), cron: '* * * * *' }, env, { waitUntil() {}, passThroughOnException() {} });
   assert.equal(sent.length, 3, 'all OTP delivery must remain in memory');
-  console.log(`TIDB_SCHEDULED_PASS due=pass reminder_dedupe=pass missed=pass missed_dedupe=pass water=pass emergency_retry=pass worker_entry=pass mocked_pushes=${delivered.length}`);
+  console.log(`TIDB_SCHEDULED_PASS due=pass reminder_dedupe=pass missed=pass missed_dedupe=pass water_retry=pass water_delayed_dedupe=pass emergency_retry=pass worker_entry=pass mocked_pushes=${delivered.length}`);
 
   stage = 'caregiver_revocation';
   step = 'revoke';
