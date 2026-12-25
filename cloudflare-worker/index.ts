@@ -6281,26 +6281,32 @@ const worker = {
     // actual invocation when the platform is delayed. Use execution time so
     // late runs classify past-grace doses as MISSED instead of REMINDER.
     const now = new Date();
-    // Keep the two loops isolated: a due-discovery/schema error must not prevent
-    // recovery and MISSED dispatch for occurrences that were already persisted.
-    try { await this.processDueReminders(env, now); }
-    catch (error) { console.error("[DoseBuddy Cron] Due-reminder processing failed:", error instanceof Error ? error.message : "unknown"); }
-    try { await this.processMissedDoses(env, now); }
-    catch (error) { console.error("[DoseBuddy Cron] Missed-dose processing failed:", error instanceof Error ? error.message : "unknown"); }
-    try { await this.processEmergencyRetries(env); }
-    catch (error) { console.error("[DoseBuddy Cron] Emergency retry processing failed:", error instanceof Error ? error.message : "unknown"); }
-    try { await this.processWaterReminders(env, now); }
-    catch (error) { console.error("[DoseBuddy Cron] Water reminders unavailable", error instanceof Error ? error.message : "unknown"); }
+    // Keep these queues isolated and run them together. Sequential awaits meant
+    // a slow push for an earlier medicine could consume the Cron run before
+    // water reminders or retry recovery even started. Occurrence and per-device
+    // delivery claims make concurrent discovery safe and idempotent.
+    const jobs: Array<[string, () => Promise<void>]> = [
+      ["Due-reminder processing failed", () => this.processDueReminders(env, now)],
+      ["Missed-dose processing failed", () => this.processMissedDoses(env, now)],
+      ["Emergency retry processing failed", () => this.processEmergencyRetries(env)],
+      ["Water reminders unavailable", () => this.processWaterReminders(env, now)]
+    ];
+    await Promise.all(jobs.map(async ([label, run]) => {
+      try { await run(); }
+      catch (error) { console.error(`[DoseBuddy Cron] ${label}:`, error instanceof Error ? error.message : "unknown"); }
+    }));
   },
 
   async processWaterReminders(env: Env, now: Date): Promise<void> {
     if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.VAPID_EMAIL) return;
     let candidates: Json[];
     try {
-      // A crashed claim is retryable only if provider dispatch had not begun.
+      // Recover expired claims with a bounded retry. Stable event identity and
+      // service-worker receipt deduplication make an ambiguous push retry safe.
       await query(env, `UPDATE water_reminder_dispatches
-        SET outcome=IF(dispatch_started_at IS NULL,'FAILED','UNCERTAIN'),
-            next_attempt_at=IF(dispatch_started_at IS NULL,UTC_TIMESTAMP(3),NULL),lease_expires_at=NULL
+        SET outcome='FAILED',
+            next_attempt_at=IF(attempt_count<3,IF(dispatch_started_at IS NULL,UTC_TIMESTAMP(3),DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE)),NULL),
+            lease_expires_at=NULL
         WHERE outcome='CLAIMED' AND lease_expires_at<=UTC_TIMESTAMP(3)`);
       [candidates] = await query<Json[]>(env,
         `SELECT p.user_id,p.daily_goal_ml,p.clinician_limit,p.reminders_enabled,p.interval_minutes,
@@ -6363,7 +6369,6 @@ const worker = {
           }
           if (!claimed) continue;
           const identity = [row.user_id, subscription.id, due.localDate, due.slot];
-          let dispatchStarted = false;
           try {
             const pushConfig = vapidConfig(env);
             const pushSubscription = JSON.parse(subscription.subscription_data) as PushSubscriptionData;
@@ -6378,23 +6383,23 @@ const worker = {
                  AND (p.paused_local_date IS NULL OR p.paused_local_date<>d.local_date)
                  AND s.active=1`, identity);
             if (Number(started.affectedRows) !== 1) continue;
-            dispatchStarted = true;
             const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(pushSubscription,
               { title: "Water reminder", body: "Log water if it fits your personal hydration plan.",
                 tag: `dosebuddy-water-${due.localDate}-${due.slot}`,
-                data: { type: "water-reminder", url: "/" } }, pushConfig, undefined, { ttl: 1800 });
+                data: { type: "water-reminder", notificationId: `water-${row.user_id}-${subscription.id}-${due.localDate}-${due.slot}`, url: "/" } },
+              pushConfig, undefined, { ttl: 1800 });
             if (result.expired) await query(env, "UPDATE push_subscriptions SET active=0 WHERE id=?", [subscription.id]);
             await query(env, `UPDATE water_reminder_dispatches SET outcome=?,provider_status=?,
               next_attempt_at=IF(?=1 AND attempt_count<3,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE),NULL),lease_expires_at=NULL
               WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=? AND outcome='CLAIMED'`,
               [result.ok ? "SENT" : "FAILED", result.status, result.retryable ? 1 : 0, ...identity]);
           } catch {
-            // Once dispatch starts, a network exception is ambiguous. Never
-            // resend automatically; provider 5xx responses above are known failures.
-            await query(env, `UPDATE water_reminder_dispatches SET outcome=?,
-              next_attempt_at=${dispatchStarted ? "NULL" : "DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE)"},lease_expires_at=NULL
+            // A stable notification ID lets the service worker suppress normal
+            // duplicate display if the provider accepted a timed-out request.
+            await query(env, `UPDATE water_reminder_dispatches SET outcome='FAILED',
+              next_attempt_at=IF(attempt_count<3,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE),NULL),lease_expires_at=NULL
               WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=? AND outcome='CLAIMED'`,
-              [dispatchStarted ? "UNCERTAIN" : "FAILED", ...identity]);
+              identity);
           }
         }
       } catch (error) { if (!waterSchemaMissing(error)) console.warn("[Water] Reminder processing failed"); }
@@ -6675,7 +6680,7 @@ const worker = {
       const claim: DeliveryClaim = { eventId: String(attempt.event_id), subscriptionId: Number(attempt.subscription_id), token: String(attempt.claim_token), version: Number(attempt.claim_version) };
       try {
         if (attempt.dispatch_started_at) {
-          await finalizeDelivery(db, claim, "UNCERTAIN", undefined, "lease-expired-after-dispatch");
+          await finalizeDelivery(db, claim, "RETRY", undefined, "lease-expired-after-dispatch");
           continue;
         }
         const occurrence: DeliveryOccurrence = {
@@ -6742,8 +6747,8 @@ const worker = {
         // boundary. Missing/malformed VAPID credentials mean no provider
         // request could have been sent, so this claim is safe to retry.
         const pushConfig = vapidConfig(env);
-        // Persist the recovery boundary first. A failure after this commit must remain
-        // UNCERTAIN rather than being automatically sent again.
+        // Persist a recovery boundary before the provider request. If its result
+        // is ambiguous, the same event ID is retried and deduplicated on device.
         await db.beginTransaction();
         if (!await occurrenceIsCurrent(db, event, true)) {
           await obsoleteClaim(db, claim);
@@ -6792,9 +6797,10 @@ const worker = {
         await db.commit();
       } catch (error) {
         try { await db.rollback(); } catch {}
-        // A persisted dispatch boundary means provider acceptance is unknowable.
+        // Retry an ambiguous provider result with the same stable event ID;
+        // the service worker receipt and notification tag deduplicate display.
         try {
-          if (dispatchStarted) await finalizeDelivery(db, claim, "UNCERTAIN", undefined, "dispatch-uncertain");
+          if (dispatchStarted) await finalizeDelivery(db, claim, "RETRY", undefined, "dispatch-uncertain");
           else await releaseUnstartedClaim(db, claim, "pre-dispatch");
           if (dispatchStarted) failed++; else retryable++;
         } catch {}

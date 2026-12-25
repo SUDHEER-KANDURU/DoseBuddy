@@ -71,7 +71,7 @@ test("missing VAPID configuration is recorded as a safe retry, not uncertain del
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("provider acceptance followed by final persistence failure becomes uncertain without resend", async () => {
+test("provider acceptance followed by final persistence failure becomes a stable-ID retry", async () => {
   const fixture = await webPushFixture();
   const originalFetch = globalThis.fetch;
   let fetches = 0;
@@ -80,8 +80,7 @@ test("provider acceptance followed by final persistence failure becomes uncertai
     const { db, outcomes } = deliveryDb(fixture, { failSentPersistence: true });
     await worker.sendDoseNotification(fixture.env as any, db, dose);
     assert.equal(fetches, 1);
-    assert.deepEqual(outcomes, ["SENT", "UNCERTAIN"]);
-    assert.ok(!outcomes.includes("RETRY"));
+    assert.deepEqual(outcomes, ["SENT", "RETRY"]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -476,16 +475,15 @@ test("a stale occurrence is marked OBSOLETE and never sent (case 9 behavior)", a
 });
 
 // ── Case 11 — recovery after the dispatch boundary / expired claims ─────────────
-test("a crash after the dispatch boundary records UNCERTAIN with the dispatch-uncertain category (case 11)", async () => {
+test("a crash after the dispatch boundary schedules an idempotent retry (case 11)", async () => {
   const fixture = await webPushFixture();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(null, { status: 201 });
   try {
     const { db, outcomes, finalizeCalls } = deliveryDb(fixture, { failSentPersistence: true });
     await worker.sendDoseNotification(fixture.env as any, db, dose);
-    assert.deepEqual(outcomes, ["SENT", "UNCERTAIN"]);
+    assert.deepEqual(outcomes, ["SENT", "RETRY"]);
     assert.equal(finalizeCalls.at(-1)!.errorCategory, "dispatch-uncertain");
-    assert.ok(!outcomes.includes("RETRY"));
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -502,7 +500,7 @@ test("a pre-dispatch crash releases the claim as a retry with zero provider requ
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("recoverExpiredClaims finalizes a dispatched lease UNCERTAIN and recovers an undispatched one (case 11)", async () => {
+test("recoverExpiredClaims retries a dispatched lease and recovers an undispatched one (case 11)", async () => {
   const captured: { outcome?: string; errorCategory?: unknown; released?: boolean } = {};
   const rows = [
     { event_id: "MISSED:3:2:7:2026-10-11:08:00", subscription_id: 12, claim_token: "t1", claim_version: 1, dispatch_started_at: "2026-10-11 08:00:00.000",
@@ -521,7 +519,7 @@ test("recoverExpiredClaims finalizes a dispatched lease UNCERTAIN and recovers a
     beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, end: async () => {}
   };
   await worker.recoverExpiredClaims({ TEST_DB_FACTORY: async () => db } as any);
-  assert.equal(captured.outcome, "UNCERTAIN", "a dispatched lease is never re-sent, only marked UNCERTAIN");
+  assert.equal(captured.outcome, "RETRY", "a stable event ID is safely retried after the dispatch lease expires");
   assert.equal(captured.errorCategory, "lease-expired-after-dispatch");
   assert.equal(captured.released, true, "the undispatched lease is released for retry");
 });

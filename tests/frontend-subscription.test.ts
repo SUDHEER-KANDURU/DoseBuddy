@@ -24,6 +24,8 @@ interface Harness {
   getFlag: () => boolean;
   posts: Array<{ url: string; body: any }>;
   subscribeCalls: { count: number };
+  setPostOk: (value: boolean) => void;
+  advance: (ms: number) => void;
 }
 
 async function loadSubscription(opts: {
@@ -33,6 +35,7 @@ async function loadSubscription(opts: {
   postOk?: boolean;
   savedZone?: string;
   mismatchedKey?: boolean;
+  now?: number;
 } = {}): Promise<Harness> {
   const source = await appSource();
   const subscribeToPush = sliceFn(source, "async function subscribeToPush(");
@@ -40,6 +43,8 @@ async function loadSubscription(opts: {
 
   const posts: Array<{ url: string; body: any }> = [];
   const subscribeCalls = { count: 0 };
+  let now = opts.now ?? 0;
+  let postOk = opts.postOk !== false;
   let currentSub: any = opts.existingSubscription
     ? { options: {applicationServerKey: new Uint8Array(opts.mismatchedKey ? [9] : [1,2,3]).buffer}, toJSON: () => ({ endpoint: "https://push.example/1" }) }
     : null;
@@ -69,7 +74,7 @@ async function loadSubscription(opts: {
       }
       if (url.includes("/push/subscribe")) {
         posts.push({ url, body: JSON.parse(init.body) });
-        return opts.postOk === false
+        return !postOk
           ? { ok: false, status: 500, json: async () => ({ message: "fail" }) }
           : { ok: true, json: async () => ({}) };
       }
@@ -84,7 +89,7 @@ async function loadSubscription(opts: {
   sandbox.window.Notification = sandbox.Notification;
 
   const factory = new Function(
-    "navigator", "window", "Notification", "API_BASE", "currentUser", "Intl", "decodeVapidPublicKey", "authFetch", "console",
+    "navigator", "window", "Notification", "API_BASE", "currentUser", "Intl", "decodeVapidPublicKey", "authFetch", "console", "Date",
     `let hasActivePushSubscription = false;
      let _pushEnsureUserId = null;
      let _pushEnsureAttemptAt = 0;
@@ -94,9 +99,9 @@ async function loadSubscription(opts: {
   );
   const fns = factory(
     sandbox.navigator, sandbox.window, sandbox.Notification, sandbox.API_BASE, sandbox.currentUser,
-    sandbox.Intl, sandbox.decodeVapidPublicKey, sandbox.authFetch, sandbox.console
+    sandbox.Intl, sandbox.decodeVapidPublicKey, sandbox.authFetch, sandbox.console, { now: () => now }
   );
-  return { ...fns, posts, subscribeCalls };
+  return { ...fns, posts, subscribeCalls, setPostOk: (value: boolean) => { postOk = value; }, advance: (ms: number) => { now += ms; } };
 }
 
 test("ensurePushSubscription subscribes once and POSTs {subscription, timeZone}", async () => {
@@ -141,6 +146,19 @@ test("existing subscription registration failure does not claim background push 
   const h = await loadSubscription({existingSubscription: true, postOk: false});
   await h.ensurePushSubscription();
   assert.equal(h.getFlag(), false);
+});
+
+test("a transient registration failure is retried after the short recovery window", async () => {
+  const h = await loadSubscription({existingSubscription: true, postOk: false});
+  await h.ensurePushSubscription();
+  assert.equal(h.posts.length, 1);
+  h.setPostOk(true);
+  await h.ensurePushSubscription();
+  assert.equal(h.posts.length, 1, "avoid hammering a failing endpoint during the short backoff");
+  h.advance(30_001);
+  await h.ensurePushSubscription();
+  assert.equal(h.posts.length, 2, "recover without waiting the old five-minute window");
+  assert.equal(h.getFlag(), true);
 });
 test("subscription uses the persisted patient timezone", async () => {
   const h = await loadSubscription({savedZone: "Asia/Kolkata"});

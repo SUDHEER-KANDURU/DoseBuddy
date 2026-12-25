@@ -131,7 +131,7 @@ function claimWhere(claim: DeliveryClaim): [string, unknown[]] {
   return ["event_id=? AND subscription_id=? AND outcome='CLAIMED' AND claim_token=? AND claim_version=?", [claim.eventId, claim.subscriptionId, claim.token, claim.version]];
 }
 
-/** Creates or reclaims an unstarted delivery lease. Started leases are never re-sent automatically. */
+/** Creates or reclaims an unstarted lease. Expired started leases are recovered as bounded retries by the Worker. */
 export async function claimDeliveryAttempt(
   db: QueryDb,
   event: DeliveryOccurrence,

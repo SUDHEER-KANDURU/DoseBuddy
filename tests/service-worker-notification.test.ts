@@ -231,9 +231,9 @@ test("push receipt persists across worker restarts and failed display remains re
       location: {origin:"https://dosebuddy.example"}, addEventListener: (name: string, fn: Function) => handlers.set(name, fn),
       registration: {showNotification: async () => {if (fail) throw new Error("display failed"); shown++;}}
     }});
-    return async (id: string) => {
+    return async (id: string, field: "doseId" | "notificationId" = "doseId") => {
       let completion: any;
-      handlers.get("push")({data:{json:()=>({title:"DoseBuddy",data:{doseId:id}})},waitUntil:(p: any)=>{completion=p;}});
+      handlers.get("push")({data:{json:()=>({title:"DoseBuddy",data:{[field]:id}})},waitUntil:(p: any)=>{completion=p;}});
       await completion;
     };
   }
@@ -245,5 +245,7 @@ test("push receipt persists across worker restarts and failed display remains re
   assert.equal(receipts.has("event-2"), false);
   fail = false;
   await load()("event-2");
-  assert.equal(shown, 2);
+  await load()("water-event-1", "notificationId");
+  await load()("water-event-1", "notificationId");
+  assert.equal(shown, 3);
 });

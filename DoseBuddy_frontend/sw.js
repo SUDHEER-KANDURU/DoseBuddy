@@ -20,7 +20,9 @@ let pushQueue = Promise.resolve();
 let receiptStorageWarningShown = false;
 async function displayPush(data, options) {
     if (data.expiresAt != null && (!Number.isFinite(Number(data.expiresAt)) || Number(data.expiresAt) <= Date.now())) return;
-    const id = data.data?.doseId;
+    // Dose and water retries reuse a stable delivery identity. Persisting both
+    // receipt types prevents a provider timeout from making a retry show twice.
+    const id = data.data?.doseId || data.data?.notificationId;
     let db;
     try {
         try {

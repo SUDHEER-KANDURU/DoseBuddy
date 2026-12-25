@@ -30,6 +30,25 @@ test("medication range uses the user's local calendar", () => {
   assert.equal(addLocalDays("2026-12-31", 1), "2027-01-01");
 });
 
+test("scheduled reminder queues start independently so slow medicine delivery cannot starve water", async () => {
+  let releaseDue!: () => void;
+  const dueHold = new Promise<void>(resolve => { releaseDue = resolve; });
+  const started = new Set<string>();
+  const fakeWorker = {
+    processDueReminders: async () => { started.add("dose"); await dueHold; },
+    processMissedDoses: async () => { started.add("missed"); },
+    processEmergencyRetries: async () => { started.add("emergency"); },
+    processWaterReminders: async () => { started.add("water"); }
+  };
+  const scheduled = worker.scheduled as any;
+  const run = scheduled.call(fakeWorker, {}, {}, {});
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual([...started].sort(), ["dose", "emergency", "missed", "water"]);
+  releaseDue();
+  await run;
+});
+
 test("22:00 local scheduling converts across UTC date boundaries", () => {
   assert.equal(resolveLocalOccurrence("2026-01-15", "22:00", "America/New_York").toISOString(), "2026-01-16T03:00:00.000Z");
   assert.equal(dueOccurrencesAtInstant([{

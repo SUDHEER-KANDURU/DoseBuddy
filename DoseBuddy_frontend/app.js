@@ -9595,7 +9595,10 @@ async function ensurePushSubscription() {
             ? _pushEnsurePromise
             : _pushEnsurePromise.then(() => ensurePushSubscription());
     }
-    const recheckMs = hasActivePushSubscription ? 15 * 60_000 : 5 * 60_000;
+    // Successful registrations can be checked infrequently. Failed attempts must
+    // recover much sooner: a transient network/API failure at login should not
+    // leave this device unregistered for five minutes while the user is active.
+    const recheckMs = hasActivePushSubscription ? 15 * 60_000 : 30_000;
     if (_pushEnsureUserId === currentUser.id && Date.now() - _pushEnsureAttemptAt < recheckMs) return;
     _pushEnsureUserId = currentUser.id;
     _pushEnsureAttemptAt = Date.now();
