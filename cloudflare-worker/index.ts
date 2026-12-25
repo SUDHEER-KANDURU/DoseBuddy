@@ -1149,15 +1149,16 @@ async function parsePrescriptionWithAi(env: Env, base64: string, mimeType: strin
             await new Promise(r => setTimeout(r, 1000));
             continue; // retry once
           } else {
-            const errBody = await resp.text().catch(() => "");
-            console.warn(`[Prescription] Gemini ${model} HTTP ${resp.status}: ${errBody.slice(0, 200)}`);
+            // Upstream bodies can echo health text or other submitted content.
+            // Keep provider diagnostics out of Worker logs.
+            console.warn(`[Prescription] Gemini ${model} HTTP ${resp.status}`);
             break; // non-retryable error — try next model
           }
         } catch (err: any) {
           if (err?.name === "TimeoutError") {
             console.warn(`[Prescription] Gemini ${model} timed out after 25s`);
           } else {
-            console.error(`[Prescription] Gemini model ${model} error:`, err);
+            console.error(`[Prescription] Gemini model ${model} request failed`, err instanceof Error ? err.name : "unknown");
           }
           break; // error — try next model
         }
@@ -1200,7 +1201,7 @@ async function parsePrescriptionWithAi(env: Env, base64: string, mimeType: strin
           }
         }
       } catch (err) {
-        console.error(`Groq vision model ${vModel} error:`, err);
+        console.error(`Groq vision model ${vModel} request failed`, err instanceof Error ? err.name : "unknown");
       }
     }
   }
@@ -1229,7 +1230,7 @@ async function parsePrescriptionWithAi(env: Env, base64: string, mimeType: strin
         rawJson = data.choices?.[0]?.message?.content?.trim() || "";
       }
     } catch (err) {
-      console.error("Groq text extraction error:", err);
+      console.error("Groq text extraction request failed", err instanceof Error ? err.name : "unknown");
     }
   }
 
@@ -1299,15 +1300,14 @@ async function parsePrescriptionBatchWithAi(
             await new Promise(r => setTimeout(r, 1000));
             continue;
           } else {
-            const errBody = await resp.text().catch(() => "");
-            console.warn(`[Prescription] Batch Gemini ${model} HTTP ${resp.status}: ${errBody.slice(0, 200)}`);
+            console.warn(`[Prescription] Batch Gemini ${model} HTTP ${resp.status}`);
             break;
           }
         } catch (err: any) {
           if (err?.name === "TimeoutError") {
             console.warn(`[Prescription] Batch Gemini ${model} timed out after 25s`);
           } else {
-            console.error(`[Prescription] Batch Gemini ${model} error:`, err);
+            console.error(`[Prescription] Batch Gemini ${model} request failed`, err instanceof Error ? err.name : "unknown");
           }
           break;
         }
@@ -2909,14 +2909,13 @@ async function callAiChat(env: Env, messages: ChatMessage[], options?: CallAiCha
             console.log(`Gemini ${model} success`);
             return plain(text.trim());
           } else {
-            console.warn(`Gemini ${model} returned empty response:`, data);
+            console.warn(`Gemini ${model} returned an empty response`);
           }
         } else {
-          const errorText = await resp.text();
-          console.error(`Gemini ${model} HTTP ${resp.status}: ${errorText}`);
+          console.error(`Gemini ${model} HTTP ${resp.status}`);
         }
       } catch (err) {
-        console.error(`Gemini model ${model} error:`, err);
+        console.error(`Gemini model ${model} request failed`, err instanceof Error ? err.name : "unknown");
       }
     }
   }
@@ -2958,14 +2957,13 @@ async function callAiChat(env: Env, messages: ChatMessage[], options?: CallAiCha
             console.log(`Groq ${model} success`);
             return plain(text.trim());
           } else {
-            console.warn(`Groq ${model} returned empty response:`, data);
+            console.warn(`Groq ${model} returned an empty response`);
           }
         } else {
-          const errorText = await resp.text();
-          console.error(`Groq ${model} HTTP ${resp.status}: ${errorText}`);
+          console.error(`Groq ${model} HTTP ${resp.status}`);
         }
       } catch (err) {
-        console.error(`Groq model ${model} error:`, err);
+        console.error(`Groq model ${model} request failed`, err instanceof Error ? err.name : "unknown");
       }
     }
   }
@@ -4219,7 +4217,7 @@ const worker = {
           if (optionalTableMissing(error, "ai_conversations") || optionalTableMissing(error, "ai_messages")) {
             return json({ success: true, conversations: [] });
           }
-          console.error("[AI Conversations] GET error:", error);
+          console.error("[AI Conversations] GET failed", error instanceof Error ? error.name : "unknown");
           return json({ success: false, error: "Failed to load conversations" }, 500);
         }
       }
@@ -4258,7 +4256,7 @@ const worker = {
           if (optionalTableMissing(error, "ai_conversations") || optionalTableMissing(error, "ai_messages")) {
             return json({ success: false, error: "Conversation not found" }, 404);
           }
-          console.error("[AI Conversation] Detail error:", error);
+          console.error("[AI Conversation] Detail failed", error instanceof Error ? error.name : "unknown");
           return json({ success: false, error: "Failed to load conversation details" }, 500);
         }
       }
@@ -4279,7 +4277,7 @@ const worker = {
               await query(env, "DELETE FROM ai_messages WHERE conversation_id = ? AND user_id = ?", [convId, actor.id]);
             } catch (msgErr) {
               if (!optionalTableMissing(msgErr, "ai_messages")) {
-                console.warn("[AI Conversation] DELETE messages warning:", msgErr);
+                console.warn("[AI Conversation] DELETE messages failed", msgErr instanceof Error ? msgErr.name : "unknown");
               }
             }
             await query(env, "DELETE FROM ai_conversations WHERE id = ? AND user_id = ?", [convId, actor.id]);
@@ -4294,7 +4292,7 @@ const worker = {
           if (optionalTableMissing(error, "ai_conversations") || optionalTableMissing(error, "ai_messages")) {
             return json({ success: true, message: "Conversation deleted" });
           }
-          console.error("[AI Conversation] DELETE error:", error);
+          console.error("[AI Conversation] DELETE failed", error instanceof Error ? error.name : "unknown");
           return json({ success: false, error: "Failed to delete conversation" }, 500);
         }
       }
@@ -4421,13 +4419,14 @@ const worker = {
             }
           } catch (dbErr: any) {
             if (!optionalTableMissing(dbErr, "ai_conversations") && !optionalTableMissing(dbErr, "ai_messages")) {
-              console.warn("[AI Chat] Non-fatal DB persistence error:", dbErr);
+              const dbCode = dbErr && typeof dbErr === "object" && "code" in dbErr ? String(dbErr.code) : "unknown";
+              console.warn("[AI Chat] Non-fatal DB persistence failure", dbCode);
             }
           }
           
           return json({ success: true, ...chatResponse });
         } catch (error: any) {
-          console.error("[AI Chat] Processing error:", error);
+          console.error("[AI Chat] Processing failed", error instanceof Error ? error.name : "unknown");
           return json({ success: false, error: "AI service temporarily unavailable. Please try again later." });
         }
       }

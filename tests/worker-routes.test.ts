@@ -2072,10 +2072,15 @@ test("ai chat rejects a request with no auth token", async () => {
 
 test("ai chat surfaces a recoverable error when all providers fail", async () => {
   const db = new RouteDbAdapter();
-  const e = env(db, { GEMINI_API_KEY: "k", GROQ_API_KEY: "k" });
+  const e = env(db, { GEMINI_API_KEY: "provider-secret-sentinel", GROQ_API_KEY: "provider-secret-sentinel" });
   const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  const originalWarn = console.warn;
+  const logged: string[] = [];
+  console.error = (...values: unknown[]) => logged.push(values.map(String).join(" "));
+  console.warn = (...values: unknown[]) => logged.push(values.map(String).join(" "));
   globalThis.fetch = async (_input: any, _init?: any) => {
-    return new Response("upstream error", { status: 500 });
+    return new Response("private-health-response-sentinel", { status: 500 });
   };
   try {
     const { accessToken } = await login(db);
@@ -2087,8 +2092,12 @@ test("ai chat surfaces a recoverable error when all providers fail", async () =>
     const payload = await response.json() as any;
     assert.equal(payload.success, false, "success should be false when all providers fail");
     assert.ok(typeof payload.error === "string" && payload.error.length > 0, "error should be a non-empty string");
+    assert.ok(!logged.join(" ").includes("private-health-response-sentinel"), "provider response bodies must not enter Worker logs");
+    assert.ok(!logged.join(" ").includes("provider-secret-sentinel"), "provider credentials must not enter Worker logs");
   } finally {
     globalThis.fetch = originalFetch;
+    console.error = originalError;
+    console.warn = originalWarn;
   }
 });
 
