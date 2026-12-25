@@ -5,7 +5,7 @@ import { notificationEventId } from "../cloudflare-worker/notification-delivery.
 import { webPushFixture } from "./web-push-fixture.ts";
 
 const event = { occurrenceId: 9, medicationId: 2, userId: 3, scheduleVersion: 4, localDate: "2026-10-11", localTime: "08:00", eventType: "REMINDER" as const };
-const dose = { occurrence_id: 9, medication_id: 2, user_id: 3, schedule_version: 4, local_date: "2026-10-11", time_str: "08:00", event_type: "REMINDER", medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: "2026-10-11 08:00:00.000" };
+const dose = { occurrence_id: 9, medication_id: 2, user_id: 3, schedule_version: 4, local_date: "2026-10-11", time_str: "08:00", event_type: "REMINDER", medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: new Date(Date.now() - 30_000).toISOString() };
 
 test("event identity changes when a medication is rescheduled", () => {
   assert.notEqual(notificationEventId(event), notificationEventId({ ...event, scheduleVersion: 5 }));

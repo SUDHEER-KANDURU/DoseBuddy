@@ -10,6 +10,8 @@ export interface DeliveryOccurrence {
   localTime: string;
   eventType: NotificationEventType;
   snoozeUntil?: string | null;
+  /** UTC instant stored with the occurrence, used to prevent late queued reminders. */
+  scheduledAtUtc?: Date | string | null;
 }
 
 export interface DeliveryClaim {
@@ -36,6 +38,34 @@ export interface DoseNotificationDetails {
 
 export const DELIVERY_LEASE_SECONDS = 120;
 export const DELIVERY_MAX_RETRIES = 3;
+export const REMINDER_PROVIDER_TTL_SECONDS = 30 * 60;
+export const REMINDER_ACTION_WINDOW_MS = 60 * 60_000;
+
+function parseUtcInstant(value: Date | string | null | undefined): number | null {
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim();
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw)
+    ? `${raw.replace(" ", "T")}Z`
+    : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw) && !/(?:Z|[+-]\d{2}:\d{2})$/i.test(raw)
+      ? `${raw}Z`
+      : raw;
+  const parsed = Date.parse(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Provider and service-worker expiry share the same dose-action deadline. */
+export function reminderExpiresAt(event: DeliveryOccurrence, nowMs = Date.now()): number {
+  const scheduledAt = parseUtcInstant(event.scheduledAtUtc);
+  if (scheduledAt === null) return nowMs + REMINDER_PROVIDER_TTL_SECONDS * 1000;
+  const snoozeUntil = parseUtcInstant(event.snoozeUntil);
+  const deadline = Math.max(scheduledAt, snoozeUntil ?? scheduledAt) + REMINDER_ACTION_WINDOW_MS;
+  return Math.min(nowMs + REMINDER_PROVIDER_TTL_SECONDS * 1000, deadline);
+}
+
+export function reminderTtlSeconds(event: DeliveryOccurrence, nowMs = Date.now()): number {
+  return Math.floor((reminderExpiresAt(event, nowMs) - nowMs) / 1000);
+}
 
 type QueryDb = { query(sql: string, values: unknown[]): Promise<[any, unknown]> };
 
@@ -81,7 +111,7 @@ export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: Do
       body: reminderNotificationBody(dose.medicationName, dose.dosage, event.localTime),
       tag,
       data: { type: "dose-reminder", doseId: eventId, userId: event.userId, medicationId: event.medicationId, url: "/" },
-      expiresAt: Date.now() + 30 * 60_000,
+      expiresAt: reminderExpiresAt(event),
       timestamp: Date.now(),
       requireInteraction: true
     };

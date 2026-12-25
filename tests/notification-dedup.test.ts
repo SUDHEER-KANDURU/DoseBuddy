@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canonicalDoseTag as workerTag, buildDoseNotificationPayload } from "../cloudflare-worker/notification-delivery.ts";
+import { canonicalDoseTag as workerTag, buildDoseNotificationPayload, reminderExpiresAt, reminderTtlSeconds } from "../cloudflare-worker/notification-delivery.ts";
 
 const { canonicalDoseTag: frontendTag } = await import("../DoseBuddy_frontend/dose-tag.js");
 
@@ -60,4 +60,22 @@ test("reminder and missed-dose pushes include the scheduled medicine details and
     assert.ok(payload.expiresAt > Date.now());
     assert.ok(payload.expiresAt <= Date.now() + (eventType === "REMINDER" ? 1800000 : 86400000));
   }
+});
+
+test("delayed Cron reminder TTL ends at the dose deadline, not 30 minutes after dispatch", () => {
+  const scheduledAtUtc = "2026-10-11T08:00:00.000Z";
+  const event = { ...base, scheduleVersion: 1, eventType: "REMINDER" as const, scheduledAtUtc };
+  const now = Date.parse(scheduledAtUtc) + 55 * 60_000;
+  assert.equal(reminderExpiresAt(event, now), Date.parse(scheduledAtUtc) + 60 * 60_000);
+  assert.equal(reminderTtlSeconds(event, now), 5 * 60);
+  assert.equal(reminderTtlSeconds(event, Date.parse(scheduledAtUtc) + 60 * 60_000), 0);
+});
+
+test("snoozed reminder expiry follows the snooze action window", () => {
+  const scheduledAtUtc = "2026-10-11T08:00:00.000Z";
+  const snoozeUntil = "2026-10-11T08:30:00.000Z";
+  const event = { ...base, scheduleVersion: 1, eventType: "REMINDER" as const, scheduledAtUtc, snoozeUntil };
+  const now = Date.parse("2026-10-11T09:20:00.000Z");
+  assert.equal(reminderExpiresAt(event, now), Date.parse("2026-10-11T09:30:00.000Z"));
+  assert.equal(reminderTtlSeconds(event, now), 10 * 60);
 });

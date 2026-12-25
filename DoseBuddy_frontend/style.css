@@ -7538,6 +7538,24 @@ body.dark-mode .notif-perm-default  { color: #fbbf24; }
     padding: 7px 14px !important;
     border-radius: 8px !important;
 }
+.notif-health-devices {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+.notif-health-device {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-top: 1px solid var(--border-light, #e8e3dc);
+    padding-top: 8px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: var(--text-secondary, #4a4540);
+}
+.notif-health-device strong { color: var(--text-primary, #211f1c); }
+.notif-health-device-meta { color: var(--text-muted, #8c8278); font-size: 0.7rem; }
 .notif-health-failures {
     margin-top: 12px;
     border-top: 1px solid var(--border-light, #e8e3dc);
@@ -7573,6 +7591,7 @@ body.dark-mode .notif-perm-default  { color: #fbbf24; }
 }
 
 body.dark-mode .notif-health-panel { background: rgba(255,255,255,0.04); }
+body.dark-mode .notif-health-device strong { color: var(--text-primary, #f5f5f5); }
 body.dark-mode .notif-health-badge-ok       { background: var(--success-light); color: var(--success); }
 body.dark-mode .notif-health-badge-warn     { background: var(--warning-light); color: var(--warning); }
 body.dark-mode .notif-health-badge-bad      { background: var(--danger-light);  color: var(--danger); }

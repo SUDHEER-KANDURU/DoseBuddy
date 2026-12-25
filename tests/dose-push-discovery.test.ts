@@ -7,7 +7,7 @@ import { webPushFixture } from "./web-push-fixture.ts";
 const dose = {
   occurrence_id: 1, medication_id: 2, user_id: 3, schedule_version: 7,
   local_date: "2026-10-11", time_str: "08:00", event_type: "REMINDER",
-  medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: "2026-10-11 08:00:00.000"
+  medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: new Date(Date.now() - 30_000).toISOString()
 };
 
 // Fake connection honoring INSERT IGNORE claim semantics. `claimed` is shared so a

@@ -165,6 +165,8 @@ test("scheduled Worker creates and dispatches a MISSED occurrence after a delaye
 test("Worker dispatch path sends a shifted spring-forward occurrence", async () => {
   const fixture = await webPushFixture();
   const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  Date.now = () => Date.parse("2026-03-08T07:00:20Z");
   let fetches = 0;
   globalThis.fetch = async () => { fetches++; return new Response(null, { status: 201 }); };
   const db: any = {
@@ -192,6 +194,7 @@ test("Worker dispatch path sends a shifted spring-forward occurrence", async () 
     assert.equal(fetches, 1);
   } finally {
     globalThis.fetch = originalFetch;
+    Date.now = originalNow;
   }
 });
 
@@ -199,6 +202,8 @@ test("due REMINDER discovered by the scheduler, accepted by the provider, finali
   for (const status of [201, 200]) {
     const fixture = await webPushFixture();
     const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    Date.now = () => Date.parse("2026-10-14T02:00:30Z");
     let fetches = 0;
     globalThis.fetch = async () => { fetches++; return new Response(null, { status }); };
     const outcomes: string[] = [];
@@ -232,6 +237,7 @@ test("due REMINDER discovered by the scheduler, accepted by the provider, finali
       assert.deepEqual(outcomes, ["SENT"], `2xx (${status}) finalizes SENT`);
     } finally {
       globalThis.fetch = originalFetch;
+      Date.now = originalNow;
     }
   }
 });

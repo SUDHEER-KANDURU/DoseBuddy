@@ -2,7 +2,7 @@ import { createTidbDb } from "./tidb-db.ts";
 import bcrypt from "bcryptjs";
 import { DOSE_GRACE_MS, addLocalDays, canonicalTimeZone, doseDeadlineReached, effectiveDoseDeadline, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
 import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, preserveLegacySkippedOccurrence, preserveLegacyTakenOccurrence, transact, upsertOccurrence } from "./dose-occurrences.ts";
-import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
+import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, reminderTtlSeconds, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
 import { createMissedNotification, summarizeMissedPush } from "./missed-notifications.ts";
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
 import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, resolveGooglePlace, searchGoogleHospitals, searchGooglePlaceSuggestions, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
@@ -778,6 +778,20 @@ function explainFailure(outcome: string | null | undefined, category: string | n
     default:
       return fallback;
   }
+}
+
+function safePushDeviceLabel(userAgent: unknown): string {
+  const ua = typeof userAgent === "string" ? userAgent : "";
+  const device = /Android/i.test(ua) ? "Android"
+    : /iPhone|iPad|iPod/i.test(ua) ? "iPhone/iPad"
+      : /Windows/i.test(ua) ? "Windows"
+        : /Macintosh|Mac OS/i.test(ua) ? "Mac"
+          : /Linux/i.test(ua) ? "Linux" : "Browser";
+  const browser = /EdgA?\//i.test(ua) || /EdgiOS/i.test(ua) ? "Edge"
+    : /FxiOS|Firefox\//i.test(ua) ? "Firefox"
+      : /CriOS|Chrome\//i.test(ua) ? "Chrome"
+        : /Safari\//i.test(ua) ? "Safari" : "Browser";
+  return `${device} · ${browser}`;
 }
 
 const mysqlDateTime = (date: Date) => isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 23).replace("T", " ");
@@ -5524,7 +5538,9 @@ const worker = {
         if (b.timeZone !== undefined && !subscriptionZone) return json({ message: "Invalid IANA time zone" }, 400);
 
         const endpoint = sub.endpoint;
-        const subscriptionData = JSON.stringify(sub);
+        // Persist only a coarse device label alongside the subscription. The raw
+        // User-Agent and endpoint are never returned by health diagnostics.
+        const subscriptionData = JSON.stringify({ ...sub, dosebuddyDeviceLabel: safePushDeviceLabel(request.headers.get("user-agent")) });
         let db: any = null;
         try {
           if (subscriptionZone) await query(env, "UPDATE users SET time_zone=?,updated_at=NOW() WHERE id=? AND (time_zone IS NULL OR time_zone='')", [subscriptionZone, actor.id]);
@@ -5748,10 +5764,63 @@ const worker = {
         );
         const activeCount = Number(subRow?.c || 0);
 
+        let devices: Array<Record<string, unknown>> = [];
         let lastDispatch: Record<string, unknown> | null = null;
         let lastTest: Record<string, unknown> | null = null;
         let recentFailures: Array<Record<string, unknown>> = [];
         try {
+          const [deviceRows] = await query<any[]>(
+            env,
+            "SELECT id,active,created_at,updated_at,subscription_data FROM push_subscriptions WHERE user_id=? ORDER BY id",
+            [target.id]
+          );
+          const labels = new Map<number, { label: string; index: number }>();
+          devices = deviceRows.map((device, index) => {
+            let label = "Browser device";
+            try {
+              const savedLabel = JSON.parse(String(device.subscription_data || "{}")).dosebuddyDeviceLabel;
+              if (typeof savedLabel === "string" && /^(Android|iPhone\/iPad|Windows|Mac|Linux|Browser) · (Chrome|Safari|Firefox|Edge|Browser)$/.test(savedLabel)) label = savedLabel;
+            } catch { /* A legacy subscription has no safe device label. */ }
+            labels.set(Number(device.id), { label: `${label} · device ${index + 1}`, index });
+            return {
+              label: `${label} · device ${index + 1}`,
+              active: Boolean(device.active),
+              registeredAt: device.updated_at ?? device.created_at ?? null,
+              lastAttemptAt: null,
+              lastOutcome: null,
+              eventType: null,
+              providerStatus: null,
+              failureExplanation: null,
+              displayConfirmed: false,
+              attemptReference: null
+            };
+          });
+          const [deviceAttempts] = await query<any[]>(
+            env,
+            "SELECT id,subscription_id,event_type,outcome,attempted_at,provider_status,error_category FROM push_delivery_attempts WHERE user_id=? ORDER BY attempted_at DESC,id DESC LIMIT 200",
+            [target.id]
+          );
+          const latestBySubscription = new Map<number, any>();
+          for (const attempt of deviceAttempts) {
+            const id = Number(attempt.subscription_id);
+            if (!latestBySubscription.has(id)) latestBySubscription.set(id, attempt);
+          }
+          for (const [subscriptionId, { index }] of labels) {
+            const attempt = latestBySubscription.get(subscriptionId);
+            if (!attempt) continue;
+            devices[index] = {
+              ...devices[index],
+              lastAttemptAt: attempt.attempted_at ?? null,
+              lastOutcome: attempt.outcome ?? null,
+              eventType: attempt.event_type ?? null,
+              providerStatus: attempt.provider_status ?? null,
+              failureExplanation: ["RETRY", "FAILED", "EXPIRED", "UNCERTAIN"].includes(String(attempt.outcome || ""))
+                ? explainFailure(attempt.outcome, attempt.error_category)
+                : null,
+              attemptReference: attempt.id == null ? null : String(attempt.id)
+            };
+          }
+
           const [dispatchRows] = await query<any[]>(
             env,
             "SELECT outcome,event_type,attempted_at,provider_status FROM push_delivery_attempts WHERE user_id=? AND event_type IN ('REMINDER','MISSED') ORDER BY attempted_at DESC LIMIT 1",
@@ -5802,6 +5871,7 @@ const worker = {
         const actionRequired = activeCount === 0 || recentFailures.length > 0;
         return json({
           subscription: { exists: activeCount > 0, active: activeCount > 0, count: activeCount },
+          devices,
           vapidConfigured,
           lastDispatch,
           lastTest,
@@ -6705,7 +6775,8 @@ const worker = {
       occurrenceId: Number(dose.occurrence_id), medicationId: Number(dose.medication_id), userId: Number(dose.user_id),
       scheduleVersion: Number(dose.schedule_version), localDate: String(dose.local_date), localTime: String(dose.time_str).slice(0, 5),
       eventType: String(dose.event_type).toUpperCase() === "MISSED" ? "MISSED" : "REMINDER",
-      snoozeUntil: safeIsoDateTime(dose.snooze_until)
+      snoozeUntil: safeIsoDateTime(dose.snooze_until),
+      scheduledAtUtc: dose.scheduled_at_utc
     };
     const eventId = notificationEventId(event);
     if (event.eventType === "MISSED") {
@@ -6737,8 +6808,18 @@ const worker = {
     let failed = 0;
     const providerStatuses: number[] = [];
     for (const sub of subscriptions) {
+      // A reminder is useful only within its existing dose-action window. Cap
+      // the provider TTL to the remaining time so sleeping devices cannot show
+      // a stale reminder after DoseBuddy has already moved the dose to MISSED.
+      const providerTtl = event.eventType === "REMINDER"
+        ? reminderTtlSeconds(event)
+        : 24 * 60 * 60;
       const claim = await claimDeliveryAttempt(db, event, Number(sub.id), dose.scheduled_at_utc);
       if (!claim) continue;
+      if (providerTtl <= 0) {
+        await finalizeDelivery(db, claim, "OBSOLETE");
+        continue;
+      }
       attempted++;
       let dispatchStarted = false;
       try {
@@ -6773,10 +6854,10 @@ const worker = {
         const sender = env.TEST_PUSH_SENDER ?? sendWebPush;
         const result = env.TEST_PUSH_SENDER
           ? await sender(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig,
-              undefined, { ttl: event.eventType === "REMINDER" ? 1800 : 86400 })
+              undefined, { ttl: providerTtl })
           : await sender(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig,
               (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) }),
-              { ttl: event.eventType === "REMINDER" ? 1800 : 86400 });
+              { ttl: providerTtl });
         if (typeof result.status === "number") providerStatuses.push(result.status);
         await db.beginTransaction();
         if (result.expired) {

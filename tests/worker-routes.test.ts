@@ -137,10 +137,10 @@ async function login(db: RouteDbAdapter, email = patient.email) {
   return response.json() as Promise<any>;
 }
 
-function authorized(path: string, token: string, method = "GET", body?: unknown) {
+function authorized(path: string, token: string, method = "GET", body?: unknown, extraHeaders: Record<string, string> = {}) {
   return new Request(`https://dosebuddy.test${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    headers: { authorization: `Bearer ${token}`, ...extraHeaders, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
 }
@@ -1339,10 +1339,10 @@ test("push subscribe takes ownership via UPDATE and leaves other devices untouch
   const { accessToken } = await login(db);
   const response = await worker.fetch(authorized("/api/push/subscribe", accessToken, "POST", {
     subscription: validSubscription, timeZone: "UTC"
-  }), env(db));
+  }, { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0 Safari/537.36" }), env(db));
   assert.equal(response.status, 200);
   // UPDATE took ownership for the authenticated actor by full-value endpoint equality.
-  assert.deepEqual(db.updateValues, [patient.id, JSON.stringify(validSubscription), validSubscription.endpoint]);
+  assert.deepEqual(db.updateValues, [patient.id, JSON.stringify({ ...validSubscription, dosebuddyDeviceLabel: "Windows · Chrome" }), validSubscription.endpoint]);
   // A matched UPDATE means no INSERT and no deactivation of any other device/row.
   assert.equal(db.insertValues, null);
   assert.equal(db.deactivations.length, 0);
@@ -1369,9 +1369,9 @@ test("push subscribe inserts a new row when no endpoint matches", async () => {
   const { accessToken } = await login(db);
   const response = await worker.fetch(authorized("/api/push/subscribe", accessToken, "POST", {
     subscription: validSubscription
-  }), env(db));
+  }, { "user-agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36" }), env(db));
   assert.equal(response.status, 200);
-  assert.deepEqual(db.insertValues, [patient.id, validSubscription.endpoint, JSON.stringify(validSubscription)]);
+  assert.deepEqual(db.insertValues, [patient.id, validSubscription.endpoint, JSON.stringify({ ...validSubscription, dosebuddyDeviceLabel: "Android · Chrome" })]);
   assert.equal(db.commits, 1);
 });
 
@@ -1425,11 +1425,24 @@ test("push subscribe rolls back and never trusts a client-supplied user id on fa
 
 class HealthAdapter extends RouteDbAdapter {
   activeSubCount = 1;
+  deviceRows: any[] = [{ id: 11, active: 1, created_at: "2026-01-01T07:00:00.000Z" }];
+  deviceAttemptRows: any[] = [];
   dispatchRows: any[] = [];
   testRows: any[] = [];
   failureRows: any[] = [];
   missingLedgerTable = false;
   async query(statement: string, values: unknown[] = []): Promise<any> {
+    if (statement.includes("SELECT id,active,created_at,updated_at,subscription_data FROM push_subscriptions")) {
+      this.calls.push([statement, values]);
+      return [this.deviceRows, undefined];
+    }
+    if (statement.includes("SELECT id,subscription_id,event_type,outcome,attempted_at,provider_status,error_category")) {
+      this.calls.push([statement, values]);
+      if (this.missingLedgerTable) {
+        throw Object.assign(new Error("Table 'dosebuddy_test.push_delivery_attempts' doesn't exist"), { code: "ER_NO_SUCH_TABLE", errno: 1146 });
+      }
+      return [this.deviceAttemptRows, undefined];
+    }
     if (statement.includes("COUNT(*) AS c FROM push_subscriptions")) {
       this.calls.push([statement, values]);
       return [[{ c: this.activeSubCount }], undefined];
@@ -1470,6 +1483,33 @@ test("health endpoint returns evidence only with no status field and redacts sen
   for (const leak of ["endpoint", "subscription_data", "p256dh", "auth", "Current med"]) {
     assert.equal(serialized.includes(leak), false, `response leaked ${leak}`);
   }
+});
+
+test("health endpoint shows safe independent device outcomes without subscription endpoints", async () => {
+  const db = new HealthAdapter();
+  db.activeSubCount = 2;
+  db.deviceRows = [
+    { id: 11, active: 1, created_at: "2026-01-01T07:00:00.000Z", subscription_data: JSON.stringify({ dosebuddyDeviceLabel: "Windows · Chrome", endpoint: "https://private.example/sub/one", keys: { p256dh: "secret" } }) },
+    { id: 12, active: 1, created_at: "2026-01-01T07:05:00.000Z", subscription_data: JSON.stringify({ dosebuddyDeviceLabel: "Android · Chrome", endpoint: "https://private.example/sub/two", keys: { p256dh: "secret" } }) }
+  ];
+  db.deviceAttemptRows = [
+    { id: 91, subscription_id: 11, event_type: "REMINDER", outcome: "SENT", attempted_at: "2026-01-01T08:00:00.000Z", provider_status: 201 },
+    { id: 92, subscription_id: 12, event_type: "REMINDER", outcome: "RETRY", attempted_at: "2026-01-01T08:00:01.000Z", provider_status: 503, error_category: "provider" }
+  ];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/notifications/health/1", accessToken), env(db));
+  const body = await response.json() as any;
+  assert.equal(body.devices.length, 2);
+  assert.match(body.devices[0].label, /Windows · Chrome/);
+  assert.match(body.devices[1].label, /Android · Chrome/);
+  assert.equal(body.devices[0].lastOutcome, "SENT");
+  assert.equal(body.devices[0].providerStatus, 201);
+  assert.equal(body.devices[0].displayConfirmed, false);
+  assert.equal(body.devices[1].lastOutcome, "RETRY");
+  assert.equal(body.devices[1].failureExplanation, "The push service was busy; DoseBuddy will try again shortly.");
+  const serialized = JSON.stringify(body);
+  assert.doesNotMatch(serialized, /subscription_data|p256dh|endpoint|auth-secret/i);
+  assert.match(serialized, /"attemptReference":"92"/);
 });
 
 test("health vapidConfigured uses the three-key predicate", async () => {

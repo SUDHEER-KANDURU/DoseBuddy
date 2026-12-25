@@ -9718,9 +9718,10 @@ async function renderNotificationHealthPanel() {
     const copyEl     = document.getElementById("notif-health-copy");
     const actionRow  = document.getElementById("notif-health-action-row");
     const actionBtn  = document.getElementById("notif-health-action-btn");
+    const devicesEl  = document.getElementById("notif-health-devices");
     const failuresEl = document.getElementById("notif-health-failures");
     const failuresUl = document.getElementById("notif-health-failures-list");
-    if (!panel || !badgeEl || !copyEl || !actionRow || !actionBtn || !failuresEl || !failuresUl) return;
+    if (!panel || !badgeEl || !copyEl || !actionRow || !actionBtn || !devicesEl || !failuresEl || !failuresUl) return;
 
     // Browser capability + permission facts.
     const supported = ("Notification" in window) && ("serviceWorker" in navigator) && ("PushManager" in window);
@@ -9777,6 +9778,40 @@ async function renderNotificationHealthPanel() {
         actionBtn.removeAttribute("data-action");
         actionRow.style.display = "none";
     }
+
+    // The server returns safe per-subscription facts only; endpoint URLs and
+    // encryption keys are never included. Provider acceptance is not display proof.
+    devicesEl.textContent = "";
+    const devices = serverAggregate && Array.isArray(serverAggregate.devices) ? serverAggregate.devices : [];
+    devices.forEach(device => {
+        const row = document.createElement("div");
+        row.className = "notif-health-device";
+        const heading = document.createElement("strong");
+        heading.textContent = `${device.label || "Registered device"} · ${device.active ? "Active" : "Inactive"}`;
+        row.appendChild(heading);
+        const attempt = document.createElement("span");
+        if (device.lastOutcome === "SENT") {
+            attempt.textContent = `Push service accepted${device.providerStatus ? ` (HTTP ${device.providerStatus})` : ""}; device display not confirmed.`;
+        } else if (device.failureExplanation) {
+            attempt.textContent = device.failureExplanation;
+        } else if (device.lastOutcome === "CLAIMED" || device.lastOutcome === "RETRY") {
+            attempt.textContent = "Delivery is pending or queued for retry.";
+        } else {
+            attempt.textContent = "No recent reminder attempt is recorded for this device.";
+        }
+        row.appendChild(attempt);
+        const meta = document.createElement("span");
+        meta.className = "notif-health-device-meta";
+        const registeredAt = device.registeredAt ? new Date(device.registeredAt) : null;
+        const attemptedAt = device.lastAttemptAt ? new Date(device.lastAttemptAt) : null;
+        const bits = [];
+        if (registeredAt && !Number.isNaN(registeredAt.getTime())) bits.push(`Registered ${registeredAt.toLocaleString()}`);
+        if (attemptedAt && !Number.isNaN(attemptedAt.getTime())) bits.push(`Last attempt ${attemptedAt.toLocaleString()}`);
+        if (device.attemptReference) bits.push(`Ref ${device.attemptReference}`);
+        meta.textContent = bits.join(" · ");
+        if (meta.textContent) row.appendChild(meta);
+        devicesEl.appendChild(row);
+    });
 
     // Recent failures (server already humanized each via explainFailure()).
     const failures = serverAggregate && Array.isArray(serverAggregate.recentFailures)

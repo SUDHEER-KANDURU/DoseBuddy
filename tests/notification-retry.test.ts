@@ -7,7 +7,7 @@ import { webPushFixture } from "./web-push-fixture.ts";
 const event = { occurrenceId: 1, medicationId: 2, userId: 3, scheduleVersion: 7, localDate: "2026-10-11", localTime: "08:00", eventType: "MISSED" as const };
 // Generic provider/lease tests use REMINDER. MISSED delivery uses the same
 // per-device attempt ledger so each active browser gets an independent claim.
-const dose = { occurrence_id: 1, medication_id: 2, user_id: 3, schedule_version: 7, local_date: "2026-10-11", time_str: "08:00", event_type: "REMINDER", medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: "2026-10-11 08:00:00.000" };
+const dose = { occurrence_id: 1, medication_id: 2, user_id: 3, schedule_version: 7, local_date: "2026-10-11", time_str: "08:00", event_type: "REMINDER", medication_name: "Medicine", dosage: "5mg", scheduled_at_utc: new Date(Date.now() - 30_000).toISOString() };
 
 test("retry reuses the exact occurrence and schedule identity", () => {
   assert.equal(notificationEventId(event), notificationEventId({ ...event }));
@@ -68,6 +68,22 @@ test("missing VAPID configuration is recorded as a safe retry, not uncertain del
     await worker.sendDoseNotification(env as any, db, dose);
     assert.equal(fetches, 0, "no provider request is possible without VAPID credentials");
     assert.deepEqual(outcomes, ["RETRY"], "pre-dispatch configuration failures must remain retryable");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("an expired reminder is finalized obsolete without provider dispatch or a retry", async () => {
+  const fixture = await webPushFixture();
+  const originalFetch = globalThis.fetch;
+  let fetches = 0;
+  globalThis.fetch = async () => { fetches++; return new Response(null, { status: 201 }); };
+  try {
+    const { db, outcomes } = deliveryDb(fixture);
+    await worker.sendDoseNotification(fixture.env as any, db, {
+      ...dose,
+      scheduled_at_utc: new Date(Date.now() - 61 * 60_000).toISOString()
+    });
+    assert.equal(fetches, 0);
+    assert.deepEqual(outcomes, ["OBSOLETE"]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
