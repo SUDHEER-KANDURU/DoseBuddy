@@ -128,6 +128,13 @@ test("another device's accepted push cannot show Delivering on this unsubscribed
   assert.deepEqual(r, { status: "SUBSCRIPTION_MISSING", action: "ENABLE" });
 });
 
+test("notification preferences omit the device history and recent failures list", async () => {
+  const html = await readFile(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8");
+  const preferences = html.slice(html.indexOf('id="modal-notif"'), html.indexOf('id="modal-notif"') + 9000);
+  assert.doesNotMatch(preferences, /notif-health-devices|notif-health-failures/);
+  assert.match(preferences, /id="notif-perm-enable-btn"/);
+});
+
 test("SUBSCRIPTION_NEEDS_RECOVERY when browser sub exists but server count 0", async () => {
   const resolve = await loadResolver();
   const r = resolve({

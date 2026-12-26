@@ -128,6 +128,14 @@ test("ensurePushSubscription repairs server registration without replacing the b
   assert.equal(h.getFlag(), true);
 });
 
+test("startup restores granted push without waiting for dashboard data", async () => {
+  const source = await appSource();
+  const startup = source.slice(source.indexOf('registerServiceWorker();   // register sw.js'), source.indexOf('// ── Proactive token refresh'));
+  assert.match(startup, /if \(currentUser\) \{[\s\S]*?ensurePushSubscription\(\);\s*activateDashboardAfterTimeZoneSync/);
+  const login = source.slice(source.indexOf('function completeLoginFromResponse(user)'), source.indexOf('async function activateDashboardAfterTimeZoneSync'));
+  assert.match(login, /showAppViews\(\);\s*ensurePushSubscription\(\);\s*activateDashboardAfterTimeZoneSync/);
+});
+
 test("ensurePushSubscription returns early without permission (no subscribe)", async () => {
   const h = await loadSubscription({ permission: "default", existingSubscription: false });
   await h.ensurePushSubscription();
