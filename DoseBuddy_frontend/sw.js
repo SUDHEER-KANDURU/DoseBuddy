@@ -19,7 +19,11 @@ self.addEventListener("activate", (event) => {
 let pushQueue = Promise.resolve();
 let receiptStorageWarningShown = false;
 async function displayPush(data, options) {
-    if (data.expiresAt != null && (!Number.isFinite(Number(data.expiresAt)) || Number(data.expiresAt) <= Date.now())) return;
+    // The Worker keeps reminder-specific metadata in the notification `data`
+    // object. Read expiry from there (with a top-level fallback for older
+    // payloads) so a queued water reminder cannot show after its slot expires.
+    const expiresAt = data.data?.expiresAt ?? data.expiresAt;
+    if (expiresAt != null && (!Number.isFinite(Number(expiresAt)) || Number(expiresAt) <= Date.now())) return;
     // Dose and water retries reuse a stable delivery identity. Persisting both
     // receipt types prevents a provider timeout from making a retry show twice.
     const id = data.data?.doseId || data.data?.notificationId;

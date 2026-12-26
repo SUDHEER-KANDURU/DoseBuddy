@@ -206,6 +206,15 @@ test("expired queued push does not display an obsolete reminder", async () => {
   assert.equal(h.getCount(), 0);
 });
 
+test("expired water reminder reads its nested expiry and is not displayed", async () => {
+  const h = await loadPushHarness();
+  await h.firePush(() => ({
+    title: "Water reminder",
+    data: { type: "water-reminder", notificationId: "water-test-device-slot", expiresAt: Date.now() - 1 }
+  }));
+  assert.equal(h.getCount(), 0);
+});
+
 
 test("push receipt persists across worker restarts and failed display remains retryable", async () => {
   const source = await readFile(new URL("../DoseBuddy_frontend/sw.js", import.meta.url), "utf8");

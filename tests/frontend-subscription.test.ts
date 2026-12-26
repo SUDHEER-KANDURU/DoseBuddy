@@ -24,6 +24,7 @@ interface Harness {
   getFlag: () => boolean;
   posts: Array<{ url: string; body: any }>;
   subscribeCalls: { count: number };
+  unsubscribeCalls: { count: number };
   setPostOk: (value: boolean) => void;
   advance: (ms: number) => void;
 }
@@ -43,10 +44,11 @@ async function loadSubscription(opts: {
 
   const posts: Array<{ url: string; body: any }> = [];
   const subscribeCalls = { count: 0 };
+  const unsubscribeCalls = { count: 0 };
   let now = opts.now ?? 0;
   let postOk = opts.postOk !== false;
   let currentSub: any = opts.existingSubscription
-    ? { options: {applicationServerKey: new Uint8Array(opts.mismatchedKey ? [9] : [1,2,3]).buffer}, toJSON: () => ({ endpoint: "https://push.example/1" }) }
+    ? { options: {applicationServerKey: new Uint8Array(opts.mismatchedKey ? [9] : [1,2,3]).buffer}, toJSON: () => ({ endpoint: "https://push.example/1" }), unsubscribe: async () => { unsubscribeCalls.count++; currentSub = null; return true; } }
     : null;
 
   const subObj = { toJSON: () => ({ endpoint: "https://push.example/new" }) };
@@ -101,7 +103,7 @@ async function loadSubscription(opts: {
     sandbox.navigator, sandbox.window, sandbox.Notification, sandbox.API_BASE, sandbox.currentUser,
     sandbox.Intl, sandbox.decodeVapidPublicKey, sandbox.authFetch, sandbox.console, { now: () => now }
   );
-  return { ...fns, posts, subscribeCalls, setPostOk: (value: boolean) => { postOk = value; }, advance: (ms: number) => { now += ms; } };
+  return { ...fns, posts, subscribeCalls, unsubscribeCalls, setPostOk: (value: boolean) => { postOk = value; }, advance: (ms: number) => { now += ms; } };
 }
 
 test("ensurePushSubscription subscribes once and POSTs {subscription, timeZone}", async () => {
@@ -165,11 +167,13 @@ test("subscription uses the persisted patient timezone", async () => {
   await h.ensurePushSubscription();
   assert.equal(h.posts[0].body.timeZone, "Asia/Kolkata");
 });
-test("VAPID mismatch is surfaced without registering or silently replacing subscription", async () => {
+test("VAPID mismatch replaces only this device's stale subscription and registers the new one", async () => {
   const h = await loadSubscription({existingSubscription: true, mismatchedKey: true});
-  await assert.rejects(h.subscribeToPush(), /old key/);
-  assert.equal(h.posts.length, 0);
-  assert.equal(h.subscribeCalls.count, 0);
+  await h.subscribeToPush();
+  assert.equal(h.unsubscribeCalls.count, 1);
+  assert.equal(h.subscribeCalls.count, 1);
+  assert.equal(h.posts.length, 1);
+  assert.equal(h.posts[0].body.subscription.endpoint, "https://push.example/new");
 });
 test("denied permission never registers a subscription", async () => {
   const h = await loadSubscription({permission: "denied"});

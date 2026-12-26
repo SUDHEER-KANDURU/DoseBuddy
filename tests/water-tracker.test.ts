@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker from "../cloudflare-worker/index.ts";
-import { waterAmount, waterGoal, waterLocalDate, waterReminderSlot } from "../cloudflare-worker/water-tracker.ts";
+import { waterAmount, waterGoal, waterLocalDate, waterReminderExpiresAt, waterReminderSlot } from "../cloudflare-worker/water-tracker.ts";
 
 test("water inputs and local days are bounded, with no height-based prescription", () => {
   for (const value of [0, -1, 1.5, 2001, "250", null]) assert.equal(waterAmount(value), null);
@@ -32,6 +32,15 @@ test("a delayed water Cron run reuses one slot without replaying old intervals",
   assert.deepEqual(waterReminderSlot(new Date("2026-06-01T09:25:00Z"), "UTC", prefs), { localDate: "2026-06-01", slot: "09:00" });
   assert.equal(waterReminderSlot(new Date("2026-06-01T09:31:00Z"), "UTC", prefs), null);
   assert.deepEqual(waterReminderSlot(new Date("2026-06-01T15:04:00Z"), "UTC", prefs), { localDate: "2026-06-01", slot: "15:00" });
+});
+
+test("water reminder slot expires at 30 minutes using the user's local timezone", () => {
+  const prefs = { remindersEnabled: true, clinicianLimit: false, pausedLocalDate: null,
+    intervalMinutes: 120, wakeStart: "07:00", wakeEnd: "22:00", quietStart: "22:00", quietEnd: "07:00" };
+  assert.equal(waterReminderExpiresAt("2026-06-01", "09:00", "UTC"), Date.parse("2026-06-01T09:30:00Z"));
+  assert.deepEqual(waterReminderSlot(new Date("2026-06-01T09:29:59Z"), "UTC", prefs), { localDate: "2026-06-01", slot: "09:00" });
+  assert.equal(waterReminderSlot(new Date("2026-06-01T09:30:00Z"), "UTC", prefs), null);
+  assert.equal(waterReminderExpiresAt("2026-03-08", "02:30", "America/New_York"), Date.parse("2026-03-08T07:30:00Z"));
 });
 
 class WaterDb {

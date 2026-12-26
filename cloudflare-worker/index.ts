@@ -10,6 +10,7 @@ import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
 import { detectEmergencyRisk } from "./emergency-risk.ts";
 import { dispatchEmergency, emergencySettings, saveEmergencySettings, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
 import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insertTracking, parseTrackingInput, STOCK_UNITS } from "./medicine-stock.ts";
+import { waterReminderExpiresAt } from "./water-tracker.ts";
 import { prescriptionCourse } from "./prescription-course.ts";
 import { calculateStreak, type DayCounts } from "./streaks.ts";
 import { archiveMedicationDoses, archiveUserMedicationDoses } from "./streak-history.ts";
@@ -6420,7 +6421,10 @@ const worker = {
     for (const { row, due } of dueCandidates) {
       try {
         if ((totals.get(`${row.user_id}:${due.localDate}`) || 0) >= Number(row.daily_goal_ml)) continue;
+        const expiresAt = waterReminderExpiresAt(due.localDate, due.slot, String(row.time_zone));
+        const expiresAtSql = mysqlDateTime(new Date(expiresAt));
         for (const subscription of subscriptionsByUser.get(Number(row.user_id)) || []) {
+          if (Math.floor((expiresAt - Date.now()) / 1000) <= 0) break;
           const [claim] = await query<Json>(env,
             `INSERT IGNORE INTO water_reminder_dispatches (user_id,subscription_id,local_date,local_time,lease_expires_at)
              SELECT p.user_id,?,?,?,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) FROM water_intake_preferences p
@@ -6452,23 +6456,31 @@ const worker = {
                  AND (p.paused_local_date IS NULL OR p.paused_local_date<>d.local_date)
                  AND s.active=1`, identity);
             if (Number(started.affectedRows) !== 1) continue;
+            const ttl = Math.min(1800, Math.floor((expiresAt - Date.now()) / 1000));
+            if (ttl <= 0) {
+              await query(env, `UPDATE water_reminder_dispatches SET outcome='FAILED',next_attempt_at=NULL,
+                lease_expires_at=NULL WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=? AND outcome='CLAIMED'`, identity);
+              continue;
+            }
             const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(pushSubscription,
               { title: "Water reminder", body: "Log water if it fits your personal hydration plan.",
                 tag: `dosebuddy-water-${due.localDate}-${due.slot}`,
-                data: { type: "water-reminder", notificationId: `water-${row.user_id}-${subscription.id}-${due.localDate}-${due.slot}`, url: "/" } },
-              pushConfig, undefined, { ttl: 1800 });
+                data: { type: "water-reminder", notificationId: `water-${row.user_id}-${subscription.id}-${due.localDate}-${due.slot}`, url: "/", expiresAt } },
+              pushConfig, undefined, { ttl });
             if (result.expired) await query(env, "UPDATE push_subscriptions SET active=0 WHERE id=?", [subscription.id]);
             await query(env, `UPDATE water_reminder_dispatches SET outcome=?,provider_status=?,
-              next_attempt_at=IF(?=1 AND attempt_count<3,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE),NULL),lease_expires_at=NULL
+              next_attempt_at=IF(?=1 AND attempt_count<3 AND DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE)<?,
+                DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE),NULL),lease_expires_at=NULL
               WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=? AND outcome='CLAIMED'`,
-              [result.ok ? "SENT" : "FAILED", result.status, result.retryable ? 1 : 0, ...identity]);
+              [result.ok ? "SENT" : "FAILED", result.status, result.retryable ? 1 : 0, expiresAtSql, ...identity]);
           } catch {
             // A stable notification ID lets the service worker suppress normal
             // duplicate display if the provider accepted a timed-out request.
             await query(env, `UPDATE water_reminder_dispatches SET outcome='FAILED',
-              next_attempt_at=IF(attempt_count<3,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE),NULL),lease_expires_at=NULL
+              next_attempt_at=IF(attempt_count<3 AND DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE)<?,
+                DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE),NULL),lease_expires_at=NULL
               WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=? AND outcome='CLAIMED'`,
-              identity);
+              [expiresAtSql, ...identity]);
           }
         }
       } catch (error) { if (!waterSchemaMissing(error)) console.warn("[Water] Reminder processing failed"); }

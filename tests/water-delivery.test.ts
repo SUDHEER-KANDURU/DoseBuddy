@@ -43,21 +43,26 @@ test("water dispatch retries a definite provider failure once and never duplicat
       assert.equal(payload.data.type, "water-reminder");
       assert.equal(payload.data.notificationId, "water-7-9-2026-06-01-09:00");
       assert.equal(payload.tag, "dosebuddy-water-2026-06-01-09:00");
-      assert.equal(options.ttl, 1800);
+      assert.equal(options.ttl, pushes === 0 ? 1800 : 1500);
       pushes++;
       return pushes === 1
         ? { ok: false, status: 503, expired: false, retryable: true }
         : { ok: true, status: 201, expired: false, retryable: false };
     }
   };
-  await worker.processWaterReminders(env, new Date("2026-06-01T09:00:00Z"));
-  assert.equal(state, "FAILED");
-  assert.equal(dueRetry, true);
-  await worker.processWaterReminders(env, new Date("2026-06-01T09:05:00Z"));
-  assert.equal(state, "SENT");
-  await worker.processWaterReminders(env, new Date("2026-06-01T09:06:00Z"));
-  assert.equal(pushes, 2);
-  assert.equal(attempts, 2);
+  const originalNow = Date.now;
+  try {
+    Date.now = () => Date.parse("2026-06-01T09:00:00Z");
+    await worker.processWaterReminders(env, new Date("2026-06-01T09:00:00Z"));
+    assert.equal(state, "FAILED");
+    assert.equal(dueRetry, true);
+    Date.now = () => Date.parse("2026-06-01T09:05:00Z");
+    await worker.processWaterReminders(env, new Date("2026-06-01T09:05:00Z"));
+    assert.equal(state, "SENT");
+    await worker.processWaterReminders(env, new Date("2026-06-01T09:06:00Z"));
+    assert.equal(pushes, 2);
+    assert.equal(attempts, 2);
+  } finally { Date.now = originalNow; }
 });
 
 test("an ambiguous water provider timeout is retried with the same device-deduplication ID", async () => {
@@ -104,13 +109,60 @@ test("an ambiguous water provider timeout is retried with the same device-dedupl
       return { ok: true, status: 201, expired: false, retryable: false };
     }
   };
-  await worker.processWaterReminders(env, new Date("2026-06-01T09:00:00Z"));
-  assert.equal(state, "FAILED");
-  assert.equal(dueRetry, true);
-  await worker.processWaterReminders(env, new Date("2026-06-01T09:05:00Z"));
-  assert.equal(state, "SENT");
-  assert.equal(pushes, 2);
-  assert.equal(notificationId, "water-7-9-2026-06-01-09:00");
+  const originalNow = Date.now;
+  try {
+    Date.now = () => Date.parse("2026-06-01T09:00:00Z");
+    await worker.processWaterReminders(env, new Date("2026-06-01T09:00:00Z"));
+    assert.equal(state, "FAILED");
+    assert.equal(dueRetry, true);
+    Date.now = () => Date.parse("2026-06-01T09:05:00Z");
+    await worker.processWaterReminders(env, new Date("2026-06-01T09:05:00Z"));
+    assert.equal(state, "SENT");
+    assert.equal(pushes, 2);
+    assert.equal(notificationId, "water-7-9-2026-06-01-09:00");
+  } finally { Date.now = originalNow; }
+});
+
+test("delayed water delivery uses only the remaining slot TTL and does not queue a retry past expiry", async () => {
+  let finalUpdate: { sql: string; values: unknown[] } | null = null;
+  let sentPayload: any;
+  let sentOptions: any;
+  const db = {
+    end: async () => {},
+    query: async (sql: string, values: unknown[] = []): Promise<[any, undefined]> => {
+      if (sql.includes("SET outcome='FAILED',") && sql.includes("lease_expires_at<=")) return [{ affectedRows: 0 }, undefined];
+      if (sql.includes("FROM water_intake_preferences p JOIN users u")) return [[{
+        user_id: 7, daily_goal_ml: 1800, clinician_limit: 0, reminders_enabled: 1,
+        interval_minutes: 120, wake_start: "07:00", wake_end: "22:00",
+        quiet_start: "22:00", quiet_end: "07:00", paused_local_date: null, time_zone: "UTC"
+      }], undefined];
+      if (sql.includes("FROM water_intake_entries")) return [[], undefined];
+      if (sql.includes("FROM push_subscriptions")) return [[{ id: 9, user_id: 7, subscription_data: "{}" }], undefined];
+      if (sql.includes("INSERT IGNORE INTO water_reminder_dispatches")) return [{ affectedRows: 1 }, undefined];
+      if (sql.includes("UPDATE water_reminder_dispatches d")) return [{ affectedRows: 1 }, undefined];
+      if (sql.includes("SET outcome=?,provider_status=?")) { finalUpdate = { sql, values }; return [{ affectedRows: 1 }, undefined]; }
+      throw new Error(`Unexpected delayed water query: ${sql.slice(0, 70)}`);
+    }
+  };
+  const originalNow = Date.now;
+  try {
+    Date.now = () => Date.parse("2026-06-01T09:25:00Z");
+    await worker.processWaterReminders({
+      VAPID_PUBLIC_KEY: "test", VAPID_PRIVATE_KEY: "test", VAPID_EMAIL: "test@example.invalid",
+      TEST_DB_FACTORY: async () => db,
+      TEST_PUSH_SENDER: async (_subscription: unknown, payload: any, _config: unknown, _fetcher: unknown, options: any) => {
+        sentPayload = payload;
+        sentOptions = options;
+        return { ok: false, status: 503, expired: false, retryable: true };
+      }
+    } as any, new Date("2026-06-01T09:25:00Z"));
+  } finally { Date.now = originalNow; }
+  assert.equal(sentOptions.ttl, 300);
+  assert.equal(sentPayload.data.expiresAt, Date.parse("2026-06-01T09:30:00Z"));
+  assert.ok(finalUpdate);
+  assert.match(finalUpdate!.sql, /DATE_ADD\(UTC_TIMESTAMP\(3\),INTERVAL 5 MINUTE\)\s*<\?/);
+  assert.equal(finalUpdate!.values[2], 1);
+  assert.equal(finalUpdate!.values[3], "2026-06-01 09:30:00.000");
 });
 
 test("water reminder totals and subscriptions are read in batches", async () => {
@@ -138,4 +190,49 @@ test("water reminder totals and subscriptions are read in batches", async () => 
   assert.equal(calls.filter(([sql]) => sql.includes("FROM push_subscriptions")).length, 1);
   assert.deepEqual(calls.find(([sql]) => sql.includes("FROM water_intake_entries"))?.[1],
     [7, "2026-06-01", 8, "2026-06-01", 9, "2026-06-01"]);
+});
+
+test("water reminders fan out independently to every active device", async () => {
+  const claimed = new Set<number>();
+  const delivered: number[] = [];
+  const db = {
+    end: async () => {},
+    query: async (sql: string, values: unknown[] = []): Promise<[any, undefined]> => {
+      if (sql.includes("SET outcome='FAILED',") && sql.includes("lease_expires_at<=")) return [{ affectedRows: 0 }, undefined];
+      if (sql.includes("FROM water_intake_preferences p JOIN users u")) return [[{
+        user_id: 7, daily_goal_ml: 1800, clinician_limit: 0, reminders_enabled: 1,
+        interval_minutes: 120, wake_start: "07:00", wake_end: "22:00",
+        quiet_start: "22:00", quiet_end: "07:00", paused_local_date: null, time_zone: "UTC"
+      }], undefined];
+      if (sql.includes("FROM water_intake_entries")) return [[], undefined];
+      if (sql.includes("FROM push_subscriptions")) return [[
+        { id: 9, user_id: 7, subscription_data: "{}" },
+        { id: 10, user_id: 7, subscription_data: "{}" }
+      ], undefined];
+      if (sql.includes("INSERT IGNORE INTO water_reminder_dispatches")) {
+        const subscriptionId = Number(values[0]);
+        if (claimed.has(subscriptionId)) return [{ affectedRows: 0 }, undefined];
+        claimed.add(subscriptionId);
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (sql.includes("UPDATE water_reminder_dispatches d")) return [{ affectedRows: 1 }, undefined];
+      if (sql.includes("SET outcome=?,provider_status=?")) return [{ affectedRows: 1 }, undefined];
+      throw new Error(`Unexpected multi-device water query: ${sql.slice(0, 70)}`);
+    }
+  };
+  const originalNow = Date.now;
+  try {
+    Date.now = () => Date.parse("2026-06-01T09:00:00Z");
+    await worker.processWaterReminders({
+      VAPID_PUBLIC_KEY: "test", VAPID_PRIVATE_KEY: "test", VAPID_EMAIL: "test@example.invalid",
+      TEST_DB_FACTORY: async () => db,
+      TEST_PUSH_SENDER: async (_subscription: any, payload: any) => {
+        assert.equal(payload.data.type, "water-reminder");
+        delivered.push(delivered.length + 1);
+        return { ok: true, status: 201, expired: false, retryable: false };
+      }
+    } as any, new Date("2026-06-01T09:00:00Z"));
+  } finally { Date.now = originalNow; }
+  assert.equal(delivered.length, 2);
+  assert.equal(claimed.size, 2);
 });

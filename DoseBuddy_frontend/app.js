@@ -684,24 +684,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     // ── Notification permission: never auto-request on load ─────────────────
-    // Modern browsers require a user gesture before showing the permission
-    // dialog. Auto-requesting on load is silently ignored or blocked.
-    // Instead, we show a non-intrusive banner and let the user opt in.
-    if ("Notification" in window) {
-        if (Notification.permission === "default") {
-            showNotifPermissionBanner();
-        }
-    }
-
+    // Show one opt-in prompt after the signed-in view is ready. The prompt
+    // scheduler deduplicates startup/login triggers and remembers dismissals.
     if (currentUser) {
         showAppViews();
         setThemeToggleVisible(true);
         activateDashboardAfterTimeZoneSync(currentUser.id).catch(error => console.warn("Dashboard startup failed", error));
-        // Show permission banner for returning users (2 s delay so the page
-        // renders first and the banner doesn't flash on load)
-        if ("Notification" in window && Notification.permission === "default") {
-            setTimeout(() => showNotifPermissionBanner(), 2000);
-        }
+        scheduleNotificationPermissionPrompt();
     } else {
         showAuthView();
         setThemeToggleVisible(false);
@@ -1959,9 +1948,7 @@ function completeLoginFromResponse(user) {
         _reminderIntervalId = setInterval(checkReminders, 15000);
     }
 
-    if ("Notification" in window && Notification.permission === "default") {
-        setTimeout(() => showNotifPermissionBanner(), 2000);
-    }
+    scheduleNotificationPermissionPrompt();
 
 }
 
@@ -9318,6 +9305,31 @@ function setupPrescriptionUpload() {
 
 const PROFILE_PREFS_KEY = "dosebuddy_profile_prefs";
 const NOTIF_PREFS_KEY   = "dosebuddy_notif_prefs";
+const NOTIF_PERMISSION_PROMPT_KEY = "dosebuddy_notif_prompt_dismissed";
+const NOTIF_PERMISSION_PROMPT_COOLDOWN_MS = 7 * 24 * 60 * 60_000;
+let _notifPermissionPromptTimer = null;
+
+function notificationPermissionPromptSuppressed() {
+    if (!currentUser) return true;
+    const dismissed = loadFromLS(NOTIF_PERMISSION_PROMPT_KEY, {});
+    const dismissedAt = Number(dismissed?.[String(currentUser.id)]) || 0;
+    return dismissedAt > 0 && Date.now() - dismissedAt < NOTIF_PERMISSION_PROMPT_COOLDOWN_MS;
+}
+
+function suppressNotificationPermissionPrompt() {
+    if (!currentUser) return;
+    const dismissed = loadFromLS(NOTIF_PERMISSION_PROMPT_KEY, {});
+    dismissed[String(currentUser.id)] = Date.now();
+    saveToLS(NOTIF_PERMISSION_PROMPT_KEY, dismissed);
+}
+
+function scheduleNotificationPermissionPrompt(delayMs = 2000) {
+    if (_notifPermissionPromptTimer !== null) return;
+    _notifPermissionPromptTimer = setTimeout(() => {
+        _notifPermissionPromptTimer = null;
+        showNotifPermissionBanner();
+    }, delayMs);
+}
 
 // ─── Notification Permission Utilities ───────────────────────────────────────
 // Shows a non-intrusive banner asking the user to enable notifications.
@@ -9328,7 +9340,10 @@ function showNotifPermissionBanner() {
     if (!currentUser) return;
     // Don't show if already handled
     if (!("Notification" in window)) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
     if (Notification.permission !== "default") return;
+    if (notificationPermissionPromptSuppressed()) return;
+    if (loadFromLS(NOTIF_PREFS_KEY, {})["medicine-reminders"] === false) return;
     // Don't show if we already have a banner
     if (document.getElementById("notif-permission-banner")) return;
 
@@ -9356,6 +9371,10 @@ function showNotifPermissionBanner() {
     document.getElementById("notif-banner-allow-btn").addEventListener("click", async event => {
         const button = event.currentTarget;
         button.disabled = true;
+        // This click is the user's opt-in attempt. If permission or server
+        // registration fails, keep the banner from nagging on every page load;
+        // the explicit recovery control remains available in Notification Preferences.
+        suppressNotificationPermissionPrompt();
         try {
             await enableDoseBuddyPush();
             banner.classList.remove("notif-banner-visible");
@@ -9363,6 +9382,10 @@ function showNotifPermissionBanner() {
             showToast("Background push subscription is active on this device.", "success", 5000);
             scheduleMedicineReminders();
         } catch (error) {
+            if (Notification.permission !== "default") {
+                banner.classList.remove("notif-banner-visible");
+                setTimeout(() => banner.remove(), 300);
+            }
             showToast(error.message || "Could not enable background notifications.", "warning", 8000);
         } finally {
             button.disabled = false;
@@ -9370,6 +9393,7 @@ function showNotifPermissionBanner() {
     });
 
     document.getElementById("notif-banner-dismiss-btn").addEventListener("click", () => {
+        suppressNotificationPermissionPrompt();
         banner.classList.remove("notif-banner-visible");
         setTimeout(() => banner.remove(), 300);
     });
@@ -9531,9 +9555,14 @@ async function subscribeToPush() {
     if (subscription) {
         const oldKey = subscription.options?.applicationServerKey;
         if (oldKey && (new Uint8Array(oldKey).length !== applicationServerKey.length || new Uint8Array(oldKey).some((value, i) => value !== applicationServerKey[i]))) {
-            throw new Error("Your notification subscription uses an old key. Sign out, sign back in, and enable notifications to renew it.");
+            // A VAPID rotation invalidates this browser's old subscription. Renew
+            // only this endpoint; the server will retire its old row when the
+            // push provider reports it expired. Other devices stay subscribed.
+            if (!await subscription.unsubscribe()) throw new Error("Could not renew this device's notification subscription.");
+            subscription = null;
         }
-    } else {
+    }
+    if (!subscription) {
         subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
     }
     if (currentUser !== sessionUser || sessionUser.notificationLogoutPending) {
@@ -10648,6 +10677,14 @@ document.addEventListener("DOMContentLoaded", () => {
             prefs[btn.dataset.pref] = btn.classList.contains("active");
         });
         saveToLS(NOTIF_PREFS_KEY, prefs);
+        // Saving this panel is not consent to another browser prompt. Keep a
+        // pending opt-in banner from reappearing as soon as the modal closes;
+        // users can still enable push explicitly from the permission row.
+        if ("Notification" in window && Notification.permission === "default") {
+            suppressNotificationPermissionPrompt();
+            const banner = document.getElementById("notif-permission-banner");
+            if (banner) { banner.classList.remove("notif-banner-visible"); setTimeout(() => banner.remove(), 300); }
+        }
         closeModal("modal-notif");
         showToast("Notification preferences saved!", "success");
     });

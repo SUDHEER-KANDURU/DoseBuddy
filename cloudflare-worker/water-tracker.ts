@@ -1,7 +1,12 @@
-import { canonicalTimeZone, zonedParts } from "./scheduling.ts";
+import { canonicalTimeZone, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
 
 export const DEFAULT_WATER_GOAL_ML = 2000;
 export const WATER_MAX_ENTRY_ML = 2000;
+export const WATER_REMINDER_DELIVERY_WINDOW_MS = 30 * 60_000;
+
+export function waterReminderExpiresAt(localDate: string, localTime: string, timeZone: string): number {
+  return resolveLocalOccurrence(localDate, localTime, timeZone).getTime() + WATER_REMINDER_DELIVERY_WINDOW_MS;
+}
 
 export function waterGoal(value: unknown, clinicianLimit = false): number | null {
   return Number.isInteger(value) && Number(value) >= (clinicianLimit ? 50 : 250) && Number(value) <= 6000 ? Number(value) : null;
@@ -44,5 +49,7 @@ export function waterReminderSlot(now: Date, zone: unknown, prefs: {
   const slotQuiet = quiet < quietEnd ? slotMinutes >= quiet && slotMinutes < quietEnd
     : quiet > quietEnd && (slotMinutes >= quiet || slotMinutes < quietEnd);
   if (slotQuiet) return null;
-  return { localDate: local.date, slot: `${String(Math.floor(slotMinutes / 60)).padStart(2, "0")}:${String(slotMinutes % 60).padStart(2, "0")}` };
+  const slot = `${String(Math.floor(slotMinutes / 60)).padStart(2, "0")}:${String(slotMinutes % 60).padStart(2, "0")}`;
+  if (now.getTime() >= waterReminderExpiresAt(local.date, slot, valid)) return null;
+  return { localDate: local.date, slot };
 }
