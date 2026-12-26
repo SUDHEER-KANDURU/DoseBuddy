@@ -3635,7 +3635,7 @@ const worker = {
         if (actor.role?.toUpperCase() !== "CAREGIVER") return json({ message: "Caregiver account required" }, 403);
         try {
           const [rows] = await query<Json[]>(env,
-            `SELECT r.id AS relationshipId,u.id AS patientId,u.name AS patientName,
+            `SELECT r.id AS relationshipId,u.id AS patientId,u.name AS patientName,u.time_zone AS patientTimeZone,
               r.can_view_medication_schedule AS viewMedicationSchedule,r.can_view_adherence_history AS viewAdherenceHistory,
               r.receive_missed_dose_alerts AS missedDoseAlerts,r.receive_chatbot_alerts AS patientApprovedChatAlerts
              FROM caregiver_relationships r JOIN users u ON u.id=r.patient_id
@@ -3938,7 +3938,7 @@ const worker = {
         const today = zonedParts(Date.now(), zone).date;
         if (allTime) {
           const candidates: string[] = [];
-          for (const [table, column] of [["medications", "start_date"], ["intake_logs", "date"], ["streak_dose_history", "local_date"], ["streak_legacy_evidence", "local_date"], ["symptom_entries", "onset_at"], ["vital_records", "recorded_at"], ["bmi_records", "created_at"]]) {
+          for (const [table, column] of [["medications", "start_date"], ["intake_logs", "date"], ["streak_dose_history", "local_date"], ["streak_legacy_evidence", "local_date"], ["symptom_entries", "onset_at"], ["water_intake_entries", "local_date"], ["vital_records", "recorded_at"], ["bmi_records", "created_at"]]) {
             try {
               const [rows] = await query<Json[]>(env, `SELECT MIN(${column}) AS first_record FROM ${table} WHERE ${table === "intake_logs" ? "marker_user_id" : "user_id"}=?`, [actor.id]);
               const firstValue = rows[0]?.first_record;
@@ -4096,6 +4096,26 @@ const worker = {
           dateNotes.push("Symptom records are unavailable because the symptom table is not installed.");
         }
 
+        let waterEntries: Json[] = [];
+        let waterGoalMl: number | null = null;
+        try {
+          const [prefs] = await query<Json[]>(env,
+            "SELECT daily_goal_ml FROM water_intake_preferences WHERE user_id=? LIMIT 1", [actor.id]);
+          waterGoalMl = prefs.length ? Number(prefs[0].daily_goal_ml) : null;
+          [waterEntries] = await query<Json[]>(env,
+            "SELECT id,amount_ml,DATE_FORMAT(local_date,'%Y-%m-%d') AS local_date,DATE_FORMAT(logged_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS logged_at FROM water_intake_entries WHERE user_id=? AND local_date BETWEEN ? AND ? ORDER BY local_date,logged_at,id",
+            [actor.id, from, to]);
+        } catch (error) {
+          if (!optionalTableMissing(error, "water_intake_entries") && !optionalTableMissing(error, "water_intake_preferences")) throw error;
+          dateNotes.push("Water records are unavailable because the water tracker schema is not installed.");
+        }
+        const waterDaily = new Map<string, number>();
+        for (const entry of waterEntries) {
+          const date = String(entry.local_date || "");
+          waterDaily.set(date, (waterDaily.get(date) || 0) + Number(entry.amount_ml || 0));
+        }
+        const waterTotalMl = [...waterDaily.values()].reduce((sum, amount) => sum + amount, 0);
+
         let vitals: Json[] = [];
         try {
           [vitals] = await query<Json[]>(env,
@@ -4150,6 +4170,14 @@ const worker = {
           })),
           symptoms: symptoms.map(row => ({ symptom: String(row.symptom || ""), severity: row.severity == null ? null : Number(row.severity),
             onsetAt: safeIsoDateTime(row.onset_at), notes: row.notes || null })),
+          water: {
+            goalMl: waterGoalMl,
+            totalMl: waterTotalMl,
+            daysGoalReached: waterGoalMl ? [...waterDaily.values()].filter(amount => amount >= waterGoalMl).length : null,
+            daily: [...waterDaily].map(([date, amountMl]) => ({ date, amountMl,
+              goalPercentage: waterGoalMl ? Math.round(amountMl * 1000 / waterGoalMl) / 10 : null })),
+            entries: waterEntries.map(row => ({ date: String(row.local_date || ""), amountMl: Number(row.amount_ml || 0), loggedAt: String(row.logged_at || "") }))
+          },
           vitals: vitals.map(row => ({
             recordedAt: safeIsoDateTime(row.recorded_at),
             bpSystolic: row.bp_systolic == null ? null : Number(row.bp_systolic),
@@ -6259,14 +6287,20 @@ const worker = {
       if (actRecent && request.method === "GET") {
         const target = await getUser(env, Number(actRecent[1]));
         if (!target) return json({ message: "User not found" }, 400);
-        if (!await accessible(env, actor, target)) return json({ message: "Access denied" }, 403);
+        const ownActivity = actor.id === target.id;
+        const shareSchedule = !ownActivity && await accessible(env, actor, target, "viewMedicationSchedule");
+        const shareAdherence = !ownActivity && await accessible(env, actor, target, "viewAdherenceHistory");
+        if (!ownActivity && !shareSchedule && !shareAdherence) return json({ message: "Access denied" }, 403);
 
         const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "10", 10) || 10));
         let rows: Json[] = [];
         try {
           const [r] = await query<Json[]>(
             env,
-            `SELECT id, user_id AS userId, type, message, related_entity_type AS relatedEntityType, related_entity_id AS relatedEntityId, created_at AS createdAt FROM activities WHERE user_id=? ORDER BY created_at DESC LIMIT ${limit}`,
+            `SELECT id, user_id AS userId, type, message, related_entity_type AS relatedEntityType, related_entity_id AS relatedEntityId, created_at AS createdAt FROM activities WHERE user_id=? ${ownActivity ? "" : `AND type IN (${[
+              ...(shareSchedule ? ["'MEDICINE_ADDED'", "'MEDICINE_RESCHEDULED'", "'MEDICINE_DELETED'"] : []),
+              ...(shareAdherence ? ["'DOSE_TAKEN'", "'DOSE_MISSED'", "'DOSE_SKIPPED'"] : [])
+            ].join(",")})`} ORDER BY created_at DESC LIMIT ${limit}`,
             [target.id]
           );
           rows = r;

@@ -25,6 +25,8 @@ test("doctor report reads current and historical owned rows on disposable MySQL"
       CREATE TABLE intake_logs (id BIGINT PRIMARY KEY,marker_user_id BIGINT,medication_id BIGINT,date DATE,time TIME,status VARCHAR(20));
       CREATE TABLE dose_occurrences (id BIGINT PRIMARY KEY,user_id BIGINT,medication_id BIGINT,schedule_version INT,local_date DATE,local_time TIME,state VARCHAR(20),snooze_until DATETIME(3) NULL);
       CREATE TABLE symptom_entries (id BIGINT PRIMARY KEY,user_id BIGINT,symptom VARCHAR(120),severity INT,onset_at DATETIME(6),notes VARCHAR(500));
+      CREATE TABLE water_intake_preferences (user_id BIGINT PRIMARY KEY,daily_goal_ml INT);
+      CREATE TABLE water_intake_entries (id BIGINT PRIMARY KEY,user_id BIGINT,amount_ml INT,local_date DATE,logged_at DATETIME(3));
       CREATE TABLE vital_records (id BIGINT PRIMARY KEY,user_id BIGINT,bp_systolic INT,bp_diastolic INT,blood_sugar DECIMAL(8,2),weight DECIMAL(8,2),heart_rate INT,temperature DECIMAL(8,2),notes TEXT,recorded_at DATETIME);
       CREATE TABLE bmi_records (id BIGINT PRIMARY KEY,user_id BIGINT,height DECIMAL(8,2),weight DECIMAL(8,2),bmi_value DECIMAL(8,2),bmi_category VARCHAR(30),created_at DATETIME);`);
     const hash = await bcrypt.hash("disposable-report-test", 10);
@@ -33,6 +35,8 @@ test("doctor report reads current and historical owned rows on disposable MySQL"
     await db.query("INSERT INTO medication_times(medication_id,time_of_day) VALUES (10,'08:00'),(10,'12:00'),(10,'17:00'),(10,'18:00'),(20,'09:00')");
     await db.query("INSERT INTO intake_logs(id,marker_user_id,medication_id,date,time,status) VALUES (1,1,10,'2026-12-15','08:00','TAKEN'),(2,1,10,'2026-12-15','12:00','SKIPPED'),(3,2,20,'2026-12-15','09:00','TAKEN')");
     await db.query("INSERT INTO symptom_entries(id,user_id,symptom,severity,onset_at,notes) VALUES (1,1,'Headache',4,'2026-12-14 07:00:00','Synthetic note'),(2,2,'Private symptom',9,'2026-12-14 07:00:00',NULL)");
+    await db.query("INSERT INTO water_intake_preferences(user_id,daily_goal_ml) VALUES (1,500),(2,900)");
+    await db.query("INSERT INTO water_intake_entries(id,user_id,amount_ml,local_date,logged_at) VALUES (1,1,300,'2026-12-14','2026-12-14 09:00:00'),(2,1,250,'2026-12-14','2026-12-14 12:00:00'),(3,2,900,'2026-12-14','2026-12-14 10:00:00')");
     const env = { JWT_SECRET: "disposable-report-secret", TEST_DB_FACTORY: async () => createConnection({ ...config!, timezone: "Z", multipleStatements: false }) } as any;
     t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T12:00:00Z") });
     const login = await worker.fetch(new Request("https://dosebuddy.test/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "patient@example.test", password: "disposable-report-test" }) }), env);
@@ -49,11 +53,15 @@ test("doctor report reads current and historical owned rows on disposable MySQL"
     assert.equal(report.doseSummary.taken, 0, "current-day snapshot must not alter a past report period");
     assert.equal(report.medications[0].instructions, "After food");
     assert.equal(report.symptoms.length, 0);
+    assert.equal(report.water.totalMl, 0);
     const historical = await request("from=2026-12-14&to=2026-12-15");
     assert.equal(historical.status, 200);
     const inRange = await historical.json() as any;
     assert.equal(inRange.symptoms.length, 1);
     assert.equal(inRange.symptoms[0].severity, 4);
+    assert.equal(inRange.water.totalMl, 550);
+    assert.equal(inRange.water.daysGoalReached, 1);
+    assert.equal(inRange.water.entries.length, 2, "other patients' water entries remain private");
     assert.equal(inRange.doseSummary.taken, 1);
     const all = await request("from=all&to=2026-12-15");
     assert.equal(all.status, 200);

@@ -42,7 +42,7 @@ function harness() {
   };
   const context = vm.createContext({
     document: { getElementById: (id: string) => controls[id], createElement: () => new Element() },
-    currentUser: { timeZone: "UTC" }, Date: FixedDate, Intl, URLSearchParams,
+    currentUser: { role: "PATIENT", timeZone: "UTC" }, Date: FixedDate, Intl, URLSearchParams,
     window: { jspdf: { jsPDF: class { constructor() { return doc; } } } },
     ensurePdfTools: async () => {},
     pdfHeader: () => 20, pdfSection: (_doc: any, y: number, heading: string) => { headings.push(heading); return y + 6; },
@@ -60,7 +60,26 @@ test("analytics report action opens a separate configuration modal with section 
   assert.match(html, /id="doctor-report-modal"[^>]*aria-modal="true"/);
   assert.match(html, /data-report-section="today"/);
   assert.match(html, /data-report-section="symptoms"/);
+  assert.match(html, /data-report-section="water"/);
   assert.match(html, /<option value="all">All time<\/option>/);
+});
+
+test("doctor preview and PDF include the same recorded water totals and days", () => {
+  const { context, preview, headings, tables } = harness();
+  const report = {
+    from: "2026-12-01", to: "2026-12-10", todayTimeZone: "UTC", generatedAtUtc: "2026-12-15T12:00:00Z",
+    doseSummary: {}, dailyTrend: [], medications: [], doseHistory: [], symptoms: [], vitals: [], bmi: [], dataNotes: [], disclaimer: "Recorded data only.",
+    water: { goalMl: 1800, totalMl: 1900, daysGoalReached: 1,
+      daily: [{ date: "2026-12-05", amountMl: 1900, goalPercentage: 105.6 }],
+      entries: [{ loggedAt: "2026-12-05T09:00:00Z", amountMl: 1900 }] },
+    sections: { water: true }
+  };
+  (context as any).report = report;
+  vm.runInContext("renderDoctorHealthReportPreview(report); buildDoctorHealthReportPdf(report)", context);
+  assert.ok(texts(preview).some(text => text.includes("Water consumed: 1900 ml")));
+  assert.ok(texts(preview).includes("Daily water intake"));
+  assert.ok(headings.includes("Water intake"));
+  assert.ok(tables.some(table => table.body.some((row: string[]) => row[0] === "2026-12-05" && row[1] === "1900 ml")));
 });
 
 test("report date controls keep independent 7, 30, 90, all-time, and custom periods", () => {

@@ -115,7 +115,7 @@ test("foreground scheduler arms a saved Snooze wake before the original deadline
 test("dashboard removes late taking and treats each scheduled slot independently", async () => {
   const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
   const helper = source.slice(source.indexOf("const MISSED_GRACE_MIN = 60"), source.indexOf("// Per-dose timer registry"));
-  const statusAt = new Function("reminderInstant", `${helper}; return doseStatusAtDeadline;`)((date: string, time: string) => Date.parse(`${date}T${time}:00Z`));
+  const statusAt = new Function("reminderInstant", "reminderZone", `${helper}; return doseStatusAtDeadline;`)((date: string, time: string) => Date.parse(`${date}T${time}:00Z`), () => "UTC");
   const atTen = Date.parse("2026-06-01T10:00:00Z");
   assert.equal(statusAt("PENDING", "2026-06-01", "09:00", atTen - 1000), "PENDING");
   assert.equal(statusAt("PENDING", "2026-06-01", "09:00", atTen), "MISSED");

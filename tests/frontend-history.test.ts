@@ -41,6 +41,7 @@ function historyHarness() {
   const context: any = {
     document: { getElementById: (id: string) => fields.get(id), createElement: fakeElement },
     API_BASE: "/api", currentUser: { id: 1 },
+    resolveDashboardPatient: async () => ({ id: 1, viewAdherenceHistory: true }),
     authFetch: () => history.promise, fetchJsonCached: () => stats.promise,
     console: { error() {}, warn() {} },
   };
@@ -78,6 +79,19 @@ test("history clears skeletons on empty response and failure, then restores empt
   assert.equal(h.title.textContent, "No history yet");
   assert.match(h.subtitle.textContent, /Mark doses as taken/);
   h.stats.reject(new Error("stats offline"));
+});
+
+test("caregiver history reads only the selected patient's shared records", async () => {
+  const h = historyHarness();
+  const urls: string[] = [];
+  h.context.currentUser = { id: 1, role: "CAREGIVER" };
+  h.context.resolveDashboardPatient = async () => ({ id: 42, viewAdherenceHistory: true });
+  h.context.authFetch = async (url: string) => { urls.push(url); return { ok: true, json: async () => [] }; };
+  h.context.fetchJsonCached = async (url: string) => { urls.push(url); return {}; };
+  await h.context.renderHistory();
+  assert.ok(urls.some(url => url.includes("/logs/history/42?")));
+  assert.ok(urls.some(url => url.includes("/logs/adherence/stats/42?")));
+  assert.ok(urls.every(url => !url.includes("/logs/history/1?") && !url.includes("/logs/adherence/stats/1?")));
 });
 
 test("status pills keep a single dot marker beside their text", () => {

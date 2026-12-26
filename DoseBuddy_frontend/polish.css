@@ -109,3 +109,19 @@ body.dark-mode :is(button, a, [role="button"]):focus-visible {
   .modal.modal-open .modal-box { animation: none !important; }
   .magnetic-action { transform: none !important; }
 }
+.adash-health-records {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 1rem;
+    margin: 1rem 0;
+}
+.adash-health-record-card { min-width: 0; }
+.adash-health-record-card ul { margin: 1rem 0 0; padding-left: 1.25rem; line-height: 1.6; }
+.caregiver-patient-note select {
+    max-width: min(65vw, 16rem);
+    padding: .35rem .75rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-primary);
+}

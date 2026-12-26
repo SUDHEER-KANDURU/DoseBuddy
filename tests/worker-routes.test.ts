@@ -37,6 +37,8 @@ class RouteDbAdapter {
   pendingCount = 1;
   reportTodayOccurrences: any[] = [];
   reportSymptoms: any[] = [];
+  reportWaterEntries: any[] = [];
+  reportWaterGoal: number | null = null;
   reportDoseRows: any[] = [{ id: 4, date: utcDateOffset(-3), time: "09:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "TAKEN" }];
   reportArchiveRows: any[] = [];
   reportVitals: any[] = [{ recorded_at: `${utcDateOffset(-3)} 05:00:00`, bp_systolic: 118, bp_diastolic: 76, blood_sugar: null, weight: 64.5, heart_rate: 72, temperature: 36.8, notes: "Recorded at home" }];
@@ -105,6 +107,8 @@ class RouteDbAdapter {
     if (statement.includes("FROM streak_dose_history h LEFT JOIN dose_occurrences")) return [this.reportArchiveRows, undefined];
     if (statement.includes("FROM streak_legacy_evidence h LEFT JOIN intake_logs")) return [[], undefined];
     if (statement.includes("FROM symptom_entries WHERE user_id=? AND onset_at")) return [this.reportSymptoms, undefined];
+    if (statement.includes("FROM water_intake_preferences WHERE user_id=?")) return [this.reportWaterGoal == null ? [] : [{ daily_goal_ml: this.reportWaterGoal }], undefined];
+    if (statement.includes("FROM water_intake_entries WHERE user_id=? AND local_date BETWEEN")) return [this.reportWaterEntries, undefined];
     if (statement.includes("FROM vital_records WHERE user_id=? AND recorded_at")) return [this.reportVitals, undefined];
     if (statement.includes("FROM bmi_records WHERE user_id=? AND created_at")) return [this.reportBmi, undefined];
     if (statement.includes("FROM intake_logs l JOIN medications m")) {
@@ -1591,6 +1595,53 @@ test("caregiver medication access requires an active schedule grant for the exac
   const allowed = await worker.fetch(request(), env(db));
   assert.equal(allowed.status, 200);
   assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM medications m") && values[0] === patient.id));
+});
+
+test("recent activity returns only granted patient medication events to a caregiver", async () => {
+  class SharedActivityDb extends RouteDbAdapter {
+    grant = false;
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.includes("FROM caregiver_relationships WHERE caregiver_user_id=?")) {
+        assert.deepEqual(values, [caregiver.id, patient.id]);
+        return [this.grant ? [{ id: 9 }] : [], undefined];
+      }
+      if (sql.includes("FROM activities WHERE user_id=?")) {
+        assert.equal(values[0], patient.id);
+        assert.match(sql, /type IN/);
+        assert.match(sql, /DOSE_TAKEN/);
+        assert.doesNotMatch(sql, /AI_HEALTH_ASSISTANCE/);
+        return [[{ type: "DOSE_TAKEN", message: "Dose recorded" }], undefined];
+      }
+      return super.query(sql, values);
+    }
+  }
+  const db = new SharedActivityDb();
+  const { accessToken } = await login(db, caregiver.email);
+  const request = () => authorized("/api/activities/recent/1?limit=10", accessToken);
+  assert.equal((await worker.fetch(request(), env(db))).status, 403);
+  db.grant = true;
+  const response = await worker.fetch(request(), env(db));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), [{ type: "DOSE_TAKEN", message: "Dose recorded" }]);
+});
+
+test("health report includes owned water entries and daily goal completion", async () => {
+  const db = new RouteDbAdapter();
+  const date = utcDateOffset(-2);
+  db.reportWaterGoal = 1800;
+  db.reportWaterEntries = [
+    { id: 1, local_date: date, amount_ml: 1000, logged_at: `${date}T09:00:00.000Z` },
+    { id: 2, local_date: date, amount_ml: 900, logged_at: `${date}T11:00:00.000Z` }
+  ];
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized(`/api/health-reports?from=${utcDateOffset(-3)}&to=${utcDateOffset(0)}`, accessToken), env(db));
+  assert.equal(response.status, 200);
+  const report = await response.json() as any;
+  assert.equal(report.water.totalMl, 1900);
+  assert.equal(report.water.daysGoalReached, 1);
+  assert.deepEqual(report.water.daily, [{ date, amountMl: 1900, goalPercentage: 105.6 }]);
+  assert.equal(report.water.entries.length, 2);
+  assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM water_intake_entries WHERE user_id=?") && values[0] === patient.id));
 });
 
 test("patient caregiver invitation requires explicit consent and binds ownership to the authenticated patient", async () => {

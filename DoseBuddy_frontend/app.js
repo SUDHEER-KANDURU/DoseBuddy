@@ -364,6 +364,67 @@ async function showDoseBuddySystemNotification(title, options = {}) {
 }
 let weeklyChart = null;
 
+// A caregiver's email field is a legacy hint, never proof of access. Resolve
+// the patient from active, patient-approved relationships on every view load.
+let dashboardPatientContext = null;
+let pendingCaregiverInvitations = 0;
+let _activityRenderId = 0;
+async function resolveDashboardPatient() {
+    if (!currentUser) return null;
+    const accountId = currentUser.id;
+    if (currentUser.role?.toUpperCase() !== "CAREGIVER") {
+        dashboardPatientContext = { id: Number(currentUser.id), viewMedicationSchedule: true, viewAdherenceHistory: true };
+        return dashboardPatientContext;
+    }
+    const response = await authFetch(`${API_BASE}/caregiver/patients`);
+    if (currentUser?.id !== accountId) return null;
+    if (!response.ok) throw new Error("Could not check patient sharing. Please try again.");
+    const patients = await response.json();
+    const available = Array.isArray(patients) ? patients.filter(p => Number.isSafeInteger(Number(p.patientId)) && Number(p.patientId) > 0) : [];
+    const key = `dosebuddy.selectedPatient.${accountId}`;
+    const savedId = Number(localStorage.getItem(key));
+    const selected = available.find(p => Number(p.patientId) === savedId) || available[0] || null;
+    pendingCaregiverInvitations = 0;
+    if (!selected) {
+        const invitations = await authFetch(`${API_BASE}/caregiver/invitations`);
+        if (currentUser?.id !== accountId) return null;
+        if (invitations.ok) {
+            const pending = await invitations.json();
+            pendingCaregiverInvitations = Array.isArray(pending) ? pending.length : 0;
+        }
+    }
+    dashboardPatientContext = selected ? {
+        id: Number(selected.patientId), name: String(selected.patientName || "Patient"),
+        timeZone: String(selected.patientTimeZone || reminderZone()),
+        viewMedicationSchedule: Boolean(selected.viewMedicationSchedule),
+        viewAdherenceHistory: Boolean(selected.viewAdherenceHistory)
+    } : null;
+    const note = document.getElementById("caregiver-patient-note");
+    if (note) {
+        note.replaceChildren();
+        if (available.length > 1) {
+            const label = document.createElement("label");
+            label.textContent = "Patient: ";
+            const select = document.createElement("select");
+            select.setAttribute("aria-label", "Selected patient");
+            available.forEach(p => select.add(new Option(String(p.patientName || "Patient"), String(p.patientId))));
+            select.value = String(selected.patientId);
+            select.addEventListener("change", () => {
+                localStorage.setItem(key, select.value);
+                dashboardPatientContext = null;
+                medsCache = [];
+                medsCacheDate = null;
+                invalidateDataCache("/medications/", "/logs/", "/activities/", "/streaks/");
+                renderDashboard().catch(error => console.warn("Patient switch failed:", error));
+            });
+            label.append(select);
+            note.append(label);
+        } else note.textContent = selected ? `Patient: ${dashboardPatientContext.name}` :
+            pendingCaregiverInvitations ? "Patient invitation awaiting acceptance" : "No patient linked";
+    }
+    return dashboardPatientContext;
+}
+
 const ACTIVITY_TYPES = {
     MEDICINE_ADDED:        { icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>`, dot: "activity-dot-added",    badge: "badge-blue",   label: "Medicine Added"    },
     DOSE_TAKEN:            { icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>`, dot: "activity-dot-taken",    badge: "badge-green",  label: "Dose Taken"        },
@@ -396,28 +457,37 @@ function formatActivityTime(dateTimeStr) {
     return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function getActivityDateGroup(dateTimeStr) {
+function getActivityDateGroup(dateTimeStr, zone = reminderZone(), now = new Date()) {
     const d = new Date(dateTimeStr);
-    const today = new Date();
-    const yest = new Date();
-    yest.setDate(yest.getDate() - 1);
-
-    if (d.toDateString() === today.toDateString()) return "Today";
-    if (d.toDateString() === yest.toDateString()) return "Yesterday";
-    return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+    const today = reminderLocalParts(now, zone).date;
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+    const eventDate = reminderLocalParts(d, zone).date;
+    if (eventDate === today) return "Today";
+    if (eventDate === yesterday) return "Yesterday";
+    return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", timeZone: zone });
 }
 
-async function renderRecentActivity() {
+async function renderRecentActivity(context = null) {
     const container = document.getElementById("recent-activity-list");
     if (!container || !currentUser) return;
+    const renderId = ++_activityRenderId;
+    const accountId = currentUser.id;
 
     try {
-        const response = await authFetch(`${API_BASE}/activities/recent/${currentUser.id}?limit=10`);
+        const selected = context || await resolveDashboardPatient();
+        if (renderId !== _activityRenderId || currentUser?.id !== accountId) return;
+        if (!selected) {
+            container.textContent = "No patient activity is shared with this account yet.";
+            return;
+        }
+        const response = await authFetch(`${API_BASE}/activities/recent/${selected.id}?limit=10`);
         if (!response.ok) {
             throw new Error("Failed to fetch activities");
         }
 
         const activities = await response.json();
+        if (renderId !== _activityRenderId || currentUser?.id !== accountId ||
+            (currentUser.role?.toUpperCase() === "CAREGIVER" && dashboardPatientContext?.id !== selected.id)) return;
 
         if (!activities || activities.length === 0) {
             container.innerHTML = `
@@ -431,8 +501,10 @@ async function renderRecentActivity() {
         let lastGroup = null;
 
         activities.forEach(activity => {
-            const def = ACTIVITY_TYPES[activity.type] || ACTIVITY_TYPES.DOSE_TAKEN;
-            const group = getActivityDateGroup(activity.createdAt);
+            const def = ACTIVITY_TYPES[activity.type] || (String(activity.type || "").startsWith("AI_")
+                ? { ...ACTIVITY_TYPES.AI_MEDICINE_INFO, label: "AI Chat" }
+                : { ...ACTIVITY_TYPES.PROFILE_UPDATED, label: "Activity" });
+            const group = getActivityDateGroup(activity.createdAt, selected.timeZone || reminderZone());
 
             if (group !== lastGroup) {
                 html += `<div class="activity-date-group">${group}</div>`;
@@ -450,7 +522,7 @@ async function renderRecentActivity() {
                         <span class="activity-icon-svg" aria-hidden="true">${def.icon}</span>
                     </div>
                     <div class="activity-info">
-                        <div class="activity-name">${activity.message}</div>
+                        <div class="activity-name">${escapeHtml(String(activity.message || ""))}</div>
                         <div class="activity-meta">
                             <span class="activity-type-badge ${def.badge}">${def.label}</span>
                         </div>
@@ -479,6 +551,7 @@ async function renderRecentActivity() {
         });
 
     } catch (error) {
+        if (renderId !== _activityRenderId || currentUser?.id !== accountId) return;
         console.error("Error loading activities:", error);
         container.innerHTML = `
             <div class="activity-empty">
@@ -3084,12 +3157,17 @@ async function renderDashboard() {
     if (!currentUser) return;
     if (_timeZoneSyncPromise) await _timeZoneSyncPromise;
     if (!currentUser) return;
-    // Keep the streak card independent from reports/charts. A failure in an
-    // unrelated analytics request must not leave the dashboard's streak at its
-    // static zero placeholder. The cached GET is shared with renderReports().
-    renderStreakPanel().catch(error => console.warn("Streak panel load failed:", error));
-    refreshQuickSymptomSection();
-    waterTracker.load().catch(error => console.warn("Water card could not load", error));
+    const accountId = currentUser.id;
+    const caregiver = currentUser.role?.toUpperCase() === "CAREGIVER";
+    for (const id of ["water-card", "streak-main-card", "quick-symptom-recent"]) {
+        const card = document.getElementById(id);
+        if (card) card.hidden = caregiver;
+    }
+    if (!caregiver) {
+        renderStreakPanel().catch(error => console.warn("Streak panel load failed:", error));
+        refreshQuickSymptomSection();
+        waterTracker.load().catch(error => console.warn("Water card could not load", error));
+    }
     const renderId = ++_dashboardRenderId;
 
 
@@ -3106,25 +3184,46 @@ async function renderDashboard() {
     if (!dateElem || !tbody || !scheduleTable || !noMedsMsg) return false;
 
     const today = new Date();
-    const todayStr = reminderLocalParts(today, reminderZone()).date;
+    let todayStr = reminderLocalParts(today, reminderZone()).date;
 
 
-    let dashboardOwnerId = currentUser.id;
-    if (currentUser.role === "CAREGIVER") {
-        try {
-            const response = await authFetch(`${API_BASE}/caregiver/patients`);
-            const linked = response.ok ? await response.json() : [];
-            const patient = linked.find(item => Boolean(item.viewMedicationSchedule));
-            if (!patient) throw new Error("No patient has shared a medication schedule with this account yet.");
-            dashboardOwnerId = Number(patient.patientId);
-            const patientNote = document.getElementById("caregiver-patient-note");
-            if (patientNote) patientNote.textContent = `Patient: ${patient.patientName}`;
-        } catch (error) {
-            tbody.replaceChildren(); scheduleTable.style.display = "none"; noMedsMsg.style.display = "block";
-            noMedsMsg.textContent = error.message || "No linked patient schedule is available.";
-            return false;
+    let context;
+    try { context = await resolveDashboardPatient(); }
+    catch (error) {
+        tbody.replaceChildren(); scheduleTable.style.display = "none"; noMedsMsg.style.display = "block";
+        noMedsMsg.textContent = error.message || "Could not check patient sharing.";
+        return false;
+    }
+    if (renderId !== _dashboardRenderId || currentUser?.id !== accountId) return null;
+    if (caregiver && (!context || !context.viewMedicationSchedule)) {
+        tbody.replaceChildren(); scheduleTable.style.display = "none"; noMedsMsg.style.display = "block";
+        noMedsMsg.textContent = context
+            ? "This patient has not shared a medication schedule. Ask them to enable schedule access in Care & Safety."
+            : pendingCaregiverInvitations
+                ? "A patient invitation is pending. Open Care & Safety to review and accept it."
+                : "No patient is linked yet. The patient must invite you and you must accept the invitation in Care & Safety.";
+        for (const id of ["totalDoses", "takenDoses", "pendingDoses", "adherence"]) {
+            const el = document.getElementById(id); if (el) el.textContent = id === "adherence" ? "—" : "—";
         }
-    } else {
+        const activity = document.getElementById("recent-activity-list");
+        if (activity) activity.textContent = "No patient medication activity is shared with this account.";
+        if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
+        const empty = document.getElementById("reports-empty");
+        if (empty) { empty.style.display = "block"; empty.textContent = "Patient adherence has not been shared."; }
+        if (context?.viewAdherenceHistory) {
+            renderReports(undefined, context).catch(error => console.warn("Shared adherence could not load:", error));
+            renderRecentActivity(context);
+        }
+        return false;
+    }
+    const dashboardOwnerId = context.id;
+    if (caregiver && !context.viewAdherenceHistory) {
+        if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
+        const empty = document.getElementById("reports-empty");
+        if (empty) { empty.style.display = "block"; empty.textContent = "Patient adherence has not been shared."; }
+    }
+    todayStr = reminderLocalParts(today, context.timeZone || reminderZone()).date;
+    if (!caregiver) {
         const patientNote = document.getElementById("caregiver-patient-note");
         if (patientNote) patientNote.textContent = "";
     }
@@ -3141,10 +3240,10 @@ async function renderDashboard() {
             noMedsMsg.style.display = "none";
         }
         const [logsRes, medsRes] = await Promise.allSettled([
-            fetchJsonCached(`${API_BASE}/logs/today/${dashboardOwnerId}?date=${encodeURIComponent(todayStr)}`, 10000),
+            context.viewAdherenceHistory ? fetchJsonCached(`${API_BASE}/logs/today/${dashboardOwnerId}?date=${encodeURIComponent(todayStr)}`, 10000) : Promise.resolve([]),
             fetchJsonCached(`${medsUrl}?date=${encodeURIComponent(todayStr)}`, 30000)
         ]);
-        if (renderId !== _dashboardRenderId) return;
+        if (renderId !== _dashboardRenderId || currentUser?.id !== accountId) return;
 
 
         const todayLogs = (logsRes.status === "fulfilled" && Array.isArray(logsRes.value)) ? logsRes.value : [];
@@ -3179,9 +3278,9 @@ async function renderDashboard() {
             clearScheduledTimeouts();
 
             // Load peripheral widgets even when user has 0 scheduled medications
-            loadLatestBmi();
-            renderRecentActivity();
-            renderReports(logs).catch(e => console.warn("[Dashboard] weekly-chart renderReports error:", e));
+            if (!caregiver) loadLatestBmi();
+            renderRecentActivity(context);
+            if (context.viewAdherenceHistory) renderReports(logs, context).catch(e => console.warn("[Dashboard] weekly-chart renderReports error:", e));
             return true;
         }
 
@@ -3219,7 +3318,7 @@ async function renderDashboard() {
                 const displayTime = rawTime.substring(0, 5);
                 if (!displayTime) return;
                 const recordedStatus = getDoseStatus(
-                    currentUser.id,
+                    dashboardOwnerId,
                     med.id,
                     todayStr,
                     displayTime
@@ -3227,7 +3326,7 @@ async function renderDashboard() {
                 const doseLog = todayLogMap.get(`${Number(med.id)}_${displayTime}`) || null;
                 // Keep a patient-initiated snooze actionable until its own
                 // wake window ends; the server remains the final authority.
-                const doseStatus = doseStatusAtDeadline(recordedStatus, todayStr, displayTime, Date.now(), doseLog?.snooze_until);
+                const doseStatus = doseStatusAtDeadline(recordedStatus, todayStr, displayTime, Date.now(), doseLog?.snooze_until, context.timeZone || reminderZone());
                 if (doseStatus === "TAKEN")  takenDoses++;
                 if (doseStatus === "MISSED") missedDoses++;
                 if (doseStatus === "SKIPPED") skippedDoses++;
@@ -3248,8 +3347,11 @@ async function renderDashboard() {
                 const statusCell = document.createElement("td");
                 const statusSpan = document.createElement("span");
                 statusSpan.classList.add("status-pill");
-                const diff = (reminderInstant(todayStr, displayTime) - Date.now()) / 60000;
-                if (doseStatus === "TAKEN") {
+                const diff = (reminderInstant(todayStr, displayTime, context.timeZone || reminderZone()) - Date.now()) / 60000;
+                if (caregiver && !context.viewAdherenceHistory) {
+                    statusSpan.classList.add("status-pending");
+                    statusSpan.textContent = "Status not shared";
+                } else if (doseStatus === "TAKEN") {
                     statusSpan.classList.add("status-taken");
                     statusSpan.textContent = "Taken";
                 } else if (doseStatus === "SKIPPED") {
@@ -3308,6 +3410,11 @@ async function renderDashboard() {
                     missedBtn.className = "action-btn action-btn-disabled";
                     missedBtn.disabled = true;
                     actionWrapper.appendChild(missedBtn);
+                } else if (caregiver) {
+                    const viewLabel = document.createElement("span");
+                    viewLabel.className = "action-btn action-btn-disabled";
+                    viewLabel.textContent = "Patient controls dose";
+                    actionWrapper.appendChild(viewLabel);
                 } else {
                     // PENDING: Mark taken and a single dose-action menu.
                     const takeBtn = document.createElement("button");
@@ -3427,46 +3534,36 @@ async function renderDashboard() {
         const adherenceElem = document.getElementById("adherence");
 
         const pending = Math.max(0, totalDoses - takenDoses - missedDoses - skippedDoses);
-        const completedDoses = takenDoses + missedDoses;
+        const completedDoses = takenDoses + missedDoses + skippedDoses;
         const percent = completedDoses === 0 ? 0 : Math.round((takenDoses / completedDoses) * 100);
 
         if (statsElem && totalDoses > 0) {
             statsElem.textContent =
-                `Today: ${totalDoses} doses · ` +
-                `${takenDoses} taken · ${missedDoses > 0 ? missedDoses + " missed · " : ""}${skippedDoses > 0 ? skippedDoses + " skipped · " : ""}${pending} pending`;
+                caregiver && !context.viewAdherenceHistory ? `Today: ${totalDoses} scheduled doses · outcomes not shared` :
+                `Today: ${totalDoses} doses · ${takenDoses} taken · ${missedDoses > 0 ? missedDoses + " missed · " : ""}${skippedDoses > 0 ? skippedDoses + " skipped · " : ""}${pending} pending`;
         }
 
         if (totalElem)    totalElem.textContent    = totalDoses;
-        if (takenElem)    takenElem.textContent    = takenDoses;
-        if (pendingElem)  pendingElem.textContent  = pending;
-        if (adherenceElem) adherenceElem.textContent = percent + "%";
-        updateMissedDoseNotifications(meds, todayStr);
+        if (takenElem)    takenElem.textContent    = caregiver && !context.viewAdherenceHistory ? "—" : takenDoses;
+        if (pendingElem)  pendingElem.textContent  = caregiver && !context.viewAdherenceHistory ? "—" : pending;
+        if (adherenceElem) adherenceElem.textContent = caregiver && !context.viewAdherenceHistory ? "—" : percent + "%";
+        if (!caregiver) {
+            updateMissedDoseNotifications(meds, todayStr);
+            // Patient reminder jobs and push registration always belong to
+            // the signed-in patient, never a caregiver viewing a shared card.
+            _clearDoseTimers();
+            scheduleMedicineReminders();
+            checkReminders();
+            ensurePushSubscription();
+            logMissedDoseActivities(meds, todayStr);
+        }
 
+        if (!caregiver) loadLatestBmi();
 
-        // Clear any existing timers before scheduling new ones
-        _clearDoseTimers();
-
-        scheduleMedicineReminders();
-
-        // Also run checkReminders immediately to catch any existing missed doses
-        checkReminders();
-
-        // Reconfirm a previously granted push subscription during dashboard
-        // refreshes. The server may have deactivated an expired endpoint.
-        ensurePushSubscription();
-
-        // Fire-and-forget: this is a write-side-effect (marks past doses missed
-        // on the server).  It does NOT need to complete before the dashboard
-        // finishes rendering — removing the await cuts one full server RTT from
-        // every dashboard open.
-        logMissedDoseActivities(meds, todayStr);
-
-        loadLatestBmi();
-
-        renderRecentActivity();
+        renderRecentActivity(context);
         // renderReports() loads the streak once and updates both the visible
         // streak panel and Analytics from that same response.
-        renderReports(logs).catch(e => console.warn("[Dashboard] weekly-chart renderReports error:", e));
+        if (context.viewAdherenceHistory) renderReports(logs, context).catch(e => console.warn("[Dashboard] weekly-chart renderReports error:", e));
 
         // Report whether today's medications actually loaded. Callers (e.g. the
         // add-medicine flow) use this to avoid showing a successful-but-empty
@@ -3474,7 +3571,7 @@ async function renderDashboard() {
         return true;
     } catch (err) {
         console.error(err);
-        if (renderId !== _dashboardRenderId) return null;
+        if (renderId !== _dashboardRenderId || currentUser?.id !== accountId) return null;
         noMedsMsg.style.display = "block";
         noMedsMsg.textContent = "Could not load medicines from server.";
         scheduleTable.style.display = "none";
@@ -3575,6 +3672,7 @@ async function deleteMedication(medId) {
 async function renderHistory() {
     if (!currentUser) return;
     const renderId = ++_historyRenderId;
+    const accountId = currentUser.id;
 
     const tbody = document.getElementById("history-body");
     const empty = document.getElementById("history-empty");
@@ -3585,12 +3683,24 @@ async function renderHistory() {
     tbody.innerHTML = [1,2,3,4].map(() => `<tr class="schedule-skeleton"><td><span style="width:65%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:35%"></span></td><td><span style="width:40%"></span></td></tr>`).join("");
 
     try {
-        const userId = currentUser.id;
+        const context = await resolveDashboardPatient();
+        if (renderId !== _historyRenderId || currentUser?.id !== accountId) return;
+        if (!context || !context.viewAdherenceHistory) {
+            tbody.replaceChildren();
+            empty.querySelector(".history-empty-title").textContent = "History not shared";
+            empty.querySelector(".history-empty-sub").textContent = "The patient must invite you and share adherence history in Care & Safety.";
+            empty.style.display = "flex";
+            for (const id of ["hist-taken-count", "hist-missed-count", "hist-skipped-count", "hist-pending-count", "hist-adherence-pct"]) {
+                const item = document.getElementById(id); if (item) item.textContent = "—";
+            }
+            return;
+        }
+        const userId = context.id;
         // Counts are supplementary. A slow or failed stats request must not
         // keep the activity log in its loading state.
         void fetchJsonCached(`${API_BASE}/logs/adherence/stats/${userId}?days=0`, 10000)
             .then((historyStats) => {
-                if (renderId !== _historyRenderId) return;
+                if (renderId !== _historyRenderId || currentUser?.id !== accountId) return;
                 const takenCountEl = document.getElementById("hist-taken-count");
                 const missedCountEl = document.getElementById("hist-missed-count");
                 const skippedCountEl = document.getElementById("hist-skipped-count");
@@ -3607,7 +3717,7 @@ async function renderHistory() {
         const res = await authFetch(`${API_BASE}/logs/history/${userId}?page=0&size=100`);
         if (!res.ok) throw new Error("Failed to load history");
         const items = await res.json();
-        if (renderId !== _historyRenderId) return;
+        if (renderId !== _historyRenderId || currentUser?.id !== accountId) return;
         tbody.replaceChildren();
 
         // Do NOT overwrite the global logs[] here.  The global is the shared
@@ -3913,9 +4023,45 @@ function renderMissedMiniChart(labels, missedValues) {
     });
 }
 
-async function renderReports(preloadedHistory) {
+function adherenceSeries(days) {
+    const ordered = Array.isArray(days) ? days : [];
+    return {
+        labels: ordered.map(day => {
+            const date = String(day.date || "");
+            return /^\d{4}-\d{2}$/.test(date) ? date : date.slice(5, 10);
+        }),
+        taken: ordered.map(day => Number(day.takenCount ?? day.taken ?? 0)),
+        missed: ordered.map(day => Number(day.missedCount ?? day.missed ?? 0))
+    };
+}
+
+async function renderReports(preloadedHistory, preloadedContext) {
     if (!currentUser) return;
+    const accountId = currentUser.id;
+    const exportControls = document.getElementById("reports-export-controls");
+    if (exportControls) exportControls.style.display = currentUser.role?.toUpperCase() === "CAREGIVER" ? "none" : "";
     const renderId = ++_reportsRenderId;
+    let context;
+    try { context = preloadedContext || await resolveDashboardPatient(); }
+    catch (error) { console.warn("Could not check report access:", error); return; }
+    if (renderId !== _reportsRenderId || currentUser?.id !== accountId) return;
+    if (!context || !context.viewAdherenceHistory) {
+        const empty = document.getElementById("reports-empty-page");
+        if (empty) { empty.style.display = "flex"; empty.textContent = "This patient has not shared adherence history."; }
+        const dashboardEmpty = document.getElementById("reports-empty");
+        if (dashboardEmpty) { dashboardEmpty.style.display = "block"; dashboardEmpty.textContent = "Patient adherence is not shared."; }
+        if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
+        const reportChart = document.getElementById("weekly-chart-reports");
+        if (reportChart) Chart.getChart(reportChart)?.destroy();
+        for (const id of ["rpt-total-doses", "rpt-taken-doses", "rpt-missed-doses", "rpt-adherence",
+            "adash-dl-taken", "adash-dl-missed", "adash-dl-skipped", "adash-dl-pending"]) {
+            const item = document.getElementById(id); if (item) item.textContent = "—";
+        }
+        const records = document.getElementById("adash-health-records");
+        if (records) records.textContent = "No patient health data is shared with this account.";
+        return;
+    }
+    const reportOwnerId = context.id;
 
     // ── Determine the active period from the selected tab ─────────────────
     // adashCurrentPeriod is set by setupAnalyticsFilterTabs().
@@ -3943,61 +4089,57 @@ async function renderReports(preloadedHistory) {
     // network requests.
     let _rptStats  = undefined;  // adherence/stats response object
     let _rptStreak = undefined;  // recalculated streak DTO
+    let healthReport = null;
 
     try {
-        // FIX Issue 5 (History slowness) + Issue 8 (Weekly Adherence race condition):
-        // When called from renderDashboard(), the logs array is already populated
-        // and passed in as preloadedHistory. Reusing it eliminates:
-        //   1. The duplicate GET /logs/history fetch (saves one full RTT)
-        //   2. The race condition where renderReports fetches history before
-        //      missed-dose reconciliation has completed and history is current
-        //
-        // When called directly (tab navigation, period change, checkReminders),
-        // preloadedHistory is undefined so we fetch fresh data as before.
+        // The chart and cards use authoritative period summaries. Today's
+        // already-loaded logs are passed only to the additional Analytics cards.
         const statsApiDays = dashboardIsVisible ? 7 : (periodDays === 0 ? 0 : periodDays);
 
         const chartDays = dashboardIsVisible ? 7 : (periodDays === 0 ? 90 : periodDays);
-        const [dailySummary, stats] = await Promise.all([
-            fetchJsonCached(`${API_BASE}/logs/summary/${currentUser.id}?days=${chartDays}`, 10000),
-            fetchJsonCached(`${API_BASE}/logs/adherence/stats/${currentUser.id}?days=${statsApiDays}`, 10000)
-        ]);
-        if (renderId !== _reportsRenderId) return;
+        let dailySummary, stats;
+        if (reportsIsVisible && currentUser.role?.toUpperCase() !== "CAREGIVER") {
+            const to = reminderLocalParts(new Date(), reminderZone()).date;
+            const fromDate = new Date(`${to}T00:00:00Z`);
+            fromDate.setUTCDate(fromDate.getUTCDate() - Math.max(0, periodDays - 1));
+            const from = periodDays ? fromDate.toISOString().slice(0, 10) : "all";
+            const [reportData, fixedWindows] = await Promise.all([
+                fetchJsonCached(`${API_BASE}/health-reports?${new URLSearchParams({ from, to })}`, 10000),
+                fetchJsonCached(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=0`, 10000)
+            ]);
+            healthReport = reportData;
+            dailySummary = healthReport.dailyTrend || [];
+            const summary = healthReport.doseSummary || {};
+            const missedByMedicine = new Map();
+            for (const dose of healthReport.doseHistory || []) {
+                if (dose.status !== "MISSED") continue;
+                missedByMedicine.set(dose.medicationName, (missedByMedicine.get(dose.medicationName) || 0) + 1);
+            }
+            const mostMissed = [...missedByMedicine].sort((a, b) => b[1] - a[1])[0];
+            stats = {
+                takenDoses: summary.taken || 0, missedDoses: summary.missed || 0,
+                skipped: summary.skipped || 0, skippedDoses: summary.skipped || 0, pendingDoses: summary.pending || 0,
+                totalDoses: summary.scheduled || 0, adherencePercentage: summary.adherencePercentage || 0,
+                missedToday: fixedWindows.missedToday || 0,
+                missedThisWeek: fixedWindows.missedThisWeek || 0,
+                missedThisMonth: fixedWindows.missedThisMonth || 0,
+                mostMissedMedicine: mostMissed?.[0] || "—", mostMissedCount: mostMissed?.[1] || 0
+            };
+        } else {
+            [dailySummary, stats] = await Promise.all([
+                fetchJsonCached(`${API_BASE}/logs/summary/${reportOwnerId}?days=${chartDays}`, 10000),
+                fetchJsonCached(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=${statsApiDays}`, 10000)
+            ]);
+        }
+        if (renderId !== _reportsRenderId || currentUser?.id !== accountId) return;
         _rptStats = stats;
 
         // ── Build daily buckets for the chart ─────────────────────────────
         // Determine the date range to display
-        const today   = new Date();
-        today.setHours(0, 0, 0, 0);
-        const buckets = {}; // "YYYY-MM-DD" → { taken:0, missed:0 }
-        for (let i = chartDays - 1; i >= 0; i--) {
-            const d = new Date(today);
-            d.setDate(d.getDate() - i);
-            // Use local year/month/day — NOT toISOString() which returns UTC.
-            // In UTC+ timezones toISOString() at local midnight gives the previous
-            // calendar day, so bucket keys end up one day behind the local dates
-            // stored by the backend (which uses LocalDate = server local date).
-            // That mismatch causes every log whose local date > UTC date to be
-            // silently dropped by the "if (!buckets[dateKey]) return" guard,
-            // producing under-counts (e.g. 4 taken doses showing as 0 or 1).
-            const key = [
-                d.getFullYear(),
-                String(d.getMonth() + 1).padStart(2, "0"),
-                String(d.getDate()).padStart(2, "0")
-            ].join("-");
-            buckets[key] = { taken: 0, missed: 0 };
-        }
-
-        dailySummary.forEach(day => {
-            const dateKey = (day.date || "").substring(0, 10);
-            if (!buckets[dateKey]) return; // outside our display window
-            buckets[dateKey].taken = day.takenCount ?? day.taken ?? 0;
-            buckets[dateKey].missed = day.missedCount ?? day.missed ?? 0;
-        });
-
-        const sortedKeys   = Object.keys(buckets).sort();
-        const labels       = sortedKeys.map(k => k.substring(5)); // MM-DD
-        const takenValues  = sortedKeys.map(k => buckets[k].taken);
-        const missedValues = sortedKeys.map(k => buckets[k].missed);
+        // The API already returns one day per date in the patient's time zone.
+        // Building buckets from this device's clock shifted or discarded days
+        // when caregiver and patient were in different zones.
+        const { labels, taken: takenValues, missed: missedValues } = adherenceSeries(dailySummary);
         const hasData      = takenValues.some(v => v > 0) || missedValues.some(v => v > 0);
 
         // ── Dashboard mini chart (Weekly Adherence card on dashboard) ──────
@@ -4008,7 +4150,7 @@ async function renderReports(preloadedHistory) {
         if (dashboardIsVisible) {
             if (dashEmpty) {
                 dashEmpty.style.display = hasData ? "none" : "block";
-                if (!hasData) dashEmpty.textContent = "Chart will appear after you mark some doses as taken.";
+                if (!hasData) dashEmpty.textContent = "No taken or missed doses in this period.";
             }
             const isDark = document.body.classList.contains("dark-mode");
             const _chartTickColor = isDark ? "#a8a8a8" : "#8c8278";
@@ -4111,22 +4253,17 @@ async function renderReports(preloadedHistory) {
             });
         }
 
-        // ── Stat cards — calculated from the filtered client-side data ──────
-        // We compute totals directly from the filtered history so the numbers
-        // match the chart exactly for any period.
+        // The selected-period totals come from the same server summary as the
+        // daily trend, including skipped and still-pending scheduled doses.
         const filteredTaken  = stats.takenDoses || 0;
         const filteredMissed = stats.missedDoses || 0;
         const filteredTotal  = stats.totalDoses || 0;
         const filteredAdher  = stats.adherencePercentage || 0;
 
-        // FIX Issue 2: use the statsRes already fetched in parallel at the top
-        // of this function. The original code made a second sequential fetch
-        // here, doubling the network round-trips and causing the noticeable
-        // render delay.
+        // The stats response was fetched with the chart data above.
         try {
             if (stats) {
-                // Override totals with client-computed values so they always
-                // match the chart for the selected period.
+                // Keep the displayed period totals in sync with the chart.
                 const totalEl  = document.getElementById("rpt-total-doses");
                 const takenEl  = document.getElementById("rpt-taken-doses");
                 const missedEl = document.getElementById("rpt-missed-doses");
@@ -4199,7 +4336,7 @@ async function renderReports(preloadedHistory) {
         // Render streak analytics in reports and capture the recalculated
         // streak so we can pass it into renderAnalyticsDashboard() below,
         // avoiding the stale GET /streaks/{id} call that returns perfectDays=0.
-        _rptStreak = await renderReportsStreak();
+        _rptStreak = currentUser.role?.toUpperCase() === "CAREGIVER" ? null : await renderReportsStreak();
 
     } catch (err) {
         console.error("[renderReports]", err);
@@ -4224,7 +4361,8 @@ async function renderReports(preloadedHistory) {
     // renderAnalyticsDashboard falls back to its own fetch gracefully.
     if (reportsIsVisible) {
         const _medsForAnalytics = (medsCache && medsCache.length > 0) ? medsCache : undefined;
-        renderAnalyticsDashboard(_rptStats, _rptStreak, _medsForAnalytics, preloadedHistory);
+        void renderAnalyticsDashboard(_rptStats, _rptStreak, _medsForAnalytics, preloadedHistory, context, healthReport, renderId)
+            .catch(error => console.warn("Analytics details could not load:", error));
     }
 }
 
@@ -4265,17 +4403,25 @@ let _analyticsVitalsHistory = [];
  * @param {Array|undefined} preloadedTodayLogs - Already-fetched today's intake logs
  *     array. When provided, the duplicate GET /logs/today/{id} fetch is skipped.
  */
-async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preloadedMeds, preloadedTodayLogs) {
+async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preloadedMeds, preloadedTodayLogs, preloadedContext, healthReport, reportRenderId) {
     if (!currentUser) return;
-    const uid = currentUser.id;
+    const accountId = currentUser.id;
+    const context = preloadedContext || await resolveDashboardPatient();
+    if (!context || !context.viewAdherenceHistory || currentUser?.id !== accountId) return;
+    const uid = context.id;
+    const caregiver = currentUser.role?.toUpperCase() === "CAREGIVER";
+    for (const selector of [".adash-health-score-card", "#adash-current-bmi", "#adash-vitals-logged"]) {
+        const item = document.querySelector(selector);
+        const card = selector.startsWith("#") ? item?.closest(".adash-stat-card") : item;
+        if (card) card.style.display = caregiver ? "none" : "";
+    }
+    for (const id of ["adash-total-meds", "adash-active-meds", "adash-today-doses"]) {
+        const card = document.getElementById(id)?.closest(".adash-stat-card");
+        if (card) card.style.display = caregiver && !context.viewMedicationSchedule ? "none" : "";
+    }
 
     // Compute local date string the same way renderDashboard() does — avoids UTC mismatch.
-    const _analyticsToday = new Date();
-    const _analyticsTodayStr = [
-        _analyticsToday.getFullYear(),
-        String(_analyticsToday.getMonth() + 1).padStart(2, "0"),
-        String(_analyticsToday.getDate()).padStart(2, "0")
-    ].join("-");
+    const _analyticsTodayStr = reminderLocalParts(new Date(), context.timeZone || reminderZone()).date;
 
     // FIX Issue 3 & 4: When called from renderReports() → renderDashboard(),
     // medsCache is already populated with the definitive today's-medicines set.
@@ -4292,18 +4438,16 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     // Issue #10 fix: Caregivers see medicine data for their linked patient,
     // not for their own account.  Apply the same URL logic that renderDashboard()
     // uses so the Analytics medicine count and donut always match the dashboard.
-    const _analyticsMedsUrl = (currentUser.role === "CAREGIVER" && currentUser.patientEmail)
-        ? `${API_BASE}/medications/today-by-email/${encodeURIComponent(currentUser.patientEmail)}?date=${encodeURIComponent(_analyticsTodayStr)}`
-        : `${API_BASE}/medications/today/${uid}?date=${encodeURIComponent(_analyticsTodayStr)}`;
+    const _analyticsMedsUrl = `${API_BASE}/medications/today/${uid}?date=${encodeURIComponent(_analyticsTodayStr)}`;
 
     // When called from renderReports(), stats and streak are already available.
     // Skip those two fetches to avoid duplicate network requests and stat-card
     // overwrites.  For the remaining four endpoints fire them in parallel as before.
     const parallelFetches = [
-        needMeds ? authFetch(_analyticsMedsUrl) : Promise.resolve(null),
+        needMeds && context.viewMedicationSchedule ? authFetch(_analyticsMedsUrl) : Promise.resolve(null),
         needTodayLogs ? fetchJsonCached(`${API_BASE}/logs/today/${uid}?date=${encodeURIComponent(_analyticsTodayStr)}`, 10000).catch(() => null) : Promise.resolve(null),
-        fetchJsonCached(`${API_BASE}/bmi/recent/${uid}?limit=100`, 10000).catch(() => null),
-        fetchJsonCached(`${API_BASE}/vitals/recent/${uid}?limit=100`, 10000).catch(() => null)
+        caregiver ? Promise.resolve(null) : fetchJsonCached(`${API_BASE}/bmi/recent/${uid}?limit=100`, 10000).catch(() => null),
+        caregiver ? Promise.resolve(null) : fetchJsonCached(`${API_BASE}/vitals/recent/${uid}?limit=100`, 10000).catch(() => null)
     ];
 
     const [
@@ -4324,13 +4468,13 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
         // Both needed — fetch in parallel
         [statsResult, streakResult] = await Promise.all([
             authFetch(`${API_BASE}/logs/adherence/stats/${uid}`),
-            authFetch(`${API_BASE}/streaks/recalculate/${uid}`, { method: "POST" })
+            caregiver ? Promise.resolve(null) : fetchJsonCached(`${API_BASE}/streaks/${uid}`, 10000).then(data => ({ ok: true, json: async () => data }))
         ]);
     } else if (needStats) {
         statsResult  = await authFetch(`${API_BASE}/logs/adherence/stats/${uid}`);
     } else if (needStreak) {
         // Use the recalculate endpoint so perfectDaysThisWeek/Month are correct.
-        streakResult = await authFetch(`${API_BASE}/streaks/recalculate/${uid}`, { method: "POST" });
+        streakResult = caregiver ? null : await fetchJsonCached(`${API_BASE}/streaks/${uid}`, 10000).then(data => ({ ok: true, json: async () => data }));
     }
 
     // Helper: safely extract JSON from a fetch response
@@ -4371,6 +4515,9 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     // Use preloaded values when available; otherwise parse the fetched responses.
     const stats  = preloadedStats  !== undefined ? preloadedStats  : await safeJson(statsResult,  {});
     const streak = preloadedStreak !== undefined ? preloadedStreak : await safeJson(streakResult, {});
+    if (currentUser?.id !== accountId) return;
+    if (reportRenderId !== undefined && reportRenderId !== _reportsRenderId) return;
+    if (caregiver && dashboardPatientContext?.id !== uid) return;
 
     // ── 1. Stat cards ──────────────────────────────────────────────────────
     // Each render step is individually guarded so one DOM error can't
@@ -4380,7 +4527,7 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     // renderReports() already wrote into rpt-taken-doses / rpt-missed-doses /
     // rpt-adherence.
     const _skipRptCards = preloadedStats !== undefined;
-    try { adashRenderStatCards(meds, stats, todayLogs, bmiHistory, vitalsHist, _skipRptCards); }
+    try { adashRenderStatCards(meds, stats, todayLogs, bmiHistory, vitalsHist, _skipRptCards, _analyticsTodayStr); }
     catch (e) { console.warn("[Analytics] stat cards error:", e); }
 
     // ── 2. Health Score ────────────────────────────────────────────────────
@@ -4402,8 +4549,65 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     // ── 6. AI Health Insights — runs independently, never blocks steps 1-5 ─
     // adashRenderAiInsights is async and has its own full try/catch with
     // rule-based fallback.  We intentionally do not await it here.
-    try { adashRenderAiInsights(stats, bmiHistory, vitalsHist, streak); }
-    catch (e) { console.warn("[Analytics] AI insights launch error:", e); }
+    if (caregiver) {
+        const grid = document.getElementById("adash-ai-grid");
+        if (grid) grid.textContent = "Personal health insights are available only in the patient's account.";
+    } else {
+        try { adashRenderAiInsights(stats, bmiHistory, vitalsHist, streak); }
+        catch (e) { console.warn("[Analytics] AI insights launch error:", e); }
+    }
+
+    renderAnalyticsHealthRecords(healthReport, caregiver);
+}
+
+function renderAnalyticsHealthRecords(report, caregiver) {
+    const root = document.getElementById("adash-health-records");
+    if (!root) return;
+    root.replaceChildren();
+    if (caregiver) {
+        root.textContent = "Symptoms and water intake remain private to the patient. The patient can share a doctor report directly.";
+        return;
+    }
+    if (!report) {
+        root.textContent = "Health records are unavailable for this period. Try again.";
+        return;
+    }
+    const createCard = (title, summary, rows, empty) => {
+        const card = document.createElement("section");
+        card.className = "card adash-health-record-card";
+        const heading = document.createElement("h3");
+        heading.className = "card-title";
+        heading.textContent = title;
+        const info = document.createElement("p");
+        info.className = "card-subtitle";
+        info.textContent = summary;
+        card.append(heading, info);
+        if (!rows.length) {
+            const note = document.createElement("p"); note.textContent = empty; card.append(note);
+        } else {
+            const list = document.createElement("ul");
+            rows.slice(-7).forEach(text => { const item = document.createElement("li"); item.textContent = text; list.append(item); });
+            card.append(list);
+        }
+        root.append(card);
+    };
+    const symptoms = report.symptoms || [];
+    const symptomCounts = new Map();
+    for (const entry of symptoms) {
+        const name = String(entry.symptom || "Unspecified symptom");
+        symptomCounts.set(name, (symptomCounts.get(name) || 0) + 1);
+    }
+    const mostFrequent = [...symptomCounts].sort((a, b) => b[1] - a[1])[0];
+    const symptomSummary = `${symptoms.length} record${symptoms.length === 1 ? "" : "s"} in this period` +
+        (mostFrequent ? ` · Most frequent: ${mostFrequent[0]} (${mostFrequent[1]})` : "");
+    createCard("Recorded symptoms", symptomSummary,
+        symptoms.map(item => `${doctorReportDateTime(item.onsetAt, report.todayTimeZone)} · ${item.symptom} · severity ${item.severity ?? "not recorded"}`),
+        "No symptoms recorded in this period.");
+    const water = report.water || { totalMl: 0, daily: [], entries: [] };
+    createCard("Water intake", `${water.totalMl || 0} ml in this period · current daily goal ${water.goalMl == null ? "not set" : `${water.goalMl} ml`}` +
+        (water.daysGoalReached == null ? "" : ` · Goal reached on ${water.daysGoalReached} day${water.daysGoalReached === 1 ? "" : "s"}`),
+        (water.daily || []).map(day => `${day.date} · ${day.amountMl} ml${day.goalPercentage == null ? "" : ` · ${day.goalPercentage}% of goal`}`),
+        "No water intake recorded in this period.");
 }
 
 // ── 1. Stat Cards ─────────────────────────────────────────────────────────────
@@ -4413,7 +4617,7 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
  *   renderReports() which writes period-filtered values; overwriting them
  *   here with all-time backend stats would break the period filter UI.
  */
-function adashRenderStatCards(meds, stats, todayLogs, bmiHistory, vitalsHist, skipReportCards) {
+function adashRenderStatCards(meds, stats, todayLogs, bmiHistory, vitalsHist, skipReportCards, patientToday) {
     // Medications
     const totalMeds = meds.length;
 
@@ -4422,17 +4626,12 @@ function adashRenderStatCards(meds, stats, todayLogs, bmiHistory, vitalsHist, sk
     // so every med in this array should technically be active.  We re-check
     // client-side using the same inclusive logic so the count is accurate even
     // if the array was sourced from a slightly stale cache.
-    const _now      = new Date();
-    const todayStr  = [
-        _now.getFullYear(),
-        String(_now.getMonth() + 1).padStart(2, "0"),
-        String(_now.getDate()).padStart(2, "0")
-    ].join("-"); // local "YYYY-MM-DD"
+    const todayStr = patientToday || reminderLocalParts(new Date(), reminderZone()).date;
     const activeMeds = meds.filter(m => isMedicationActiveToday(m, todayStr)).length;
 
     setText("adash-total-meds", totalMeds);
     setText("adash-active-meds", activeMeds);
-    setText("adash-total-meds-sub", "All time");
+    setText("adash-total-meds-sub", "Scheduled today");
     setText("adash-active-meds-sub", "Currently taking");
 
     // Doses
@@ -5530,15 +5729,15 @@ function _updateDashboardStatusCell(medId, timeStr, newStatus) {
 // Grace period before a dose is considered missed:
 const MISSED_GRACE_MIN = 60;  // one-hour deadline for each scheduled occurrence
 
-function doseDeadlineMs(date, time, snoozeUntil = null) {
-    const scheduledAt = reminderInstant(date, time);
+function doseDeadlineMs(date, time, snoozeUntil = null, zone = reminderZone()) {
+    const scheduledAt = reminderInstant(date, time, zone);
     const wake = snoozeUntil ? Date.parse(snoozeUntil) : NaN;
     return Math.max(scheduledAt, Number.isFinite(wake) ? wake : scheduledAt) + MISSED_GRACE_MIN * 60_000;
 }
 
-function doseStatusAtDeadline(recordedStatus, date, time, nowMs = Date.now(), snoozeUntil = null) {
+function doseStatusAtDeadline(recordedStatus, date, time, nowMs = Date.now(), snoozeUntil = null, zone = reminderZone()) {
     if (recordedStatus !== "PENDING") return recordedStatus;
-    const deadline = doseDeadlineMs(date, time, snoozeUntil);
+    const deadline = doseDeadlineMs(date, time, snoozeUntil, zone);
     return Number.isFinite(deadline) && nowMs >= deadline
         ? "MISSED" : recordedStatus;
 }
@@ -5926,6 +6125,7 @@ const aiConversationState = {
     state: {},
     history: []
 };
+let aiConversationGeneration = 0;
 let aiViewportObserverBound = false;
 let activeQuestionOptions = null;
 
@@ -6133,6 +6333,8 @@ function loadAiConversationLocally() {
         const chatMessages = document.getElementById("ai-chat-messages");
         if (chatMessages && data.html) {
             chatMessages.innerHTML = data.html;
+            chatMessages.querySelectorAll(".ai-chat-thinking").forEach(node => node.remove());
+            aiConversationState.isProcessing = false;
             scrollChatToBottom(chatMessages, true);
             wireStarterPrompts();
         }
@@ -6234,6 +6436,7 @@ function syncChatInputHeight() {
 
 // Reset the chat back to a fresh conversation and restore the welcome screen.
 function startNewConversation() {
+    aiConversationGeneration++;
     const chatMessages = document.getElementById("ai-chat-messages");
     const chatInput = document.getElementById("ai-chat-input");
     const emergencyPanel = document.getElementById("ai-emergency-panel");
@@ -6422,6 +6625,7 @@ async function sendChatMessage(overrideMessage) {
 
     const message = (isOverride ? overrideMessage : (chatInput ? chatInput.value : "")).trim();
     if (!message || aiConversationState.isProcessing) return;
+    const requestGeneration = aiConversationGeneration;
 
     aiConversationState.isProcessing = true;
     updateSendButton();
@@ -6478,6 +6682,7 @@ async function sendChatMessage(overrideMessage) {
         // (a real answer or a recoverable error) instead of the browser aborting
         // at the 15s authFetch default and masking the real failure.
         const emergencyLocation = await availableEmergencyLocation(message);
+        if (requestGeneration !== aiConversationGeneration) return;
         const response = await authFetch(`${API_BASE}/ai/chat`, {
             timeout: 30000,
             method: "POST",
@@ -6496,11 +6701,13 @@ async function sendChatMessage(overrideMessage) {
         }
 
         const data = await response.json();
+        if (requestGeneration !== aiConversationGeneration) return;
 
         if (!data.success) {
             // Surface the backend's recoverable error verbatim instead of the
             // generic catch fallback, so a provider failure / timeout / auth
             // message from the Worker reaches the user without fabrication.
+            hideChatThinking();
             addChatMessage("assistant", data.error || "The assistant could not respond right now. Please try again.", "error");
             return;
         }
@@ -6522,7 +6729,9 @@ async function sendChatMessage(overrideMessage) {
         saveAiConversationLocally();
 
     } catch (error) {
+        if (requestGeneration !== aiConversationGeneration) return;
         console.error("AI chat error:", error);
+        hideChatThinking();
 
         let errorMessage = "I'm having trouble right now. Please try again in a moment.";
 
@@ -6543,13 +6752,19 @@ async function sendChatMessage(overrideMessage) {
         addChatMessage("assistant", errorMessage, "error");
         addRetryButton(message);
     } finally {
-        hideChatThinking();
-        aiConversationState.isProcessing = false;
-        updateSendButton();
+        if (requestGeneration === aiConversationGeneration) {
+            hideChatThinking();
+            aiConversationState.isProcessing = false;
+            updateSendButton();
+        }
     }
 }
 
 function handleAiResponse(data) {
+    // Replace the pending row before appending the answer. Leaving removal to
+    // the request's finally block briefly displays two assistant avatars and
+    // can preserve the dots above a completed answer on slow mobile devices.
+    hideChatThinking();
     if (data.riskSignal?.level === "POSSIBLE_EMERGENCY" || data.messageType === "URGENT_WARNING") {
         showEmergencyAssistance(data.emergencyAlert);
     }
@@ -7039,6 +7254,8 @@ async function switchConversation(conversationId) {
         if (chatInput) chatInput.focus();
         return;
     }
+    const generation = ++aiConversationGeneration;
+    aiConversationState.isProcessing = false;
     try {
         closePastChatsModal();
         showChatThinking();
@@ -7057,6 +7274,7 @@ async function switchConversation(conversationId) {
         }
 
         let localHtml = "";
+        if (generation !== aiConversationGeneration) return;
         if (!conv) {
             const localSaved = localStorage.getItem(getAiConversationDetailKey(conversationId));
             if (localSaved) {
@@ -7091,8 +7309,7 @@ async function switchConversation(conversationId) {
             chatMessages.innerHTML = "";
             if (localHtml) {
                 chatMessages.innerHTML = localHtml;
-                const lingering = chatMessages.querySelector(".ai-chat-thinking");
-                if (lingering) lingering.remove();
+                chatMessages.querySelectorAll(".ai-chat-thinking").forEach(node => node.remove());
             } else if (Array.isArray(conv.messages)) {
                 conv.messages.forEach(m => {
                     addChatMessage(m.role, m.content);
@@ -7107,7 +7324,7 @@ async function switchConversation(conversationId) {
         console.error("Failed to load conversation details:", err);
         showToast("Could not load selected conversation", "error");
     } finally {
-        hideChatThinking();
+        if (generation === aiConversationGeneration) hideChatThinking();
     }
 }
 
@@ -7289,6 +7506,8 @@ async function sendOptionSelection(value) {
         return;
     }
 
+    const requestGeneration = aiConversationGeneration;
+
     aiConversationState.isProcessing = true;
     updateSendButton();
 
@@ -7310,6 +7529,7 @@ async function sendOptionSelection(value) {
 
     try {
         const emergencyLocation = await availableEmergencyLocation(String(value));
+        if (requestGeneration !== aiConversationGeneration) return false;
         const response = await authFetch(`${API_BASE}/ai/chat`, {
             timeout: 30000,
             method: "POST",
@@ -7329,6 +7549,7 @@ async function sendOptionSelection(value) {
         }
 
         const data = await response.json();
+        if (requestGeneration !== aiConversationGeneration) return false;
 
         if (!data.success) {
             throw new Error(data.error || "Unknown error");
@@ -7353,7 +7574,9 @@ async function sendOptionSelection(value) {
         return true;
 
     } catch (error) {
+        if (requestGeneration !== aiConversationGeneration) return false;
         console.error("Option selection error:", error);
+        hideChatThinking();
 
         let errorMessage = "I'm having trouble processing your selection. Please try again.";
 
@@ -7366,9 +7589,11 @@ async function sendOptionSelection(value) {
         addChatMessage("assistant", errorMessage, "error");
         return false;
     } finally {
-        hideChatThinking();
-        aiConversationState.isProcessing = false;
-        updateSendButton();
+        if (requestGeneration === aiConversationGeneration) {
+            hideChatThinking();
+            aiConversationState.isProcessing = false;
+            updateSendButton();
+        }
     }
 }
 
@@ -12544,6 +12769,7 @@ function doctorLocalDateString(date) {
 
 async function prepareDoctorHealthReport() {
     if (!currentUser) throw new Error("Please sign in to generate a report.");
+    if (currentUser.role?.toUpperCase() !== "PATIENT") throw new Error("Doctor health reports are prepared by the patient from their own account.");
     const range = doctorReportRange(), sections = doctorReportSections();
     if (!Object.values(sections).some(Boolean)) throw new Error("Select at least one section to include.");
     const requestId = ++doctorReportRequest;
@@ -12585,7 +12811,7 @@ function normalizeDoctorHealthReport(source) {
             medications:(source.medications||[]).map(m=>({...m,schedule:m.schedule||m.times||[]})),
             doseSummary:source.doseSummary||{},trendGranularity:source.trendGranularity||"day",dailyTrend:(source.dailyTrend||[]).map(d=>({...d,pending:d.pending??Math.max(0,(d.scheduled||0)-(d.taken||0)-(d.skipped||0)-(d.missed||0))})),
             doseHistory:source.doseHistory||[],todayDate:source.todayDate,todayTimeZone:source.todayTimeZone,todayMedicines:source.todayMedicines||[],
-            symptoms:source.symptoms||[],vitals:source.vitals||[],bmi:source.bmi||[],
+            symptoms:source.symptoms||[],water:source.water||{goalMl:null,totalMl:0,daily:[],entries:[]},vitals:source.vitals||[],bmi:source.bmi||[],
             dataNotes:source.dataNotes||[],disclaimer:source.disclaimer||"This report summarizes information recorded by the user in DoseBuddy. It is intended to support discussions with healthcare professionals and is not a medical diagnosis."
         };
     }
@@ -12600,6 +12826,7 @@ function normalizeDoctorHealthReport(source) {
         doseSummary:{scheduled:doses.scheduled||0,taken:doses.taken||0,skipped:doses.skipped||0,missed:doses.missed||0,pending:doses.pending||0,adherencePercentage:doses.adherencePercentage||0},
         dailyTrend:(doses.daily||[]).map(d=>({date:d.date,scheduled:d.scheduled||0,taken:d.taken||0,skipped:d.skipped||0,missed:d.missed||0,pending:Math.max(0,(d.scheduled||0)-(d.taken||0)-(d.skipped||0)-(d.missed||0))})),
         doseHistory:source.doseHistory||[],
+        symptoms:source.symptoms||[],water:source.water||{goalMl:null,totalMl:0,daily:[],entries:[]},
         vitals:(source.vitals||[]).map(v=>({recordedAt:v.recordedAt,bpSystolic:v.bpSystolic,bpDiastolic:v.bpDiastolic,bloodSugar:v.bloodSugar,weightKg:v.weight,heartRate:v.heartRate,temperatureC:v.temperature,notes:v.notes})),
         bmi:(source.bmi||[]).map(b=>({recordedAt:b.createdAt,bmi:b.bmiValue,category:b.bmiCategory,heightCm:b.height,weightKg:b.weight})),
         dataNotes:source.dataNotes||[],disclaimer:"This report summarizes information recorded by the user in DoseBuddy. It is intended to support discussions with healthcare professionals and is not a medical diagnosis."
@@ -12633,6 +12860,9 @@ function renderDoctorHealthReportPreview(report) {
         (report.dailyTrend||[]).forEach(day=>{const item=document.createElement("div");item.className="doctor-preview-chart-item";const bar=document.createElement("span");bar.className="doctor-preview-chart-bar";bar.style.height=`${Math.max(3,Math.round(48*(day.scheduled?day.taken/day.scheduled:0)))}px`;bar.title=`${day.date}: ${day.taken} taken of ${day.scheduled} scheduled`;const label=document.createElement("small");label.textContent=String(day.date).slice(5);item.append(bar,label);chart.append(item);});root.append(chart);}
     if(s.history)root.append(doctorPreviewTable("Dose history",["Date","Time","Medicine","Dosage","Status"],(report.doseHistory||[]).map(x=>[x.date,x.time,x.medicationName,x.dosage,x.status])));
     if(s.symptoms)root.append(doctorPreviewTable("Recorded symptoms",["Onset","Symptom","Severity (0–10)","Notes"],(report.symptoms||[]).map(x=>[doctorReportDateTime(x.onsetAt,report.todayTimeZone),x.symptom,x.severity,x.notes])));
+    if(s.water){const water=report.water||{};const summary=document.createElement("p");summary.className="doctor-preview-stats";summary.textContent=`Water consumed: ${water.totalMl??0} ml · Current daily goal: ${water.goalMl==null?"Not set":`${water.goalMl} ml`} · Days goal reached: ${water.daysGoalReached??"Unknown"}`;root.append(summary);
+        root.append(doctorPreviewTable("Daily water intake",["Date","Consumed","Goal completion"],(water.daily||[]).map(day=>[day.date,`${day.amountMl} ml`,day.goalPercentage==null?"—":`${day.goalPercentage}%`]),"No water intake recorded in this period."));
+        root.append(doctorPreviewTable("Water entries",["Logged","Amount"],(water.entries||[]).map(entry=>[doctorReportDateTime(entry.loggedAt,report.todayTimeZone),`${entry.amountMl} ml`]),"No water entries recorded in this period."));}
     if(s.vitals){root.append(doctorPreviewTable("Vitals",["Recorded","Blood pressure","Glucose","Weight","Heart rate","Temperature","Notes"],(report.vitals||[]).map(x=>[doctorReportDateTime(x.recordedAt,report.todayTimeZone),x.bpSystolic==null?"":`${x.bpSystolic}/${x.bpDiastolic??"—"} mmHg`,x.bloodSugar==null?"":`${x.bloodSugar} mg/dL`,x.weightKg==null?"":`${x.weightKg} kg`,x.heartRate==null?"":`${x.heartRate} bpm`,x.temperatureC==null?"":`${x.temperatureC} °C`,x.notes])));
         root.append(doctorPreviewTable("BMI records",["Recorded","BMI","Category","Height","Weight"],(report.bmi||[]).map(x=>[doctorReportDateTime(x.recordedAt,report.todayTimeZone),x.bmi,x.category,x.heightCm==null?"":`${x.heightCm} cm`,x.weightKg==null?"":`${x.weightKg} kg`])));}
     const notes=document.createElement("p");notes.className="doctor-preview-muted";notes.textContent=(report.dataNotes||[]).join(" ");root.append(notes);
@@ -12659,6 +12889,9 @@ function buildDoctorHealthReportPdf(report) {
     if(s.trends){section(report.trendGranularity==="month"?"Monthly adherence trend":"Daily adherence trend",55);const trend=report.dailyTrend||[];if(trend.length){const chartLeft=20,chartWidth=W-40,barGap=chartWidth/trend.length,maximum=Math.max(1,...trend.map(x=>x.scheduled||0));trend.forEach((day,index)=>{const x=chartLeft+index*barGap+1,bh=30*(day.taken||0)/maximum;doc.setFillColor(...PDF_BRAND);doc.rect(x,y+32-bh,Math.max(1,barGap-2),bh,"F");if(trend.length<=14){doc.setFontSize(5.5);doc.setTextColor(...PDF_MUTED);doc.text(String(day.date).slice(5),x,y+36,{angle:45});}});doc.setFontSize(7);doc.setTextColor(...PDF_DARK);doc.text("Taken doses (bar height relative to scheduled doses)",20,y+44);y+=50;}else{doc.setFontSize(8);doc.text("No scheduled doses in this period.",14,y+4);y+=10;}}
     if(s.history)table("Dose history",["Date","Time","Medicine","Dosage","Status"],(report.doseHistory||[]).map(x=>[x.date,x.time,x.medicationName,x.dosage||"—",x.status]));
     if(s.symptoms)table("Recorded symptoms",["Onset","Symptom","Severity (0–10)","Notes"],(report.symptoms||[]).map(x=>[doctorReportDateTime(x.onsetAt,report.todayTimeZone),x.symptom,x.severity??"—",x.notes||"—"]));
+    if(s.water){const water=report.water||{};section("Water intake");y=pdfInfoRow(doc,y,"Consumed",`${water.totalMl??0} ml`);y=pdfInfoRow(doc,y,"Current daily goal",water.goalMl==null?"Not set":`${water.goalMl} ml`);y=pdfInfoRow(doc,y,"Days goal reached",water.daysGoalReached??"Unknown");
+        table("Daily water intake",["Date","Consumed","Goal completion"],(water.daily||[]).map(day=>[day.date,`${day.amountMl} ml`,day.goalPercentage==null?"—":`${day.goalPercentage}%`]));
+        table("Water entries",["Logged","Amount"],(water.entries||[]).map(entry=>[doctorReportDateTime(entry.loggedAt,report.todayTimeZone),`${entry.amountMl} ml`]));}
     if(s.vitals){table("Vitals",["Recorded","BP (mmHg)","Glucose","Weight","Heart rate","Temp"],(report.vitals||[]).map(x=>[doctorReportDateTime(x.recordedAt,report.todayTimeZone),x.bpSystolic==null?"—":`${x.bpSystolic}/${x.bpDiastolic??"—"}`,x.bloodSugar==null?"—":`${x.bloodSugar} mg/dL`,x.weightKg==null?"—":`${x.weightKg} kg`,x.heartRate==null?"—":`${x.heartRate} bpm`,x.temperatureC==null?"—":`${x.temperatureC} °C`]));
         table("BMI records",["Recorded","BMI","Category","Height","Weight"],(report.bmi||[]).map(x=>[doctorReportDateTime(x.recordedAt,report.todayTimeZone),x.bmi??"—",x.category||"—",x.heightCm==null?"—":`${x.heightCm} cm`,x.weightKg==null?"—":`${x.weightKg} kg`]));}
     section("Notes");doc.setFontSize(8);doc.setTextColor(...PDF_DARK);(report.dataNotes||[]).forEach(n=>{if(y>275){doc.addPage();y=pdfHeader(doc,"Health Report (continued)",`Period: ${report.from} to ${report.to}`);}const lines=doc.splitTextToSize(`• ${n}`,W-28);doc.text(lines,14,y);y+=lines.length*4+2;});
