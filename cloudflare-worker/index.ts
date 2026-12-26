@@ -219,6 +219,40 @@ async function accessible(
   finally { if (db) try { await db.end(); } catch {} }
 }
 
+// Archived dose actions survive medicine deletion and time-zone edits. Fetch
+// them with a fixed number of queries, prefer the latest occurrence snapshot for
+// a slot, and omit a snapshot when the live intake log owns that same slot.
+async function archivedAdherenceRows(env: Env, userId: number, from?: string, to?: string): Promise<Json[]> {
+  const range = from && to ? " AND h.local_date BETWEEN ? AND ?" : "";
+  const values = from && to ? [userId, from, to] : [userId];
+  const liveSlot = `NOT EXISTS (SELECT 1 FROM intake_logs live
+    WHERE live.marker_user_id=h.user_id AND live.medication_id=h.medication_id
+      AND live.date=h.local_date AND live.time=h.local_time)`;
+  const read = async (table: "streak_dose_history" | "streak_legacy_evidence", sql: string) => {
+    try { const [rows] = await query<Json[]>(env, sql, values); return rows; }
+    catch (error) { if (optionalTableMissing(error, table)) return []; throw error; }
+  };
+  const [legacy, occurrence] = await Promise.all([
+    read("streak_legacy_evidence", `SELECT h.id,h.medication_id AS medicationId,h.medication_name AS medicineName,
+      NULL AS dosage,DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
+      h.recorded_state AS status,h.archived_at AS archivedAt,'LEGACY' AS sourceType
+      FROM streak_legacy_evidence h LEFT JOIN intake_logs source ON source.id=h.source_log_id
+      WHERE h.user_id=? AND source.id IS NULL${range} AND ${liveSlot}
+      ORDER BY h.archived_at,h.id`),
+    read("streak_dose_history", `SELECT h.id,h.medication_id AS medicationId,h.medication_name AS medicineName,
+      h.dosage,DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
+      h.final_state AS status,h.archived_at AS archivedAt,'OCCURRENCE' AS sourceType
+      FROM streak_dose_history h LEFT JOIN dose_occurrences source ON source.id=h.source_occurrence_id
+      WHERE h.user_id=? AND source.id IS NULL${range} AND ${liveSlot}
+      ORDER BY h.archived_at,h.id`)
+  ]);
+  const slots = new Map<string, Json>();
+  for (const row of [...legacy, ...occurrence]) {
+    slots.set(`${row.medicationId}:${row.date}:${row.time}`, row);
+  }
+  return [...slots.values()];
+}
+
 async function requestBody(request: Request): Promise<{ body: Json; error?: string }> {
   try {
     const raw = await request.text();
@@ -3971,46 +4005,27 @@ const worker = {
           times: typeof row.scheduled_times === "string" ? row.scheduled_times.split(",").filter(Boolean) : []
         }));
         const scheduledByDate = new Map<string, number>();
+        const scheduledSlots = new Set<string>();
         for (const medication of medications) {
           const first = medication.startDate && medication.startDate > from ? medication.startDate : from;
           const last = medication.endDate && medication.endDate < to ? medication.endDate : to;
           if (first > last || medication.times.length === 0) continue;
           for (let date = first; date <= last; date = addLocalDays(date, 1)) {
             scheduledByDate.set(date, (scheduledByDate.get(date) || 0) + medication.times.length);
+            for (const time of medication.times) scheduledSlots.add(`${medication.id}:${date}:${time}`);
           }
         }
 
         const [doseRows] = await query<Json[]>(env,
           "SELECT l.id,DATE_FORMAT(l.date,'%Y-%m-%d') AS date,TIME_FORMAT(l.time,'%H:%i') AS time,l.medication_id AS medicationId,m.name AS medicineName,m.dosage,l.status FROM intake_logs l LEFT JOIN medications m ON m.id=l.medication_id AND m.user_id=l.marker_user_id WHERE l.marker_user_id=? AND l.date BETWEEN ? AND ? ORDER BY l.date,l.time,l.id",
           [actor.id, from, to]);
-        try {
-          const [history] = await query<Json[]>(env,
-            `SELECT DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
-                    h.medication_id AS medicationId,h.medication_name AS medicineName,h.dosage,
-                    h.final_state AS status
-             FROM streak_dose_history h LEFT JOIN dose_occurrences o ON o.id=h.source_occurrence_id
-             WHERE h.user_id=? AND h.local_date BETWEEN ? AND ? AND o.id IS NULL`,
-            [actor.id, from, to]);
-          for (const row of history) {
-            doseRows.push(row);
-            scheduledByDate.set(row.date, (scheduledByDate.get(row.date) || 0) + 1);
-          }
-        } catch (error) { if (!optionalTableMissing(error, "streak_dose_history")) throw error; }
-        try {
-          const [legacy] = await query<Json[]>(env,
-            `SELECT DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
-                    h.medication_id AS medicationId,h.medication_name AS medicineName,NULL AS dosage,
-                    h.recorded_state AS status
-             FROM streak_legacy_evidence h LEFT JOIN intake_logs l ON l.id=h.source_log_id
-             WHERE h.user_id=? AND h.local_date BETWEEN ? AND ? AND l.id IS NULL`,
-            [actor.id, from, to]);
-          const knownSlots = new Set(doseRows.map(row => `${row.medicationId}:${row.date}:${row.time}`));
-          for (const row of legacy) {
-            const slot = `${row.medicationId}:${row.date}:${row.time}`;
-            if (!knownSlots.has(slot)) { doseRows.push(row); knownSlots.add(slot); }
-          }
-          if (legacy.length) dateNotes.push("Legacy dose actions are shown, but their full historical schedule could not be verified.");
-        } catch (error) { if (!optionalTableMissing(error, "streak_legacy_evidence")) throw error; }
+        const archivedRows = await archivedAdherenceRows(env, actor.id, from, to);
+        for (const row of archivedRows) {
+          doseRows.push(row);
+          const slot = `${row.medicationId}:${row.date}:${row.time}`;
+          if (!scheduledSlots.has(slot)) scheduledByDate.set(row.date, (scheduledByDate.get(row.date) || 0) + 1);
+        }
+        if (archivedRows.some(row => row.sourceType === "LEGACY")) dateNotes.push("Legacy dose actions are shown, but their full historical schedule could not be verified.");
         // Current-day schedule is a separate, read-only snapshot. It includes
         // upcoming doses that have no intake log or materialized occurrence yet.
         const [todayMedicationRows] = await query<Json[]>(env,
@@ -5921,10 +5936,13 @@ const worker = {
 
         const [rows] = await query<Json[]>(
           env,
-          `SELECT l.id, DATE_FORMAT(l.date,'%Y-%m-%d') AS date, TIME_FORMAT(l.time,'%H:%i') AS time, l.medication_id AS medicationId, m.name AS medicineName, m.dosage, l.status FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE l.marker_user_id=? ORDER BY l.date DESC, l.time DESC LIMIT ${size} OFFSET ${offset}`,
+          `SELECT l.id, DATE_FORMAT(l.date,'%Y-%m-%d') AS date, TIME_FORMAT(l.time,'%H:%i') AS time, l.medication_id AS medicationId, m.name AS medicineName, m.dosage, l.status FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE l.marker_user_id=? ORDER BY l.date DESC, l.time DESC LIMIT ${offset + size}`,
           [target.id]
         );
-        return json(rows);
+        const archived = await archivedAdherenceRows(env, target.id);
+        const combined = [...rows, ...archived].sort((a, b) =>
+          String(b.date).localeCompare(String(a.date)) || String(b.time).localeCompare(String(a.time)) || Number(b.id) - Number(a.id));
+        return json(combined.slice(offset, offset + size));
       }
 
       const logsSummary = path.match(/^\/api\/logs\/summary(?:\/week)?\/(\d+)$/);
@@ -5949,6 +5967,12 @@ const worker = {
         for (const c of logCounts) {
           countMap.set(c.day_str, { taken: Number(c.taken || 0), missed: Number(c.missed || 0) });
         }
+        for (const row of await archivedAdherenceRows(env, target.id, firstDay, today)) {
+          const day = countMap.get(row.date) || { taken: 0, missed: 0 };
+          if (row.status === "TAKEN") day.taken++;
+          if (row.status === "MISSED") day.missed++;
+          countMap.set(row.date, day);
+        }
 
         const result: Array<{ date: string; taken: number; missed: number; takenCount: number; missedCount: number }> = [];
         for (let i = days - 1; i >= 0; i--) {
@@ -5969,7 +5993,7 @@ const worker = {
         const days = Math.min(3650, Math.max(0, parseInt(url.searchParams.get("days") || "0", 10)));
         const zone = canonicalTimeZone(target.time_zone) || "UTC";
         const today = zonedParts(Date.now(), zone).date;
-        const filter = days > 0 ? "AND date>=?" : "";
+        const filter = days > 0 ? "AND date>=? AND date<=?" : "AND date<=?";
 
         const [counts] = await query<Json[]>(
           env,
@@ -5979,7 +6003,7 @@ const worker = {
              SUM(status='MISSED') AS missed,
              SUM(status='SKIPPED') AS skipped
            FROM intake_logs WHERE marker_user_id=? ${filter}`,
-          days > 0 ? [target.id, addLocalDays(today, -(days - 1))] : [target.id]
+          days > 0 ? [target.id, addLocalDays(today, -(days - 1)), today] : [target.id, today]
         );
 
         // These named calendar windows do not change with the Analytics tab.
@@ -5990,10 +6014,14 @@ const worker = {
            FROM intake_logs WHERE marker_user_id=? AND date>=? AND date<=?`,
           [today, addLocalDays(today, -6), target.id, addLocalDays(today, -29), today]);
 
-        const total = Number(counts[0]?.total || 0);
-        const taken = Number(counts[0]?.taken || 0);
-        const missed = Number(counts[0]?.missed || 0);
-        const skipped = Number(counts[0]?.skipped || 0);
+        const archiveFrom = days > 0 ? addLocalDays(today, -(Math.max(days, 30) - 1)) : undefined;
+        const archived = await archivedAdherenceRows(env, target.id, archiveFrom, days > 0 ? today : undefined);
+        const firstDay = days > 0 ? addLocalDays(today, -(days - 1)) : null;
+        const inPeriod = archived.filter(row => row.date <= today && (!firstDay || row.date >= firstDay));
+        const total = Number(counts[0]?.total || 0) + inPeriod.length;
+        const taken = Number(counts[0]?.taken || 0) + inPeriod.filter(row => row.status === "TAKEN").length;
+        const missed = Number(counts[0]?.missed || 0) + inPeriod.filter(row => row.status === "MISSED").length;
+        const skipped = Number(counts[0]?.skipped || 0) + inPeriod.filter(row => row.status === "SKIPPED").length;
         // Adherence formula: taken / (taken + missed + skipped). Pending doses do not
         // reduce the rate because they may still be taken; they are reported separately
         // for UI display only. Do not silently change this formula without updating this
@@ -6020,9 +6048,19 @@ const worker = {
 
         const [mostMissedRows] = await query<Json[]>(
           env,
-          "SELECT m.name, COUNT(*) AS count FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE l.marker_user_id=? AND l.status='MISSED' GROUP BY m.name ORDER BY count DESC LIMIT 1",
-          [target.id]
+          `SELECT m.name, COUNT(*) AS count FROM intake_logs l JOIN medications m ON m.id=l.medication_id
+           WHERE l.marker_user_id=? AND l.status='MISSED' ${days > 0 ? "AND l.date>=?" : ""} AND l.date<=?
+           GROUP BY m.name ORDER BY count DESC`,
+          days > 0 ? [target.id, firstDay, today] : [target.id, today]
         );
+        const missedByMedicine = new Map<string, number>();
+        for (const row of mostMissedRows) missedByMedicine.set(String(row.name), Number(row.count || 0));
+        for (const row of inPeriod) if (row.status === "MISSED") {
+          const name = String(row.medicineName || "Medication");
+          missedByMedicine.set(name, (missedByMedicine.get(name) || 0) + 1);
+        }
+        const mostMissed = [...missedByMedicine].sort((a, b) => b[1] - a[1])[0];
+        const archivedMissed = archived.filter(row => row.status === "MISSED" && row.date <= today);
 
         return json({
           total,
@@ -6038,11 +6076,11 @@ const worker = {
           missedDoses: missed,
           pendingDoses: pending,
           adherencePercentage,
-          missedToday: Number(missedWindows[0]?.missedToday || 0),
-          missedThisWeek: Number(missedWindows[0]?.missedThisWeek || 0),
-          missedThisMonth: Number(missedWindows[0]?.missedThisMonth || 0),
-          mostMissedMedicine: mostMissedRows[0]?.name || "-",
-          mostMissedCount: Number(mostMissedRows[0]?.count || 0)
+          missedToday: Number(missedWindows[0]?.missedToday || 0) + archivedMissed.filter(row => row.date === today).length,
+          missedThisWeek: Number(missedWindows[0]?.missedThisWeek || 0) + archivedMissed.filter(row => row.date >= addLocalDays(today, -6)).length,
+          missedThisMonth: Number(missedWindows[0]?.missedThisMonth || 0) + archivedMissed.filter(row => row.date >= addLocalDays(today, -29)).length,
+          mostMissedMedicine: mostMissed?.[0] || "-",
+          mostMissedCount: mostMissed?.[1] || 0
         });
       }
 

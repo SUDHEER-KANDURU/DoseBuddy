@@ -27,6 +27,8 @@ test("doctor report reads current and historical owned rows on disposable MySQL"
       CREATE TABLE symptom_entries (id BIGINT PRIMARY KEY,user_id BIGINT,symptom VARCHAR(120),severity INT,onset_at DATETIME(6),notes VARCHAR(500));
       CREATE TABLE water_intake_preferences (user_id BIGINT PRIMARY KEY,daily_goal_ml INT);
       CREATE TABLE water_intake_entries (id BIGINT PRIMARY KEY,user_id BIGINT,amount_ml INT,local_date DATE,logged_at DATETIME(3));
+      CREATE TABLE streak_dose_history (id BIGINT PRIMARY KEY,user_id BIGINT,source_occurrence_id BIGINT,medication_id BIGINT,medication_name VARCHAR(255),dosage VARCHAR(255),local_date DATE,local_time TIME,final_state VARCHAR(16),archived_at DATETIME(3));
+      CREATE TABLE streak_legacy_evidence (id BIGINT PRIMARY KEY,user_id BIGINT,source_log_id BIGINT,medication_id BIGINT,medication_name VARCHAR(255),local_date DATE,local_time TIME,recorded_state VARCHAR(16),archived_at DATETIME(3));
       CREATE TABLE vital_records (id BIGINT PRIMARY KEY,user_id BIGINT,bp_systolic INT,bp_diastolic INT,blood_sugar DECIMAL(8,2),weight DECIMAL(8,2),heart_rate INT,temperature DECIMAL(8,2),notes TEXT,recorded_at DATETIME);
       CREATE TABLE bmi_records (id BIGINT PRIMARY KEY,user_id BIGINT,height DECIMAL(8,2),weight DECIMAL(8,2),bmi_value DECIMAL(8,2),bmi_category VARCHAR(30),created_at DATETIME);`);
     const hash = await bcrypt.hash("disposable-report-test", 10);
@@ -37,6 +39,7 @@ test("doctor report reads current and historical owned rows on disposable MySQL"
     await db.query("INSERT INTO symptom_entries(id,user_id,symptom,severity,onset_at,notes) VALUES (1,1,'Headache',4,'2026-12-14 07:00:00','Synthetic note'),(2,2,'Private symptom',9,'2026-12-14 07:00:00',NULL)");
     await db.query("INSERT INTO water_intake_preferences(user_id,daily_goal_ml) VALUES (1,500),(2,900)");
     await db.query("INSERT INTO water_intake_entries(id,user_id,amount_ml,local_date,logged_at) VALUES (1,1,300,'2026-12-14','2026-12-14 09:00:00'),(2,1,250,'2026-12-14','2026-12-14 12:00:00'),(3,2,900,'2026-12-14','2026-12-14 10:00:00')");
+    await db.query("INSERT INTO streak_dose_history(id,user_id,source_occurrence_id,medication_id,medication_name,dosage,local_date,local_time,final_state,archived_at) VALUES (1,1,99,99,'Removed med','1','2026-12-14','07:00','TAKEN','2026-12-14 08:00:00'),(2,2,100,100,'Other private med','1','2026-12-14','07:00','MISSED','2026-12-14 08:00:00'),(3,1,101,10,'Example med','5 mg','2026-12-15','08:00','TAKEN','2026-12-15 08:30:00')");
     const env = { JWT_SECRET: "disposable-report-secret", TEST_DB_FACTORY: async () => createConnection({ ...config!, timezone: "Z", multipleStatements: false }) } as any;
     t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T12:00:00Z") });
     const login = await worker.fetch(new Request("https://dosebuddy.test/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "patient@example.test", password: "disposable-report-test" }) }), env);
@@ -62,7 +65,17 @@ test("doctor report reads current and historical owned rows on disposable MySQL"
     assert.equal(inRange.water.totalMl, 550);
     assert.equal(inRange.water.daysGoalReached, 1);
     assert.equal(inRange.water.entries.length, 2, "other patients' water entries remain private");
-    assert.equal(inRange.doseSummary.taken, 1);
+    assert.equal(inRange.doseSummary.taken, 2, "report retains archived dose after medicine removal");
+    const ownedGet = (route: string) => worker.fetch(new Request(`https://dosebuddy.test${route}`, { headers: { authorization: `Bearer ${accessToken}` } }), env);
+    const historyResponse = await ownedGet("/api/logs/history/1?page=0&size=100");
+    assert.equal(historyResponse.status, 200);
+    assert.ok((await historyResponse.json() as any[]).some(row => row.medicineName === "Removed med" && row.status === "TAKEN"));
+    const summaryResponse = await ownedGet("/api/logs/summary/1?days=7");
+    assert.equal(summaryResponse.status, 200);
+    assert.equal((await summaryResponse.json() as any[]).find(row => row.date === "2026-12-14")?.taken, 1);
+    const statsResponse = await ownedGet("/api/logs/adherence/stats/1?days=7");
+    assert.equal(statsResponse.status, 200);
+    assert.equal((await statsResponse.json() as any).takenDoses, 2);
     const all = await request("from=all&to=2026-12-15");
     assert.equal(all.status, 200);
     assert.equal((await all.json() as any).from, "2026-12-01");

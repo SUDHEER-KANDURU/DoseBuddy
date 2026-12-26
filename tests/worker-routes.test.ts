@@ -1644,6 +1644,45 @@ test("health report includes owned water entries and daily goal completion", asy
   assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM water_intake_entries WHERE user_id=?") && values[0] === patient.id));
 });
 
+test("archived dose outcomes remain in History, weekly adherence, and stats once a medicine is removed", async () => {
+  class ArchivedDb extends RouteDbAdapter {
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.includes("FROM streak_dose_history h LEFT JOIN dose_occurrences")) {
+        assert.match(sql, /NOT EXISTS \(SELECT 1 FROM intake_logs live/);
+      }
+      if (sql.includes("FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE l.marker_user_id=?")) return [[], undefined];
+      if (sql.includes("SUM(status='TAKEN') AS taken") && sql.includes("GROUP BY day_str")) return [[], undefined];
+      if (sql.includes("COUNT(*) AS total") && sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[{ total: 0, taken: 0, missed: 0, skipped: 0 }], undefined];
+      if (sql.includes("SELECT m.name, COUNT(*) AS count FROM intake_logs")) return [[], undefined];
+      return super.query(sql, values);
+    }
+  }
+  const db = new ArchivedDb();
+  const date = utcDateOffset(-2);
+  db.pendingCount = 0;
+  db.missedWindows = { missedToday: 0, missedThisWeek: 0, missedThisMonth: 0 };
+  db.reportArchiveRows = [
+    { id: 1, medicationId: 99, medicineName: "Removed med", dosage: "1", date, time: "09:00", status: "MISSED", archivedAt: "2026-01-01" },
+    { id: 2, medicationId: 99, medicineName: "Removed med", dosage: "1", date, time: "09:00", status: "TAKEN", archivedAt: "2026-01-02" }
+  ];
+  const { accessToken } = await login(db);
+  const get = (path: string) => worker.fetch(authorized(path, accessToken), env(db));
+  const history = await get("/api/logs/history/1?page=0&size=100");
+  assert.equal(history.status, 200);
+  const historyRows = await history.json() as any[];
+  assert.equal(historyRows.length, 1, "two archived versions of one dose are deduplicated");
+  assert.equal(historyRows[0].status, "TAKEN");
+  const summary = await get("/api/logs/summary/1?days=7");
+  assert.equal(summary.status, 200);
+  const daily = await summary.json() as any[];
+  assert.equal(daily.find(row => row.date === date)?.taken, 1);
+  const stats = await get("/api/logs/adherence/stats/1?days=7");
+  assert.equal(stats.status, 200);
+  const totals = await stats.json() as any;
+  assert.equal(totals.takenDoses, 1);
+  assert.equal(totals.totalDoses, 1);
+});
+
 test("patient caregiver invitation requires explicit consent and binds ownership to the authenticated patient", async () => {
   class InvitationAdapter extends RouteDbAdapter {
     insertedValues?: unknown[];

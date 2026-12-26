@@ -114,6 +114,10 @@ class ReliabilityMockDb {
     if (statement.includes("FROM intake_logs WHERE marker_user_id=?")) {
       return [this.intakeLogs, undefined];
     }
+    if (statement.includes("FROM streak_dose_history h LEFT JOIN dose_occurrences source") ||
+        statement.includes("FROM streak_legacy_evidence h LEFT JOIN intake_logs source")) {
+      return [[], undefined];
+    }
 
     // Dose occurrences lookup
     if (statement.includes("FROM dose_occurrences")) {
