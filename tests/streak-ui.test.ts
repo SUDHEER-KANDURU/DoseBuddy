@@ -12,6 +12,35 @@ test("dashboard reports fetch applies the same server streak to the visible pane
   assert.doesNotMatch(reports, /perfectDaysThisWeek\s*=\s*currentStreak/);
 });
 
+test("dashboard refreshes its streak independently and shares the cached reports request", async () => {
+  const dashboard = app.slice(app.indexOf("async function renderDashboard()"), app.indexOf("async function renderHistory()"));
+  assert.match(dashboard, /renderStreakPanel\(\)\.catch/);
+
+  const panel = app.slice(app.indexOf("async function renderStreakPanel()"), app.indexOf("async function recalculateStreak()"));
+  const calls: unknown[][] = [];
+  let applied: any = null;
+  const context = vm.createContext({
+    currentUser: { id: 17 }, API_BASE: "/api",
+    fetchJsonCached: async (...args: unknown[]) => { calls.push(args); return { currentStreak: 4 }; },
+    applyStreakToUI: (data: any, animate: boolean) => { applied = { data, animate }; },
+    console
+  });
+  await vm.runInContext(`${panel}; renderStreakPanel()`, context);
+  assert.deepEqual(calls, [["/api/streaks/17", 10000]]);
+  assert.equal(applied.data.currentStreak, 4);
+  assert.equal(applied.animate, false);
+});
+
+test("dose and schedule changes invalidate cached streak evidence", () => {
+  const taken = app.slice(app.indexOf("async function markDoseTaken("), app.indexOf("async function markDoseSkipped("));
+  const skipped = app.slice(app.indexOf("async function markDoseSkipped("), app.indexOf("async function snoozeDose("));
+  const zoneSync = app.slice(app.indexOf("async function syncBrowserTimeZone("), app.indexOf("async function fetchFullProfile("));
+  assert.match(taken, /invalidateDataCache\([^\n]*"\/streaks\/"/);
+  assert.match(skipped, /invalidateDataCache\([^\n]*"\/streaks\/"/);
+  assert.match(zoneSync, /invalidateDataCache\([^\n]*"\/streaks\/"/);
+  assert.match(app, /invalidateDataCache\("\/medications\/", "\/logs\/", "\/streaks\/", "\/refill-reminders"\)/);
+});
+
 test("streak UI uses server weekday states and clamps milestone progress", () => {
   const dots = Array.from({ length: 7 }, () => {
     const classes = new Set<string>();

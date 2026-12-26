@@ -2438,7 +2438,7 @@ async function syncBrowserTimeZone() {
         delete currentUser.schedulingAvailable;
         delete currentUser.schedulingStatusMessage;
         saveToLS(LS_CURRENT_USER_KEY, currentUser);
-        invalidateDataCache("/medications/today/", "/logs/today/", "/water/today");
+        invalidateDataCache("/medications/today/", "/logs/today/", "/streaks/", "/water/today");
     } catch (e) {
         console.warn("Time zone sync failed (non-fatal):", e.message);
         showToast("Could not sync your time zone. Medication reminder timing may be affected.", "warning", 6000);
@@ -2834,7 +2834,7 @@ function setupRefillDock() {
                 body: JSON.stringify({ name, dosage, instructions, startDate, endDate })
             });
             if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Could not save medicine changes.");
-            invalidateDataCache("/medications/", "/logs/", "/refill-reminders");
+            invalidateDataCache("/medications/", "/logs/", "/streaks/", "/refill-reminders");
             medsCache = [];
             medsCacheDate = null;
             close();
@@ -3084,6 +3084,10 @@ async function renderDashboard() {
     if (!currentUser) return;
     if (_timeZoneSyncPromise) await _timeZoneSyncPromise;
     if (!currentUser) return;
+    // Keep the streak card independent from reports/charts. A failure in an
+    // unrelated analytics request must not leave the dashboard's streak at its
+    // static zero placeholder. The cached GET is shared with renderReports().
+    renderStreakPanel().catch(error => console.warn("Streak panel load failed:", error));
     refreshQuickSymptomSection();
     waterTracker.load().catch(error => console.warn("Water card could not load", error));
     const renderId = ++_dashboardRenderId;
@@ -3732,7 +3736,7 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
             } catch { /* keep the safe generic message for non-JSON errors */ }
             showToast(message, "error", 6000);
             if (res.status === 409) {
-                invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/");
+                invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
                 renderDashboard().catch((err) => console.warn("Dashboard refresh after deadline conflict failed:", err));
             }
             return false;
@@ -12017,12 +12021,10 @@ async function renderStreakPanel() {
     if (!currentUser) return;
 
     try {
-        // The server derives streaks from owned dose occurrences on each read.
-        const res = await authFetch(`${API_BASE}/streaks/recalculate/${currentUser.id}`, {
-            method: "POST"
-        });
-        if (!res.ok) return;
-        const data = await res.json();
+        // GET recomputes from owned occurrence evidence. fetchJsonCached shares
+        // this in-flight request with the reports view and avoids duplicate DB work.
+        const data = await fetchJsonCached(`${API_BASE}/streaks/${currentUser.id}`, 10000);
+        if (!data) return;
         applyStreakToUI(data, false);
     } catch (err) {
         console.warn("Streak panel load failed:", err);
