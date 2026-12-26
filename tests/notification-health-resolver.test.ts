@@ -119,6 +119,15 @@ test("Finding-1: server says SENT but no browser sub -> not ACTIVE", async () =>
   assert.equal(r.status, "SUBSCRIPTION_MISSING");
 });
 
+test("another device's accepted push cannot show Delivering on this unsubscribed phone", async () => {
+  const resolve = await loadResolver();
+  const r = resolve({ permission: "granted", hasBrowserSub: false, serverAggregate: aggregate({
+    subscription: { exists: true, active: true, count: 1 },
+    lastDispatch: { outcome: "SENT", eventType: "REMINDER", providerStatus: 201 }
+  }) });
+  assert.deepEqual(r, { status: "SUBSCRIPTION_MISSING", action: "ENABLE" });
+});
+
 test("SUBSCRIPTION_NEEDS_RECOVERY when browser sub exists but server count 0", async () => {
   const resolve = await loadResolver();
   const r = resolve({

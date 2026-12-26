@@ -25,6 +25,7 @@ interface Harness {
   posts: Array<{ url: string; body: any }>;
   subscribeCalls: { count: number };
   unsubscribeCalls: { count: number };
+  replaceUser: (user: any) => void;
   setPostOk: (value: boolean) => void;
   advance: (ms: number) => void;
 }
@@ -97,7 +98,8 @@ async function loadSubscription(opts: {
      let _pushEnsureAttemptAt = 0;
      let _pushEnsurePromise = null;
      ${subscribeToPush}\n${ensurePushSubscription}
-     return { subscribeToPush, ensurePushSubscription, getFlag: () => hasActivePushSubscription };`
+     return { subscribeToPush, ensurePushSubscription, getFlag: () => hasActivePushSubscription,
+       replaceUser: user => { currentUser = user; } };`
   );
   const fns = factory(
     sandbox.navigator, sandbox.window, sandbox.Notification, sandbox.API_BASE, sandbox.currentUser,
@@ -174,6 +176,23 @@ test("VAPID mismatch replaces only this device's stale subscription and register
   assert.equal(h.subscribeCalls.count, 1);
   assert.equal(h.posts.length, 1);
   assert.equal(h.posts[0].body.subscription.endpoint, "https://push.example/new");
+});
+test("profile refresh during push registration keeps the same account's subscription", async () => {
+  const h = await loadSubscription({permission: "granted"});
+  const pending = h.subscribeToPush();
+  h.replaceUser({id: 3, timeZone: "UTC"});
+  await pending;
+  assert.equal(h.posts.length, 1);
+  assert.equal(h.subscribeCalls.count, 1);
+  assert.equal(h.getFlag(), true);
+});
+test("account switch during push registration cannot attach a subscription to the next account", async () => {
+  const h = await loadSubscription({permission: "granted"});
+  const pending = h.subscribeToPush();
+  h.replaceUser({id: 4, timeZone: "UTC"});
+  await assert.rejects(pending, /session changed/);
+  assert.equal(h.posts.length, 0);
+  assert.equal(h.subscribeCalls.count, 0);
 });
 test("denied permission never registers a subscription", async () => {
   const h = await loadSubscription({permission: "denied"});

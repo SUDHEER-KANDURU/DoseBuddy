@@ -9468,17 +9468,16 @@ function resolveNotificationStatus({ permission, hasBrowserSub, serverAggregate,
         ? serverAggregate.lastDispatch.outcome
         : null;
 
-    // The subscription-count branches below are only truthful when the server
-    // evidence is actually present; without it the server-side count is unknown,
-    // so a missing aggregate resolves to CONNECTION_UNAVAILABLE instead.
-    if (serverAggregate && !hasBrowserSub && subCount === 0) {
+    // A server count or SENT outcome can belong to another device. This browser
+    // cannot receive background push without its own PushManager subscription.
+    if (!hasBrowserSub) {
         return { status: "SUBSCRIPTION_MISSING", action: "ENABLE" };
-    }
-    if (serverAggregate && ((hasBrowserSub && subCount === 0) || lastOutcome === "EXPIRED")) {
-        return { status: "SUBSCRIPTION_NEEDS_RECOVERY", action: "RESUBSCRIBE" };
     }
     if (!serverAggregate) {
         return { status: "CONNECTION_UNAVAILABLE", action: "RETRY" };
+    }
+    if (subCount === 0 || lastOutcome === "EXPIRED") {
+        return { status: "SUBSCRIPTION_NEEDS_RECOVERY", action: "RESUBSCRIBE" };
     }
     if (lastOutcome === "FAILED") {
         return { status: "DISPATCH_FAILED", action: "TEST_PUSH" };
@@ -9540,6 +9539,12 @@ async function disconnectBrowserPush() {
 async function subscribeToPush() {
     const sessionUser = currentUser;
     if (!sessionUser || sessionUser.notificationLogoutPending) throw new Error("Please sign in before enabling notifications.");
+    // Profile refresh replaces currentUser with a new object for the same
+    // account. That must not cancel a registration in progress. Sign-out marks
+    // the original object before clearing it, so a real session change still
+    // cancels the operation and never registers for another account.
+    const samePushSession = () => currentUser && String(currentUser.id) === String(sessionUser.id)
+        && !sessionUser.notificationLogoutPending && !currentUser.notificationLogoutPending;
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
         throw new Error("Background push is not supported by this browser.");
     }
@@ -9550,7 +9555,7 @@ async function subscribeToPush() {
     if (!keyResponse.ok || !keyData.publicKey) {
         throw new Error(keyData.message || "Push notifications are not configured on the server yet.");
     }
-    if (currentUser !== sessionUser || sessionUser.notificationLogoutPending) throw new Error("Notification registration cancelled because the session changed.");
+    if (!samePushSession()) throw new Error("Notification registration cancelled because the session changed.");
     const applicationServerKey = decodeVapidPublicKey(keyData.publicKey);
     if (subscription) {
         const oldKey = subscription.options?.applicationServerKey;
@@ -9565,7 +9570,7 @@ async function subscribeToPush() {
     if (!subscription) {
         subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
     }
-    if (currentUser !== sessionUser || sessionUser.notificationLogoutPending) {
+    if (!samePushSession()) {
         await subscription.unsubscribe();
         throw new Error("Notification registration cancelled because the session changed.");
     }
@@ -9583,7 +9588,7 @@ async function subscribeToPush() {
         }
         throw new Error(data.message || `Could not register push subscription (${response.status}).`);
     }
-    if (currentUser !== sessionUser || sessionUser.notificationLogoutPending) {
+    if (!samePushSession()) {
         await subscription.unsubscribe();
         throw new Error("Notification registration cancelled because the session changed.");
     }
