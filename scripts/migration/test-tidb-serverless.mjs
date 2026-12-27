@@ -22,7 +22,7 @@ try {
   const [identity] = await db.query('SELECT DATABASE() AS database_name');
   const [tables] = await db.query("SELECT COUNT(*) AS table_count FROM information_schema.tables WHERE table_schema='dosebuddy' AND table_type='BASE TABLE'");
   const [users] = await db.query('SELECT COUNT(*) AS user_count FROM users');
-  if (identity[0]?.database_name !== 'dosebuddy' || Number(tables[0]?.table_count) !== 32) {
+  if (identity[0]?.database_name !== 'dosebuddy' || ![32, 33].includes(Number(tables[0]?.table_count))) {
     console.log('TIDB_SERVERLESS_STOP stage=schema');
     process.exitCode = 1;
   } else {

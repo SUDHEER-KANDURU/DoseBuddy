@@ -11,7 +11,7 @@ const user = '2bXkmDryt4wPNNP.root';
 const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
 const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
 const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
-const schemaHash = '0C8F60037629F3DE49E96F4B3786B337697CE63073D928A9894966AF4CEA83F3';
+const schemaHash = 'E3C3941A84068C45BFF4DCFC231075F0591C3CE474615676EC58ECE08D42915F';
 let stage = 'preflight';
 let step = 'start';
 let native;
@@ -34,7 +34,7 @@ try {
     'Reviewed schema changed; stop before creating a disposable database');
   const statements = source.toString('utf8').replace(/^--.*$/gm, '').split(/;\s*(?:\r?\n|$)/)
     .map(value => value.trim()).filter(Boolean);
-  assert.equal(statements.length, 32);
+  assert.equal(statements.length, 33);
   assert.ok(statements.every(value => /^CREATE TABLE IF NOT EXISTS\s+/i.test(value)));
   const connectionOptions = { host, port: 4000, database: 'dosebuddy', user, password,
     ssl: { ca, rejectUnauthorized: true, verifyIdentity: true, minVersion: 'TLSv1.2' },
@@ -46,8 +46,8 @@ try {
   assert.match(String(identity.version), /TiDB/i);
   assert.equal(native.connection.stream?.encrypted, true);
   assert.equal(native.connection.stream?.authorized, true);
-  assert.equal(Number(baseline.n), 32);
-  console.log('TIDB_WRITE_PREFLIGHT_PASS target=dosebuddy tables=32 tls=verified');
+  assert.ok([32, 33].includes(Number(baseline.n)), 'Expected the pre-migration or post-migration production table inventory');
+  console.log(`TIDB_WRITE_PREFLIGHT_PASS target=dosebuddy tables=${Number(baseline.n)} tls=verified`);
 
   stage = 'disposable_schema';
   await native.query(`CREATE DATABASE \`${schema}\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`);
@@ -55,8 +55,8 @@ try {
   await native.query(`USE \`${schema}\``);
   for (const statement of statements) await native.query(statement);
   const [[tableCount]] = await native.query('SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type=\'BASE TABLE\'');
-  assert.equal(Number(tableCount.n), 32);
-  console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_READY tables=32');
+  assert.equal(Number(tableCount.n), 33);
+  console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_READY tables=33');
 
   // Recreate the already-deployed water dispatch table shape, then rehearse
   // the additive migration before any Worker flow can use its new columns.
@@ -137,6 +137,53 @@ try {
     WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?`, legacyWaterIdentity);
   assert.equal(Number(dispatchIdentityCount.n), 1, 'duplicate dispatch must not create another row');
   console.log('TIDB_WATER_RELIABILITY_MIGRATION_PASS columns=5 index=(outcome,next_attempt_at) legacy_rows=preserved duplicate_identity=rejected');
+
+  stage = 'in_app_notification_migration';
+  step = 'legacy_shape';
+  await native.query('DROP TABLE in_app_notifications');
+  await native.query('ALTER TABLE missed_notifications DROP COLUMN dismissed_at');
+  const legacyMissedKey = `MISSED:${waterUserId}:7:1:2026-06-01:09:00`;
+  await native.query(`INSERT INTO missed_notifications
+    (event_id,user_id,title,body,local_date,local_time,push_outcome)
+    VALUES (?,?,?,?,?,?,'HISTORICAL')`,
+    [legacyMissedKey, waterUserId, 'Old missed dose', 'Preserved history', '2026-06-01', '09:00']);
+  step = 'apply';
+  const notificationMigration = readFileSync(new URL('./in-app-notification-reliability.sql', import.meta.url), 'utf8')
+    .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+  assert.equal(notificationMigration.length, 2);
+  for (const statement of notificationMigration) await native.query(statement);
+  step = 'verify';
+  const [[dismissedColumn]] = await native.query(`SELECT data_type,datetime_precision,is_nullable
+    FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='missed_notifications' AND column_name='dismissed_at'`);
+  assert.equal(dismissedColumn?.data_type, 'datetime');
+  assert.equal(Number(dismissedColumn?.datetime_precision), 3);
+  assert.equal(dismissedColumn?.is_nullable, 'YES');
+  const [[oldMissed]] = await native.query(`SELECT event_id,read_at,dismissed_at FROM missed_notifications WHERE event_id=?`, [legacyMissedKey]);
+  assert.equal(oldMissed?.event_id, legacyMissedKey);
+  assert.equal(oldMissed?.read_at, null);
+  assert.equal(oldMissed?.dismissed_at, null);
+  const [eventIndex] = await native.query(`SELECT seq_in_index,column_name,non_unique
+    FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='in_app_notifications'
+      AND index_name='uq_in_app_user_event' ORDER BY seq_in_index`);
+  assert.deepEqual(eventIndex.map(row => [Number(row.seq_in_index), row.column_name, Number(row.non_unique)]),
+    [[1, 'user_id', 0], [2, 'event_key', 0]]);
+  const [eventForeignKey] = await native.query(`SELECT referenced_table_name
+    FROM information_schema.key_column_usage WHERE table_schema=DATABASE()
+      AND table_name='in_app_notifications' AND column_name='user_id' AND referenced_table_name='users'`);
+  assert.equal(eventForeignKey.length, 1);
+  const eventValues = [waterUserId, 'REMINDER:1:7:3:2026-06-01:09:00', 'reminder', 'Medicine', 'Scheduled dose'];
+  await native.query(`INSERT INTO in_app_notifications (user_id,event_key,type,title,body) VALUES (?,?,?,?,?)`, eventValues);
+  let duplicateNotificationError;
+  try { await native.query(`INSERT INTO in_app_notifications (user_id,event_key,type,title,body) VALUES (?,?,?,?,?)`, eventValues); }
+  catch (error) { duplicateNotificationError = error; }
+  assert.equal(Number(duplicateNotificationError?.errno), 1062);
+  await native.query(`UPDATE in_app_notifications SET read_at=UTC_TIMESTAMP(3),dismissed_at=UTC_TIMESTAMP(3)
+    WHERE user_id=? AND event_key=?`, eventValues.slice(0, 2));
+  const [[savedNotification]] = await native.query(`SELECT COUNT(*) AS n,MIN(read_at) AS read_at,MIN(dismissed_at) AS dismissed_at
+    FROM in_app_notifications WHERE user_id=? AND event_key=?`, eventValues.slice(0, 2));
+  assert.equal(Number(savedNotification.n), 1);
+  assert.ok(savedNotification.read_at && savedNotification.dismissed_at);
+  console.log('TIDB_IN_APP_NOTIFICATION_MIGRATION_PASS legacy_rows=preserved unique_event=pass read_dismiss=pass');
 
   const url = new URL(`mysql://${host}:4000/${schema}`);
   url.username = user;

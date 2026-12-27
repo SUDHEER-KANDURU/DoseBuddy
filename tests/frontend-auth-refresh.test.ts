@@ -52,6 +52,23 @@ test('an invalid refresh token is distinguished from temporary server failure', 
   assert.equal(await makeRefresh(503)(), undefined);
 });
 
+test('a refresh from a signed-out account cannot replace a newer login', async () => {
+  const refreshSource = extractFunction(await appSource, 'async function refreshAccessToken(');
+  let complete!: (response: unknown) => void;
+  let currentRefresh = 'old-session';
+  let stored = 0;
+  const refresh = new Function('fetch', 'getRefreshToken', 'storeTokens', 'API_BASE',
+    `let _refreshPromise = null; ${refreshSource}; return refreshAccessToken;`)(
+    () => new Promise(resolve => { complete = resolve; }),
+    () => currentRefresh,
+    () => { stored++; }, 'https://dosebuddy.test/api');
+  const oldAttempt = refresh();
+  currentRefresh = 'new-session';
+  complete({ ok: true, status: 200, json: async () => ({ accessToken: 'old-access', refreshToken: 'rotated-old', expiresIn: 900 }) });
+  assert.equal(await oldAttempt, undefined);
+  assert.equal(stored, 0);
+});
+
 test('a transient refresh failure does not log out or send a protected request', async () => {
   const authFetchSource = extractFunction(await appSource, 'async function authFetch(');
   let logouts = 0;

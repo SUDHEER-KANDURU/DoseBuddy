@@ -50,12 +50,11 @@ let _refreshPromise = null;
  * request. Only a confirmed rejection ends the session.
  */
 async function refreshAccessToken() {
-    if (_refreshPromise) return _refreshPromise;
-
     const refreshToken = getRefreshToken();
     if (!refreshToken) return null;
+    if (_refreshPromise?.token === refreshToken) return _refreshPromise.promise;
 
-    _refreshPromise = (async () => {
+    const attempt = (async () => {
         try {
             const res = await fetch(`${API_BASE}/auth/refresh`, {
                 method:  "POST",
@@ -63,10 +62,14 @@ async function refreshAccessToken() {
                 body:    JSON.stringify({ refreshToken })
             });
 
+            // A logout or a different sign-in may finish while this request is
+            // in flight. Its result must never replace that newer session.
+            if (getRefreshToken() !== refreshToken) return undefined;
             if (res.status === 401 || res.status === 403) return null;
             if (!res.ok) return undefined;
 
             const data = await res.json();
+            if (getRefreshToken() !== refreshToken) return undefined;
             if (typeof data?.accessToken !== "string" || !data.accessToken ||
                 typeof data?.refreshToken !== "string" || !data.refreshToken ||
                 !Number.isFinite(Number(data.expiresIn)) || Number(data.expiresIn) <= 0) return undefined;
@@ -76,12 +79,11 @@ async function refreshAccessToken() {
             // DNS, connection, and response failures do not prove the session
             // expired. Keep the refresh token for a later attempt.
             return undefined;
-        } finally {
-            _refreshPromise = null;
         }
     })();
-
-    return _refreshPromise;
+    _refreshPromise = { token: refreshToken, promise: attempt };
+    try { return await attempt; }
+    finally { if (_refreshPromise?.promise === attempt) _refreshPromise = null; }
 }
 
 async function authFetch(url, options = {}) {
@@ -165,6 +167,14 @@ async function authFetch(url, options = {}) {
 const _jsonCache = new Map();
 const _jsonInflight = new Map();
 const _jsonCacheEpoch = new Map();
+let _jsonSessionEpoch = 0;
+
+function clearCachedUserData() {
+    _jsonSessionEpoch++;
+    _jsonCache.clear();
+    _jsonInflight.clear();
+    _jsonCacheEpoch.clear();
+}
 
 async function fetchJsonCached(url, ttlMs = 15000) {
     const cached = _jsonCache.get(url);
@@ -172,19 +182,20 @@ async function fetchJsonCached(url, ttlMs = 15000) {
     if (_jsonInflight.has(url)) return _jsonInflight.get(url);
 
     const epoch = _jsonCacheEpoch.get(url) || 0;
+    const sessionEpoch = _jsonSessionEpoch;
     const request = authFetch(url)
         .then(async res => {
             if (res.status === 404) {
                 // Expected empty state for optional resources (e.g. /bmi/latest/:id before first calculation)
                 const emptyData = null;
-                if ((_jsonCacheEpoch.get(url) || 0) === epoch) {
+                if (_jsonSessionEpoch === sessionEpoch && (_jsonCacheEpoch.get(url) || 0) === epoch) {
                     _jsonCache.set(url, { data: emptyData, at: Date.now() });
                 }
                 return emptyData;
             }
             if (!res.ok) throw new Error(`Request failed (${res.status})`);
             const data = await res.json();
-            if ((_jsonCacheEpoch.get(url) || 0) === epoch) {
+            if (_jsonSessionEpoch === sessionEpoch && (_jsonCacheEpoch.get(url) || 0) === epoch) {
                 _jsonCache.set(url, { data, at: Date.now() });
             }
             return data;
@@ -214,6 +225,7 @@ function _handleAuthExpiry() {
     // before currentUser has been fully committed.
     const hadSession = !!currentUser;
     clearTokens();
+    clearCachedUserData();
     currentUser = null;
     saveToLS(LS_CURRENT_USER_KEY, null);
     showAuthView();
@@ -247,6 +259,15 @@ let _profileFetchedAt = 0;
 //   string) so the first call does NOT trigger the new-day branch.
 const firedReminderKeys    = new Set();
 const firedMissedAlertKeys = new Set();
+// Foreground alerts are for a page that was already visible when the dose
+// became due. A reopened tab receives the server push/history instead of
+// replaying the same banner and sound during the 30-minute catch-up window.
+let _visibleSince = document.visibilityState === "hidden" ? Infinity : Date.now();
+document.addEventListener("visibilitychange", () => {
+    _visibleSince = document.visibilityState === "hidden" ? Infinity : Date.now();
+});
+window.addEventListener("pagehide", () => { _visibleSince = Infinity; });
+window.addEventListener("pageshow", () => { _visibleSince = Date.now(); });
 let _lastScheduledDate = "";   // "" means "never scheduled yet"
 let _reminderIntervalId = null; // interval ID for checkReminders — cleared on logout
 
@@ -760,6 +781,9 @@ document.addEventListener("DOMContentLoaded", () => {
     // Show one opt-in prompt after the signed-in view is ready. The prompt
     // scheduler deduplicates startup/login triggers and remembers dismissals.
     if (currentUser) {
+        loadNotifStore(currentUser.id);
+        refreshNotifBadge();
+        syncMissedNotificationHistory().catch(err => console.warn("[Notif] History sync failed:", err));
         showAppViews();
         setThemeToggleVisible(true);
         // Restore an already granted device subscription independently of the
@@ -2008,7 +2032,11 @@ function completeLoginFromResponse(user) {
     }
 
     currentUser = user;
+    clearCachedUserData();
     saveToLS(LS_CURRENT_USER_KEY, currentUser);
+    // A sign-in is a new foreground session. Do not replay a dose that became
+    // due while the login screen was open (or during a previous sign-in).
+    _visibleSince = Date.now();
 
     // Load this user's persisted in-app notifications and refresh the badge
     loadNotifStore(currentUser.id);
@@ -2030,12 +2058,21 @@ function completeLoginFromResponse(user) {
 }
 
 async function activateDashboardAfterTimeZoneSync(userId) {
-    await syncBrowserTimeZone();
+    // The signed-in profile already carries the last saved zone. Render from it
+    // immediately; a slow zone/profile request must not hold the whole app.
+    const initialZone = currentUser?.timeZone;
+    const dashboard = switchView("dashboard-view");
+    const zoneSync = syncBrowserTimeZone();
+    const profileRequest = fetchFullProfile(userId);
+    await dashboard;
+    await zoneSync;
     if (!currentUser || String(currentUser.id) !== String(userId)) return;
-    await switchView("dashboard-view");
-    const profile = await fetchFullProfile(userId);
+    if (currentUser.timeZone !== initialZone) await renderDashboard();
+    const profile = await profileRequest;
     if (!profile || !currentUser || String(currentUser.id) !== String(userId)) return;
-    currentUser = { ...currentUser, ...profile };
+    const syncedZone = currentUser.timeZone !== initialZone ? currentUser.timeZone : null;
+    currentUser = { ...currentUser, ...profile,
+        timeZone: syncedZone || profile.timeZone || currentUser.timeZone };
     saveToLS(LS_CURRENT_USER_KEY, currentUser);
     updateUserMenuInfo();
     updateProfileDropdown();
@@ -2567,30 +2604,6 @@ function setupNav() {
     });
 
     const menuLogoutBtn = document.getElementById("menu-logout-btn");
-
-    async function doLogout() {
-        try { await disconnectBrowserPush(); } catch { /* Continue signing out. */ }
-        if (getAccessToken()) await authFetch(`${API_BASE}/auth/logout`, { method: "POST" }).catch(() => {});
-        stopReminderAudio(); // Stop any active reminder audio
-        currentUser = null;
-        saveToLS(LS_CURRENT_USER_KEY, null);
-        clearTokens(); // Clear JWT tokens
-        // Clear all notification dedup state so the next login starts fresh
-        firedReminderKeys.clear();
-        firedMissedAlertKeys.clear();
-        _lastScheduledDate = "";
-        clearScheduledTimeouts();
-        _clearDoseTimers(); // cancel all exact-time reminder + missed-dose timers
-        clearMissTimeouts(); // Stop any pending 5-min miss-window timers
-        // Stop the checkReminders safety-net interval — it is restarted on next login
-        if (_reminderIntervalId) { clearInterval(_reminderIntervalId); _reminderIntervalId = null; }
-        // Clear in-app notification panel (memory only — localStorage remains for next login)
-        notifStore = [];
-        refreshNotifBadge();
-        medsCache = [];
-        medsCacheDate = null;
-        showAuthView();
-    }
 
     if (menuLogoutBtn) {
         menuLogoutBtn.addEventListener("click", () => {
@@ -3155,8 +3168,6 @@ function isMedicationActiveToday(med, todayStr) {
 
 async function renderDashboard() {
     if (!currentUser) return;
-    if (_timeZoneSyncPromise) await _timeZoneSyncPromise;
-    if (!currentUser) return;
     const accountId = currentUser.id;
     const caregiver = currentUser.role?.toUpperCase() === "CAREGIVER";
     for (const id of ["water-card", "streak-main-card", "quick-symptom-recent"]) {
@@ -3431,7 +3442,7 @@ async function renderDashboard() {
                     actionWrapper.appendChild(takeBtn);
 
                     if (currentUser.role?.toUpperCase() === "PATIENT" && diff <= 30 && Date.now() < doseDeadlineMs(todayStr, displayTime, doseLog?.snooze_until)) {
-                        const canSnooze = occurrenceId != null;
+                        const canSnooze = true;
                         const snoozeSelect = document.createElement("select");
                         snoozeSelect.className = "snooze-select";
                         snoozeSelect.setAttribute("aria-label", `Dose action for ${med.name} at ${displayTime}`);
@@ -3461,7 +3472,16 @@ async function renderDashboard() {
                                     await markDoseSkipped(currentUser.id, med.id, todayStr, displayTime, med.name, null, occurrenceId);
                                 } else if (canSnooze) {
                                     const mins = Number(selected.split(":")[1]);
-                                    const res = await snoozeDose(occurrenceId, mins);
+                                    let snoozeOccurrenceId = occurrenceId;
+                                    if (!snoozeOccurrenceId) {
+                                        const prepared = await authFetch(`${API_BASE}/doses/prepare-snooze`, {
+                                            method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ medicationId: med.id, date: todayStr, time: displayTime })
+                                        });
+                                        if (!prepared.ok) throw new Error("This dose is no longer available to snooze.");
+                                        snoozeOccurrenceId = Number((await prepared.json()).occurrenceId);
+                                    }
+                                    const res = await snoozeDose(snoozeOccurrenceId, mins);
                                     if (res.ok && res.snoozeUntil) {
                                         const d = new Date(res.snoozeUntil);
                                         if (!snoozeBadge) {
@@ -3475,6 +3495,8 @@ async function renderDashboard() {
                                         renderDashboard().catch(err => console.warn("Dashboard refresh after snooze failed:", err));
                                     }
                                 }
+                            } catch (error) {
+                                showToast(error.message || "Could not prepare this dose. Please refresh and try again.", "error", 6000);
                             } finally {
                                 actionInFlight = false;
                                 snoozeSelect.value = "";
@@ -3826,6 +3848,26 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
         targetButton.disabled = true;
     }
 
+    const confirmTaken = () => {
+        invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
+        if (targetButton) {
+            targetButton.textContent = "Taken";
+            targetButton.className = "action-btn action-btn-taken";
+        }
+        if (medName) addNotification(
+            "adherence", `${medName} marked as taken`,
+            `Dose at ${timeStr} recorded for ${dateStr}.`,
+            `taken:${medId}:${dateStr}:${timeStr}`
+        );
+        return true;
+    };
+    const readCommittedStatus = async () => {
+        const params = new URLSearchParams({ medicationId: String(medId), date: dateStr, time: timeStr });
+        const response = await authFetch(`${API_BASE}/logs/slot-status?${params}`, { timeout: 8000 });
+        if (!response.ok) throw new Error("Dose status could not be verified");
+        return String((await response.json()).status || "").toUpperCase();
+    };
+
     try {
         const res = await authFetch(`${API_BASE}/logs/mark`, {
             method: "POST",
@@ -3833,6 +3875,10 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
             body: JSON.stringify(body),
         });
         if (!res.ok) {
+            if ([404, 409, 500, 503].includes(res.status)) {
+                try { if (await readCommittedStatus() === "TAKEN") return confirmTaken(); }
+                catch { /* The outcome remains uncertain; do not repeat the write. */ }
+            }
             const detail = await res.text().catch(() => "");
             console.error("[DoseBuddy] Dose status could not be saved:", res.status);
             if (targetButton) {
@@ -3850,28 +3896,18 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
                 renderDashboard().catch((err) => console.warn("Dashboard refresh after deadline conflict failed:", err));
             }
             return false;
-        } else {
-            invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
-            if (medName) {
-                addNotification(
-                    "adherence",
-                    `${medName} marked as taken`,
-                    `Dose at ${timeStr} recorded for ${dateStr}.`
-                );
-            }
-            if (targetButton) {
-                targetButton.textContent = "Taken";
-                targetButton.className = "action-btn action-btn-taken";
-            }
-            return true;
-        }
+        } else return confirmTaken();
     } catch (err) {
-        console.error(err);
+        // A timeout is not proof that TiDB rolled back. Read the committed slot
+        // before showing an error or permitting another click.
+        try { if (await readCommittedStatus() === "TAKEN") return confirmTaken(); }
+        catch { /* A failed receipt read must not be treated as a failed write. */ }
+        console.warn("Dose outcome could not be confirmed", err);
         if (targetButton) {
             targetButton.textContent = initialButtonText || "Mark taken";
             targetButton.disabled = false;
         }
-        showToast("Network error. Please try again.", "error");
+        showToast("Could not confirm this dose. Check today's status before trying again.", "warning", 8000);
         return false;
     }
 }
@@ -3920,7 +3956,8 @@ async function markDoseSkipped(userId, medId, dateStr, timeStr, medName = "", ta
             addNotification(
                 "adherence",
                 `${medName} marked as skipped`,
-                `Dose at ${timeStr} skipped for ${dateStr}.`
+                `Dose at ${timeStr} skipped for ${dateStr}.`,
+                `skipped:${medId}:${dateStr}:${timeStr}`
             );
         }
         renderDashboard().catch((err) => console.warn("Dashboard refresh after skip failed:", err));
@@ -3964,7 +4001,8 @@ async function snoozeDose(occurrenceId, minutes) {
         const snoozeUntil = data.snoozeUntil || null;
         const entry = logs.find((l) => l.occurrence_id === Number(occurrenceId));
         if (entry) entry.snooze_until = snoozeUntil;
-        addNotification("adherence", `Reminder snoozed for ${minutes} minutes`, `Dose reminder rescheduled.`);
+        addNotification("adherence", `Reminder snoozed for ${minutes} minutes`, `Dose reminder rescheduled.`,
+            `snooze:${occurrenceId}:${minutes}:${Date.parse(snoozeUntil)}`);
         return { ok: true, snoozeUntil };
     } catch (err) {
         console.error(err);
@@ -4089,7 +4127,6 @@ async function renderReports(preloadedHistory, preloadedContext) {
     // network requests.
     let _rptStats  = undefined;  // adherence/stats response object
     let _rptStreak = undefined;  // recalculated streak DTO
-    let healthReport = null;
 
     try {
         // The chart and cards use authoritative period summaries. Today's
@@ -4097,40 +4134,13 @@ async function renderReports(preloadedHistory, preloadedContext) {
         const statsApiDays = dashboardIsVisible ? 7 : (periodDays === 0 ? 0 : periodDays);
 
         const chartDays = dashboardIsVisible ? 7 : (periodDays === 0 ? 90 : periodDays);
-        let dailySummary, stats;
-        if (reportsIsVisible && currentUser.role?.toUpperCase() !== "CAREGIVER") {
-            const to = reminderLocalParts(new Date(), reminderZone()).date;
-            const fromDate = new Date(`${to}T00:00:00Z`);
-            fromDate.setUTCDate(fromDate.getUTCDate() - Math.max(0, periodDays - 1));
-            const from = periodDays ? fromDate.toISOString().slice(0, 10) : "all";
-            const [reportData, fixedWindows] = await Promise.all([
-                fetchJsonCached(`${API_BASE}/health-reports?${new URLSearchParams({ from, to })}`, 10000),
-                fetchJsonCached(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=0`, 10000)
-            ]);
-            healthReport = reportData;
-            dailySummary = healthReport.dailyTrend || [];
-            const summary = healthReport.doseSummary || {};
-            const missedByMedicine = new Map();
-            for (const dose of healthReport.doseHistory || []) {
-                if (dose.status !== "MISSED") continue;
-                missedByMedicine.set(dose.medicationName, (missedByMedicine.get(dose.medicationName) || 0) + 1);
-            }
-            const mostMissed = [...missedByMedicine].sort((a, b) => b[1] - a[1])[0];
-            stats = {
-                takenDoses: summary.taken || 0, missedDoses: summary.missed || 0,
-                skipped: summary.skipped || 0, skippedDoses: summary.skipped || 0, pendingDoses: summary.pending || 0,
-                totalDoses: summary.scheduled || 0, adherencePercentage: summary.adherencePercentage || 0,
-                missedToday: fixedWindows.missedToday || 0,
-                missedThisWeek: fixedWindows.missedThisWeek || 0,
-                missedThisMonth: fixedWindows.missedThisMonth || 0,
-                mostMissedMedicine: mostMissed?.[0] || "—", mostMissedCount: mostMissed?.[1] || 0
-            };
-        } else {
-            [dailySummary, stats] = await Promise.all([
-                fetchJsonCached(`${API_BASE}/logs/summary/${reportOwnerId}?days=${chartDays}`, 10000),
-                fetchJsonCached(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=${statsApiDays}`, 10000)
-            ]);
-        }
+        // Summary cards and charts should not wait for the much larger doctor
+        // report (symptoms, water, vitals and every dose row). Load that only
+        // for its own health-record section after the primary view is painted.
+        const [dailySummary, stats] = await Promise.all([
+            fetchJsonCached(`${API_BASE}/logs/summary/${reportOwnerId}?days=${chartDays}`, 10000),
+            fetchJsonCached(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=${statsApiDays}`, 10000)
+        ]);
         if (renderId !== _reportsRenderId || currentUser?.id !== accountId) return;
         _rptStats = stats;
 
@@ -4152,10 +4162,6 @@ async function renderReports(preloadedHistory, preloadedContext) {
                 dashEmpty.style.display = hasData ? "none" : "block";
                 if (!hasData) dashEmpty.textContent = "No taken or missed doses in this period.";
             }
-            const isDark = document.body.classList.contains("dark-mode");
-            const _chartTickColor = isDark ? "#a8a8a8" : "#8c8278";
-            const _chartGridColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)";
-            const _chartLegendColor = isDark ? "#a8a8a8" : "#4a4540";
             if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
             const _existingDash = Chart.getChart(dashCtx);
             if (_existingDash) _existingDash.destroy();
@@ -4361,8 +4367,23 @@ async function renderReports(preloadedHistory, preloadedContext) {
     // renderAnalyticsDashboard falls back to its own fetch gracefully.
     if (reportsIsVisible) {
         const _medsForAnalytics = (medsCache && medsCache.length > 0) ? medsCache : undefined;
-        void renderAnalyticsDashboard(_rptStats, _rptStreak, _medsForAnalytics, preloadedHistory, context, healthReport, renderId)
+        const analytics = renderAnalyticsDashboard(_rptStats, _rptStreak, _medsForAnalytics,
+            preloadedHistory, context, undefined, renderId)
             .catch(error => console.warn("Analytics details could not load:", error));
+        void analytics;
+        if (currentUser.role?.toUpperCase() !== "CAREGIVER") {
+            renderAnalyticsHealthRecords(undefined, false);
+            const to = reminderLocalParts(new Date(), reminderZone()).date;
+            const fromDate = new Date(`${to}T00:00:00Z`);
+            fromDate.setUTCDate(fromDate.getUTCDate() - Math.max(0, periodDays - 1));
+            const from = periodDays ? fromDate.toISOString().slice(0, 10) : "all";
+            const details = fetchJsonCached(`${API_BASE}/health-reports?${new URLSearchParams({ from, to })}`, 10000)
+                .catch(error => { console.warn("Detailed health records could not load:", error); return null; });
+            void details.then(report => {
+                if (_reportsRenderId !== renderId || currentUser?.id !== accountId) return;
+                renderAnalyticsHealthRecords(report, false);
+            });
+        }
     }
 }
 
@@ -4557,7 +4578,7 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
         catch (e) { console.warn("[Analytics] AI insights launch error:", e); }
     }
 
-    renderAnalyticsHealthRecords(healthReport, caregiver);
+    if (caregiver || healthReport !== undefined) renderAnalyticsHealthRecords(healthReport, caregiver);
 }
 
 function renderAnalyticsHealthRecords(report, caregiver) {
@@ -4569,7 +4590,7 @@ function renderAnalyticsHealthRecords(report, caregiver) {
         return;
     }
     if (!report) {
-        root.textContent = "Health records are unavailable for this period. Try again.";
+        root.textContent = report === undefined ? "Loading health records…" : "Health records are unavailable for this period. Try again.";
         return;
     }
     const createCard = (title, summary, rows, empty) => {
@@ -5587,6 +5608,9 @@ function triggerDoseNotification(med, dateStr, displayTime) {
     // rawTime.substring(0,5)); re-slicing is a defensive no-op on current inputs.
     const snoozedLog = logs.find(l => Number(l.medId ?? l.medicationId) === Number(med.id) && l.date === dateStr && l.time === displayTime);
     const snoozeUntil = snoozedLog?.snooze_until ? Date.parse(snoozedLog.snooze_until) : NaN;
+    const dueAt = reminderInstant(dateStr, displayTime);
+    const wakeAt = Number.isFinite(snoozeUntil) ? Math.max(dueAt, snoozeUntil) : dueAt;
+    if (document.visibilityState === "hidden" || _visibleSince > wakeAt) return;
     if (Number.isFinite(snoozeUntil) && Date.now() < snoozeUntil) return;
     if (Date.now() >= doseDeadlineMs(dateStr, displayTime, snoozedLog?.snooze_until)) return;
     const baseKey = doseEventId("REMINDER", currentUser.id, med.id, Number(med.scheduleVersion ?? 0), dateStr, displayTime.slice(0, 5));
@@ -5610,7 +5634,8 @@ function triggerDoseNotification(med, dateStr, displayTime) {
     addNotification(
         "reminder",
         `Time to take ${med.name}`,
-        `${med.dosage} — scheduled at ${displayTime}`
+        `${med.dosage} — scheduled at ${displayTime}`,
+        key
     );
 
     // ── Always show in-app toast as a visible fallback ───────────────────
@@ -9753,17 +9778,22 @@ async function disconnectBrowserPush() {
         const subscription = await registration?.pushManager.getSubscription();
         if (!subscription) return;
         const endpoint = subscription.endpoint;
-        // Local revocation works even if the API is offline; the provider then expires it.
-        if (!await subscription.unsubscribe()) throw new Error("Browser subscription could not be removed");
+        // Try both cleanup paths. A local unsubscribe failure must not leave a
+        // live server row delivering private reminders to a signed-out device.
+        let localRevoked = false;
+        let serverRevoked = false;
+        try { localRevoked = await subscription.unsubscribe(); } catch { /* Continue with endpoint revocation. */ }
         try {
             const response = await authFetch(`${API_BASE}/push/unsubscribe`, {
                 method: "POST", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ endpoint }), signal: AbortSignal.timeout(5000)
             });
             if (!response.ok) throw new Error("Server revocation failed");
+            serverRevoked = true;
         } catch {
-            console.warn("[DoseBuddy Push] Browser unsubscribed; server cleanup awaits provider expiry.");
+            if (localRevoked) console.warn("[DoseBuddy Push] Browser unsubscribed; server cleanup awaits provider expiry.");
         }
+        if (!localRevoked && !serverRevoked) throw new Error("Push subscription could not be revoked");
     } catch {
         showToast("Could not disable this browser's notifications. Block notifications in site settings before using a shared device.", "warning", 8000);
     }
@@ -10580,6 +10610,7 @@ async function doLogoutAction() {
     if (getAccessToken()) await authFetch(`${API_BASE}/auth/logout`, { method: "POST" }).catch(() => {});
     stopReminderAudio(); // Stop any active reminder audio (mirrors doLogout in setupNav)
     currentUser = null;
+    clearCachedUserData();
     saveToLS(LS_CURRENT_USER_KEY, null);
     clearTokens(); // Clear JWT tokens
     // Clear all notification dedup state so the next login starts fresh
@@ -11261,10 +11292,34 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 let notifStore = [];
+let _notifSyncEpoch = 0;
+const _pendingNotifWrites = new Set();
 
 // localStorage key for per-user in-app notifications (scoped by userId)
 function _notifStoreKey(userId) {
     return `dosebuddy_notif_store_${userId}`;
+}
+
+function notificationSignature(item) {
+    if (!item || !item.title || !item.desc) return null;
+    if (item.type === "missed") return `missed:${item.title}:${item.desc}`;
+    if (item.type === "reminder" && Number.isFinite(Number(item.ts))) {
+        return `reminder:${new Date(item.ts).toDateString()}:${item.title}:${item.desc}`;
+    }
+    return null;
+}
+
+function dedupeNotificationItems(items) {
+    const seen = new Set();
+    return items.filter(item => {
+        if (!item || typeof item !== "object") return false;
+        const identity = item.type === "missed" ? notificationSignature(item) : null;
+        const key = identity || item.eventKey || item.eventId ||
+            (item.serverId ? `${item.source}:${item.serverId}` : item.id);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
 }
 
 /** Load this user's notifications from localStorage into notifStore. */
@@ -11272,8 +11327,8 @@ function loadNotifStore(userId) {
     if (!userId) { notifStore = []; return; }
     try {
         const raw = localStorage.getItem(_notifStoreKey(userId));
-        notifStore = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(notifStore)) notifStore = [];
+        const stored = raw ? JSON.parse(raw) : [];
+        notifStore = Array.isArray(stored) ? dedupeNotificationItems(stored) : [];
     } catch (e) {
         notifStore = [];
     }
@@ -11293,19 +11348,59 @@ function saveNotifStore(userId) {
 async function syncMissedNotificationHistory() {
     const sessionUserId = currentUser?.id;
     if (!sessionUserId) return false;
-    const response = await authFetch(`${API_BASE}/notifications/missed`);
-    if (!response.ok) return false; // Separate migration may not be installed yet.
-    const rows = await response.json();
-    if (!Array.isArray(rows) || currentUser?.id !== sessionUserId) return false;
-    const serverItems = rows.map(row => ({
+    const epoch = _notifSyncEpoch;
+    const [missedResult, inAppResult] = await Promise.allSettled([
+        authFetch(`${API_BASE}/notifications/missed`),
+        authFetch(`${API_BASE}/notifications/in-app`)
+    ]);
+    const missedResponse = missedResult.status === "fulfilled" ? missedResult.value : null;
+    const inAppResponse = inAppResult.status === "fulfilled" ? inAppResult.value : null;
+    const missedRows = missedResponse?.ok ? await missedResponse.json() : null;
+    const inAppRows = inAppResponse?.ok ? await inAppResponse.json() : null;
+    if (currentUser?.id !== sessionUserId || epoch !== _notifSyncEpoch) return false;
+    if (!Array.isArray(missedRows) && !Array.isArray(inAppRows)) return false;
+    const missedSource = Array.isArray(missedRows) ? missedRows : notifStore.filter(item => item.source === "missed");
+    const missedItems = missedSource.filter(row => !row.dismissedAt).map(row => row.source === "missed" ? row : ({
         id: `missed-server-${row.id}`, serverId: Number(row.id), eventId: row.eventId,
+        source: "missed",
         type: "missed", title: row.title, desc: row.body,
         // Backfilled missed doses are history, not newly delivered alerts.
         unread: !row.readAt && row.pushOutcome !== "HISTORICAL",
         ts: Date.parse(row.createdAt) || Date.now()
     }));
-    const localItems = notifStore.filter(item => !item.serverId);
-    notifStore = [...serverItems, ...localItems].sort((a, b) => b.ts - a.ts).slice(0, 100);
+    const inAppSource = Array.isArray(inAppRows) ? inAppRows : notifStore.filter(item => item.source === "in-app");
+    const persistedKeys = new Set(inAppSource.map(item => item.eventKey));
+    const inAppItems = inAppSource.filter(row => !row.dismissedAt).map(row => row.source === "in-app" ? row : ({
+        id: `in-app-server-${row.id}`, serverId: Number(row.id), eventKey: row.eventKey,
+        source: "in-app", type: row.type, title: row.title, desc: row.body,
+        unread: !row.readAt, ts: Date.parse(row.createdAt) || Date.now()
+    }));
+    // A local alert may have been read while its original write or history
+    // fetch was unavailable. Carry that decision onto the matching account
+    // record instead of restoring the server's older unread snapshot.
+    const locallyRead = notifStore.filter(item => !item.unread);
+    const pendingReads = [...missedItems, ...inAppItems].filter(item => item.unread && locallyRead.some(local =>
+        (local.eventKey && local.eventKey === item.eventKey) ||
+        (item.type === "missed" && notificationSignature(item) &&
+            notificationSignature(local) === notificationSignature(item))));
+    await Promise.all(pendingReads.map(async item => {
+        item.unread = false;
+        item.readPending = true;
+        try {
+            const response = await authFetch(`${API_BASE}/notifications/${item.source}/${item.serverId}/read`, { method: "POST" });
+            if (response.ok) item.readPending = false;
+        } catch { /* Keep the local read decision and retry it on the next sync. */ }
+    }));
+    if (currentUser?.id !== sessionUserId || epoch !== _notifSyncEpoch) return false;
+    const dismissedMissed = missedSource.filter(row => row.dismissedAt).map(row => ({
+        type: "missed", title: row.title, desc: row.body
+    }));
+    const serverSignatures = new Set([...missedItems, ...inAppItems, ...dismissedMissed]
+        .map(notificationSignature).filter(Boolean));
+    const uniqueLocalItems = notifStore.filter(item => !item.serverId && !persistedKeys.has(item.eventKey) &&
+        !((item.type === "missed" || !item.eventKey) && serverSignatures.has(notificationSignature(item))));
+    notifStore = dedupeNotificationItems([...missedItems, ...inAppItems, ...uniqueLocalItems])
+        .sort((a, b) => b.ts - a.ts).slice(0, 100);
     saveNotifStore(sessionUserId);
     refreshNotifBadge();
     if (document.getElementById("notification-panel")?.classList.contains("notif-panel-open")) renderNotificationPanel();
@@ -11318,17 +11413,28 @@ async function showMissedInApp(med, date, time) {
     } catch (error) { console.warn("[Notif] Missed history sync failed:", error); }
     // Compatibility for a server that has not installed the separate migration.
     addNotification("missed", "Medicine Missed",
-        `You missed ${med.name} — ${med.dosage}, scheduled for ${time} on ${date}.`);
+        `You missed ${med.name} — ${med.dosage}, scheduled for ${time} on ${date}.`,
+        `missed:${currentUser.id}:${med.id}:${date}:${time}`);
 }
 
-/** Clear this user's notifications from localStorage and memory. */
-function clearNotifStore(userId) {
+/** Dismiss account history before removing the local projection. */
+async function clearNotifStore(userId) {
+    if (!userId || currentUser?.id !== userId) return false;
+    await Promise.allSettled([..._pendingNotifWrites]);
+    const routes = ["/notifications/missed/dismiss-all", "/notifications/in-app/dismiss-all"];
+    for (const route of routes) {
+        const response = await authFetch(`${API_BASE}${route}`, { method: "POST" });
+        if (!response.ok) throw new Error("Could not dismiss notifications");
+    }
+    if (currentUser?.id !== userId) return false;
+    _notifSyncEpoch++;
     notifStore = [];
     if (userId) {
         try { localStorage.removeItem(_notifStoreKey(userId)); } catch (e) {}
     }
     refreshNotifBadge();
     renderNotificationPanel();
+    return true;
 }
 
 const NOTIF_ICONS = {
@@ -11376,14 +11482,22 @@ function renderNotificationPanel() {
             ${item.unread ? '<span class="notif-item-dot"></span>' : ""}
         `;
         const markRead = async () => {
-            if (item.serverId && item.unread) {
+            await Promise.allSettled([..._pendingNotifWrites]);
+            const persisted = item.eventKey
+                ? notifStore.find(row => row.eventKey === item.eventKey && row.serverId)
+                : item;
+            const target = persisted || item;
+            if (target.serverId && target.unread) {
                 try {
-                    const response = await authFetch(`${API_BASE}/notifications/missed/${item.serverId}/read`, { method: "POST" });
+                    const source = target.source === "in-app" ? "in-app" : "missed";
+                    const response = await authFetch(`${API_BASE}/notifications/${source}/${target.serverId}/read`, { method: "POST" });
                     if (!response.ok) throw new Error("Could not save read state");
                 } catch { showToast("Could not mark this notification as read. Try again.", "error"); return; }
             }
-            item.unread = false; div.classList.remove("notif-item-unread"); div.querySelector(".notif-item-dot")?.remove();
+            target.unread = false; item.unread = false; div.classList.remove("notif-item-unread"); div.querySelector(".notif-item-dot")?.remove();
+            if (!target.serverId) target.readPending = true;
             saveNotifStore(currentUser?.id); refreshNotifBadge();
+            if (!target.serverId) syncMissedNotificationHistory().catch(() => {});
         };
         div.addEventListener("click", markRead);
         div.addEventListener("keydown", (ke) => { if (ke.key === "Enter" || ke.key === " ") { ke.preventDefault(); markRead(); } });
@@ -11399,39 +11513,58 @@ function refreshNotifBadge() {
     if (badge)   { badge.textContent   = unread; badge.style.display   = unread > 0 ? "inline-flex" : "none"; }
 }
 
-function addNotification(type, title, desc) {
-    // Deterministic id: same event never creates a duplicate entry
-    const id = `${type}-${(currentUser?.id || "anon")}-${title.replace(/\s+/g, "_").substring(0, 40)}-${Math.floor(Date.now() / 60000)}`;
-    // Skip if already in store (same id = same minute, same title)
-    if (notifStore.some(n => n.id === id)) return;
+function addNotification(type, title, desc, eventKey = null) {
+    const userId = currentUser?.id;
+    if (!userId) return;
+    const key = String(eventKey || `${type}:${userId}:${crypto.randomUUID()}`)
+        .replace(/[^a-zA-Z0-9:_-]/g, "_").slice(0, 191);
+    if (notifStore.some(n => n.eventKey === key || n.id === `local-${key}`)) return;
 
-    notifStore.unshift({ id, type, title, desc, unread: true, ts: Date.now() });
+    notifStore.unshift({ id: `local-${key}`, eventKey: key, type, title, desc, unread: true, ts: Date.now() });
     notifStore = notifStore.slice(0, 50);
-    saveNotifStore(currentUser?.id);
+    saveNotifStore(userId);
     refreshNotifBadge();
     // Live-update the panel if it's currently open
     const panel = document.getElementById("notification-panel");
     if (panel && panel.classList.contains("notif-panel-open")) {
         renderNotificationPanel();
     }
+    if (type !== "missed") {
+        const write = authFetch(`${API_BASE}/notifications/in-app`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ eventKey: key, type, title, body: desc })
+        }).then(async response => {
+            if (!response.ok || currentUser?.id !== userId) return;
+            const result = await response.json();
+            if (result.dismissed) {
+                notifStore = notifStore.filter(item => item.eventKey !== key);
+                saveNotifStore(userId); refreshNotifBadge(); renderNotificationPanel();
+            } else await syncMissedNotificationHistory();
+        }).catch(error => console.warn("[Notif] Could not save notification:", error.message));
+        _pendingNotifWrites.add(write);
+        write.finally(() => _pendingNotifWrites.delete(write));
+    }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("notif-mark-all-btn")?.addEventListener("click", async () => {
-        if (notifStore.some(n => n.serverId && n.unread)) {
+        await Promise.allSettled([..._pendingNotifWrites]);
+        if (notifStore.some(n => n.unread)) {
             try {
-                const response = await authFetch(`${API_BASE}/notifications/missed/read-all`, { method: "POST" });
-                if (!response.ok) throw new Error("Could not save read state");
+                for (const source of ["missed", "in-app"]) {
+                    const response = await authFetch(`${API_BASE}/notifications/${source}/read-all`, { method: "POST" });
+                    if (!response.ok) throw new Error("Could not save read state");
+                }
             } catch { showToast("Could not mark missed notifications as read. Try again.", "error"); return; }
         }
-        notifStore.forEach(n => n.unread = false);
+        notifStore.forEach(n => { n.unread = false; if (!n.serverId) n.readPending = true; });
         saveNotifStore(currentUser?.id);
         renderNotificationPanel();
         refreshNotifBadge();
     });
 
     document.getElementById("notif-clear-btn")?.addEventListener("click", () => {
-        clearNotifStore(currentUser?.id);
+        clearNotifStore(currentUser?.id).catch(() => showToast("Could not clear notifications. Try again.", "error"));
     });
 });
 

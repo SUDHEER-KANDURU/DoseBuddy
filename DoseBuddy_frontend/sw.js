@@ -14,9 +14,11 @@ self.addEventListener("activate", (event) => {
     event.waitUntil(self.clients.claim());
 });
 
-// Serialize push handling and persist successful display requests across SW restarts.
+// Serialize retries of the same event, while allowing a medicine and water
+// reminder due together to display independently. A single global queue could
+// hold the second alert behind a slow IndexedDB/showNotification call.
 // A receipt proves showNotification resolved, not that a person saw an OS banner.
-let pushQueue = Promise.resolve();
+const pushQueues = new Map();
 let receiptStorageWarningShown = false;
 async function displayPush(data, options) {
     // The Worker keeps reminder-specific metadata in the notification `data`
@@ -96,7 +98,9 @@ self.addEventListener("push", (event) => {
     const badge = data.badge && data.badge !== "/favicon.ico" ? data.badge : NOTIFICATION_ICON;
     // Valid object: coerce every field to a safe default so a missing/odd field
     // never produces a blank title or an undefined tag.
-    const completion = pushQueue.then(() => displayPush(data, {
+    const key = String(data.data?.doseId || data.data?.notificationId || data.tag || "dosebuddy-push");
+    const previous = pushQueues.get(key) || Promise.resolve();
+    const completion = previous.catch(() => {}).then(() => displayPush(data, {
             body:  data.body  || "",
             icon,
             badge,
@@ -104,8 +108,11 @@ self.addEventListener("push", (event) => {
             data:  data.data  || {},
             renotify: false,
         }));
-    pushQueue = completion.catch(() => {
+    pushQueues.set(key, completion);
+    completion.catch(() => {
         console.error("[DoseBuddy SW] Push notification display failed.");
+    }).finally(() => {
+        if (pushQueues.get(key) === completion) pushQueues.delete(key);
     });
     event.waitUntil(completion);
 });

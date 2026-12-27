@@ -55,6 +55,34 @@ test("background push shows a notification with the canonical tag, independent o
   assert.equal(matchAllConsulted, false, "push rendering must not depend on an open tab");
 });
 
+test("water and medicine pushes due together do not block each other", async () => {
+  const handlers = new Map<string, (event: any) => void>();
+  const shown: string[] = [];
+  let releaseMedicine!: () => void;
+  const medicineDisplay = new Promise<void>(resolve => { releaseMedicine = resolve; });
+  const self = {
+    location: { origin: "https://dosebuddy.example" },
+    addEventListener: (name: string, handler: (event: any) => void) => handlers.set(name, handler),
+    registration: { showNotification: async (title: string) => {
+      shown.push(title);
+      if (title === "Medicine") await medicineDisplay;
+    } },
+    clients: { claim: async () => {} }, skipWaiting: async () => {}
+  };
+  runInNewContext(await readFile(new URL("../DoseBuddy_frontend/sw.js", import.meta.url), "utf8"), { self, console });
+  const fire = (data: any) => {
+    let completion!: Promise<unknown>;
+    handlers.get("push")!({ data: { json: () => data }, waitUntil: (value: Promise<unknown>) => { completion = value; } });
+    return completion;
+  };
+  const medicine = fire({ title: "Medicine", tag: "dose-1", data: { doseId: "REMINDER:1" } });
+  const water = fire({ title: "Water", tag: "water-1", data: { notificationId: "water:1" } });
+  await water;
+  assert.deepEqual(shown, ["Medicine", "Water"]);
+  releaseMedicine();
+  await medicine;
+});
+
 // ── Malformed / non-object payload hardening (FEAT-002, design §7 / §4.1) ────
 // A harness that counts showNotification calls and lets a push event supply any
 // json() implementation (including a throwing one) so we can prove the handler

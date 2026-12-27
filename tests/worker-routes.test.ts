@@ -834,7 +834,7 @@ test("today logs degrade gracefully when dose_occurrences lacks snooze_until col
   }]);
 });
 
-test("today read materializes a current pending occurrence for Snooze when Cron has not run", async () => {
+test("today read never writes or locks occurrences when Cron has not run", async () => {
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const time = now.toISOString().slice(11, 16);
@@ -857,12 +857,13 @@ test("today read materializes a current pending occurrence for Snooze when Cron 
   }
   const db = new PendingDoseDb();
   const { accessToken } = await login(db);
+  const beforeTodayRead = db.calls.length;
   const response = await worker.fetch(authorized(`/api/logs/today/1?date=${today}`, accessToken), env(db));
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json() as any[]).map(row => row.occurrence_id), [91, 92]);
-  assert.equal(db.inserted, true);
-  assert.equal(db.calls.filter(([sql]) => sql.startsWith("INSERT INTO dose_occurrences")).length, 1,
-    "current dose occurrences are inserted in one batched statement");
+  assert.deepEqual((await response.json() as any[]).map(row => row.occurrence_id), [null, null]);
+  assert.equal(db.inserted, false);
+  assert.equal(db.calls.slice(beforeTodayRead).filter(([sql]) => /FOR UPDATE|INSERT INTO dose_occurrences/.test(sql)).length, 0,
+    "a dashboard GET performs no write or locking read");
 
   const addedAfterSlot = new PendingDoseDb();
   addedAfterSlot.scheduleEffectiveAt = new Date(now.getTime() + 60_000);
@@ -871,6 +872,75 @@ test("today read materializes a current pending occurrence for Snooze when Cron 
   assert.equal(lateResponse.status, 200);
   assert.equal((await lateResponse.json() as any[])[0].occurrence_id, null);
   assert.equal(addedAfterSlot.inserted, false, "a past slot added later must not become a new occurrence");
+});
+
+test("dose receipt is a read-only, actor-scoped confirmation after a lost mark response", async () => {
+  class ReceiptDb extends RouteDbAdapter {
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.startsWith("SELECT status FROM intake_logs WHERE marker_user_id=? AND medication_id=?")) {
+        this.calls.push([sql, values]);
+        return [[{ status: "TAKEN" }], undefined];
+      }
+      return super.query(sql, values);
+    }
+  }
+  const db = new ReceiptDb();
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/logs/slot-status?medicationId=7&date=2026-12-14&time=09%3A00", accessToken), env(db));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json() as any).status, "TAKEN");
+  assert.deepEqual(db.calls.find(([sql]) => sql.startsWith("SELECT status FROM intake_logs"))?.[1],
+    [patient.id, 7, "2026-12-14", "09:00:00"]);
+  assert.equal(db.calls.some(([sql]) => /INSERT INTO|UPDATE intake_logs/.test(sql)), false);
+});
+
+test("in-app event keys persist one account notification across repeated writes, reads and dismissal", async () => {
+  class NotificationDb extends RouteDbAdapter {
+    events: any[] = [];
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.startsWith("INSERT INTO in_app_notifications")) {
+        this.calls.push([sql, values]);
+        if (!this.events.some(row => row.eventKey === values[1])) this.events.push({
+          id: this.events.length + 1, eventKey: values[1], type: values[2], title: values[3], body: values[4],
+          createdAt: "2026-12-14T09:00:00Z", readAt: null, dismissedAt: null
+        });
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (sql.includes("FROM in_app_notifications WHERE user_id=? AND event_key=?"))
+        return [this.events.filter(row => row.eventKey === values[1]), undefined];
+      if (sql.includes("FROM in_app_notifications WHERE user_id=? ORDER BY"))
+        return [this.events, undefined];
+      if (sql.startsWith("UPDATE in_app_notifications SET read_at")) {
+        const row = this.events.find(row => row.id === Number(values[0]));
+        if (row) row.readAt = "2026-12-14T09:01:00Z";
+        return [{ affectedRows: row ? 1 : 0 }, undefined];
+      }
+      if (sql.startsWith("UPDATE in_app_notifications SET dismissed_at")) {
+        this.events.forEach(row => { row.dismissedAt = "2026-12-14T09:02:00Z"; });
+        return [{ affectedRows: this.events.length }, undefined];
+      }
+      return super.query(sql, values);
+    }
+  }
+  const db = new NotificationDb();
+  const { accessToken } = await login(db);
+  const event = { eventKey: "REMINDER:1:7:3:2026-12-14:09:00", type: "reminder", title: "Medicine", body: "Scheduled dose" };
+  for (let i = 0; i < 2; i++) {
+    const posted = await worker.fetch(authorized("/api/notifications/in-app", accessToken, "POST", event), env(db));
+    assert.equal(posted.status, 200);
+  }
+  assert.equal(db.events.length, 1);
+  const read = await worker.fetch(authorized("/api/notifications/in-app/1/read", accessToken, "POST"), env(db));
+  assert.equal(read.status, 200);
+  const relogin = await login(db);
+  const fetched = await worker.fetch(authorized("/api/notifications/in-app", relogin.accessToken), env(db));
+  const rows = await fetched.json() as any[];
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].readAt);
+  const dismissed = await worker.fetch(authorized("/api/notifications/in-app/dismiss-all", accessToken, "POST"), env(db));
+  assert.equal(dismissed.status, 200);
+  const after = await worker.fetch(authorized("/api/notifications/in-app", accessToken), env(db));
+  assert.ok((await after.json() as any[])[0].dismissedAt, "dismissal is a durable tombstone");
 });
 
 test("today logs returns HTTP 200 with empty array when user has zero scheduled medications even if snooze_until is missing", async () => {

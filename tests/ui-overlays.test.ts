@@ -167,19 +167,129 @@ test("historical missed doses remain visible without inflating the unread bell",
   const panel = element("notification-panel");
   const context: any = {
     currentUser: { id: 1 }, API_BASE: "/api", notifStore: [],
-    authFetch: async () => ({ ok: true, json: async () => [
+    authFetch: async (url: string) => url.endsWith("/in-app")
+      ? ({ ok: true, json: async () => [] })
+      : ({ ok: true, json: async () => [
       { id: 1, pushOutcome: "HISTORICAL", title: "Old missed dose", readAt: null, createdAt: "2026-01-01T00:00:00Z" },
       { id: 2, pushOutcome: "SENT", title: "Recent missed dose", readAt: null, createdAt: "2026-01-02T00:00:00Z" },
     ] }),
     document: { getElementById: () => panel },
     saveNotifStore() {}, refreshNotifBadge() {}, renderNotificationPanel() {},
   };
-  runInNewContext(`${section("async function syncMissedNotificationHistory()", "async function showMissedInApp(")}
+  runInNewContext(`let _notifSyncEpoch = 0; ${section("function notificationSignature(", "/** Load this user's notifications")}
+    ${section("async function syncMissedNotificationHistory()", "async function showMissedInApp(")}
     globalThis.sync = syncMissedNotificationHistory;`, context);
   assert.equal(await context.sync(), true);
   assert.equal(context.notifStore.length, 2);
   assert.equal(context.notifStore.find((item: any) => item.serverId === 1).unread, false);
   assert.equal(context.notifStore.find((item: any) => item.serverId === 2).unread, true);
+});
+
+test("account notification sync deduplicates local events and respects read and dismissed state across devices", async () => {
+  const serverRows = [
+    { id: 7, eventKey: "REMINDER:1:2:3:2026-12-14:09:00", type: "reminder", title: "Due", body: "Dose", readAt: "2026-12-14T09:01:00Z", createdAt: "2026-12-14T09:00:00Z", dismissedAt: null },
+    { id: 8, eventKey: "reminder:dismissed", type: "reminder", title: "Old", body: "Dose", readAt: null, createdAt: "2026-12-13T09:00:00Z", dismissedAt: "2026-12-14T10:00:00Z" }
+  ];
+  const syncCode = section("async function syncMissedNotificationHistory()", "async function showMissedInApp(");
+  const device = (stored: any[]) => {
+    const context: any = {
+      currentUser: { id: 1 }, API_BASE: "/api", notifStore: stored,
+      authFetch: async (url: string) => ({ ok: true, json: async () => url.endsWith("/in-app") ? serverRows : [] }),
+      document: { getElementById: () => null }, saveNotifStore() {}, refreshNotifBadge() {}, renderNotificationPanel() {}
+    };
+    runInNewContext(`let _notifSyncEpoch = 0; ${section("function notificationSignature(", "/** Load this user's notifications")} ${syncCode} globalThis.sync = syncMissedNotificationHistory;`, context);
+    return context;
+  };
+  const first = device([{ id: "local-REMINDER:1:2:3:2026-12-14:09:00", eventKey: serverRows[0].eventKey, unread: true },
+    { id: "local-reminder:dismissed", eventKey: serverRows[1].eventKey, unread: true }]);
+  await first.sync();
+  await first.sync();
+  assert.equal(first.notifStore.length, 1);
+  assert.equal(first.notifStore[0].unread, false);
+  const second = device([]);
+  await second.sync();
+  assert.equal(second.notifStore.length, 1);
+  assert.equal(second.notifStore[0].eventKey, serverRows[0].eventKey);
+});
+
+test("logging in repeatedly reconciles legacy local missed copies with the saved account event", async () => {
+  const body = "You missed Test — 1 tablet, scheduled for 09:00 on 2026-12-14.";
+  const oldCopies = [1, 2].map(id => ({ id: `local-${id}`, type: "missed", title: "Medicine Missed", desc: body, unread: true, ts: Date.parse("2026-12-14T09:00:00Z") }));
+  const serverRow = { id: 9, eventId: "MISSED:1:2:1:2026-12-14:09:00", type: "missed", title: "Medicine Missed", body,
+    readAt: "2026-12-14T10:00:00Z", createdAt: "2026-12-14T09:00:00Z", pushOutcome: "SENT" };
+  const context: any = {
+    currentUser: { id: 1 }, API_BASE: "/api", notifStore: oldCopies,
+    authFetch: async (url: string) => ({ ok: true, json: async () => url.endsWith("/missed") ? [serverRow] : [] }),
+    document: { getElementById: () => null }, saveNotifStore() {}, refreshNotifBadge() {}, renderNotificationPanel() {}
+  };
+  runInNewContext(`let _notifSyncEpoch = 0; ${section("function notificationSignature(", "/** Load this user's notifications")}
+    ${section("async function syncMissedNotificationHistory()", "async function showMissedInApp(")}
+    globalThis.sync = syncMissedNotificationHistory;`, context);
+  await context.sync();
+  await context.sync();
+  assert.equal(context.notifStore.length, 1);
+  assert.equal(context.notifStore[0].source, "missed");
+  assert.equal(context.notifStore[0].unread, false);
+  context.notifStore = oldCopies;
+  context.authFetch = async (url: string) => ({ ok: true, json: async () => url.endsWith("/missed")
+    ? [{ ...serverRow, dismissedAt: "2026-12-14T11:00:00Z" }] : [] });
+  await context.sync();
+  assert.equal(context.notifStore.length, 0, "a dismissed server event must not return from a device's old cache");
+});
+
+test("a locally read alert saves its read state when the account record becomes available", async () => {
+  const eventKey = "REMINDER:1:2:1:2026-12-14:09:00";
+  let readAt: string | null = null;
+  let readWrites = 0;
+  let failNextRead = true;
+  const context: any = {
+    currentUser: { id: 1 }, API_BASE: "/api",
+    notifStore: [{ id: `local-${eventKey}`, eventKey, type: "reminder", title: "Due", desc: "Dose", unread: false, readPending: true,
+      ts: Date.parse("2026-12-14T09:00:00Z") }],
+    authFetch: async (url: string) => {
+      if (url.endsWith("/read")) {
+        readWrites++;
+        if (failNextRead) { failNextRead = false; return { ok: false }; }
+        readAt = "2026-12-14T10:00:00Z";
+        return { ok: true };
+      }
+      return { ok: true, json: async () => url.endsWith("/in-app")
+        ? [{ id: 7, eventKey, type: "reminder", title: "Due", body: "Dose", readAt,
+          createdAt: "2026-12-14T09:00:00Z", dismissedAt: null }] : [] };
+    },
+    document: { getElementById: () => null }, saveNotifStore() {}, refreshNotifBadge() {}, renderNotificationPanel() {}
+  };
+  runInNewContext(`let _notifSyncEpoch = 0; ${section("function notificationSignature(", "/** Load this user's notifications")}
+    ${section("async function syncMissedNotificationHistory()", "async function showMissedInApp(")}
+    globalThis.sync = syncMissedNotificationHistory;`, context);
+  await context.sync();
+  assert.equal(context.notifStore[0].unread, false);
+  assert.equal(context.notifStore[0].readPending, true);
+  await context.sync();
+  await context.sync();
+  assert.equal(readWrites, 2);
+  assert.equal(context.notifStore.length, 1);
+  assert.equal(context.notifStore[0].unread, false);
+  assert.equal(context.notifStore[0].readPending, undefined);
+});
+
+test("Mark all as read does not claim success when account storage is unavailable", async () => {
+  const markAll = element("notif-mark-all-btn");
+  const clear = element("notif-clear-btn");
+  const toasts: string[] = [];
+  const from = source.indexOf('document.addEventListener("DOMContentLoaded", () => {', source.indexOf("function addNotification("));
+  const to = source.indexOf("const ONBOARDING_KEY", from);
+  assert.ok(from > 0 && to > from);
+  const context: any = {
+    currentUser: { id: 1 }, API_BASE: "/api", notifStore: [{ id: "local-1", type: "reminder", unread: true }],
+    document: { addEventListener: (_name: string, fn: Function) => fn(), getElementById: (id: string) => id === markAll.id ? markAll : clear },
+    authFetch: async (url: string) => ({ ok: !url.includes("/in-app/"), status: 503 }),
+    showToast: (message: string) => toasts.push(message), saveNotifStore() {}, renderNotificationPanel() {}, refreshNotifBadge() {}
+  };
+  runInNewContext(`const _pendingNotifWrites = new Set(); ${source.slice(from, to)}`, context);
+  await markAll.listeners.get("click")!({});
+  assert.equal(context.notifStore[0].unread, true);
+  assert.match(toasts[0], /Could not mark/);
 });
 
 test("notification panel closes from bell or Escape with matching accessibility state", () => {

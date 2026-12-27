@@ -4894,9 +4894,7 @@ const worker = {
           try {
             [meds] = await query<Json[]>(
               db,
-              `SELECT m.id AS med_id, m.name AS med_name, m.dosage, m.schedule_version, mt.time_of_day,
-                (SELECT MAX(a.created_at) FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION'
-                  AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')) AS schedule_effective_at
+              `SELECT m.id AS med_id, m.name AS med_name, m.dosage, mt.time_of_day
                FROM medications m JOIN medication_times mt ON mt.medication_id=m.id
                WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date>=? OR m.end_date IS NULL)`,
               [target.id, todayStr, todayStr]
@@ -4926,94 +4924,6 @@ const worker = {
           const logMap = new Map<string, Json>();
           for (const l of logs) {
             logMap.set(`${l.medication_id}_${l.time}`, l);
-          }
-
-          // Materialize the authenticated patient's occurrence when Snooze
-          // first becomes available, 30 minutes before the scheduled time.
-          // After the due minute, retain the shared scheduler's protection
-          // against creating an old reminder for a newly added medication.
-          if (actor.id === target.id && targetZone && todayStr === zonedParts(Date.now(), targetZone).date) {
-            const now = new Date();
-            const candidates: Array<{ medicationId: number; scheduleVersion: number; time: string; scheduledAt: Date }> = [];
-            for (const med of meds) {
-              const time = String(med.time_of_day || "").slice(0, 5);
-              const priorLog = logMap.get(`${med.med_id}_${time}`);
-              if (!/^\d{2}:\d{2}$/.test(time) ||
-                  (priorLog && ["TAKEN", "SKIPPED", "MISSED"].includes(String(priorLog.status || "").toUpperCase()))) continue;
-              const scheduledInstant = resolveLocalOccurrence(todayStr, time, targetZone);
-              const earlySnoozeWindow = now.getTime() >= scheduledInstant.getTime() - 30 * 60_000 &&
-                now.getTime() < scheduledInstant.getTime();
-              const eligible = earlySnoozeWindow || occurrencesThroughInstant([{
-                time_zone: targetZone, time_str: time, start_date: todayStr, end_date: todayStr,
-                schedule_effective_at: med.schedule_effective_at
-              }], now).some(dose => dose.eventType === "REMINDER" && dose.localDate === todayStr);
-              if (!eligible) continue;
-              candidates.push({ medicationId: Number(med.med_id), scheduleVersion: Number(med.schedule_version ?? 1), time, scheduledAt: scheduledInstant });
-            }
-            if (candidates.length) {
-              try {
-                // The previous implementation opened one transaction and made
-                // several sequential database requests for every dose. Lock all
-                // affected schedules once, reconcile existing occurrences in a
-                // batch, then insert missing ones together. The medication locks
-                // serialize this with schedule edits and Cron's occurrence upsert.
-                await transact(db, async () => {
-                  const medicationIds = [...new Set(candidates.map(item => item.medicationId))];
-                  let currentRows: Json[];
-                  try {
-                    [currentRows] = await query<Json[]>(db,
-                      `SELECT m.id AS medication_id,m.schedule_version,TIME_FORMAT(mt.time_of_day,'%H:%i') AS local_time
-                       FROM medications m JOIN medication_times mt ON mt.medication_id=m.id
-                       WHERE m.user_id=? AND m.id IN (${medicationIds.map(() => "?").join(",")})
-                         AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?) AND m.active=1
-                       FOR UPDATE`, [target.id, ...medicationIds, todayStr, todayStr]);
-                  } catch (error) {
-                    if (!medicationSchemaNotReady(error)) throw error;
-                    [currentRows] = await query<Json[]>(db,
-                      `SELECT m.id AS medication_id,1 AS schedule_version,TIME_FORMAT(mt.time_of_day,'%H:%i') AS local_time
-                       FROM medications m JOIN medication_times mt ON mt.medication_id=m.id
-                       WHERE m.user_id=? AND m.id IN (${medicationIds.map(() => "?").join(",")})
-                         AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?)
-                       FOR UPDATE`, [target.id, ...medicationIds, todayStr, todayStr]);
-                  }
-                  const activeSchedules = new Set(currentRows.map(row => `${row.medication_id}:${Number(row.schedule_version ?? 1)}:${row.local_time}`));
-                  const valid = candidates.filter(item => activeSchedules.has(`${item.medicationId}:${item.scheduleVersion}:${item.time}`));
-                  if (!valid.length) return;
-                  const validIds = [...new Set(valid.map(item => item.medicationId))];
-                  const [existingRows] = await query<Json[]>(db,
-                    `SELECT id,medication_id,schedule_version,TIME_FORMAT(local_time,'%H:%i') AS local_time
-                     FROM dose_occurrences WHERE user_id=? AND local_date=?
-                       AND medication_id IN (${validIds.map(() => "?").join(",")}) FOR UPDATE`,
-                    [target.id, todayStr, ...validIds]);
-                  const existing = new Map(existingRows.map(row =>
-                    [`${row.medication_id}:${Number(row.schedule_version)}:${row.local_time}`, Number(row.id)]));
-                  const updates: Array<{ id: number; scheduledAt: Date }> = [];
-                  const missing: typeof valid = [];
-                  for (const item of valid) {
-                    const id = existing.get(`${item.medicationId}:${item.scheduleVersion}:${item.time}`);
-                    if (id) updates.push({ id, scheduledAt: item.scheduledAt });
-                    else missing.push(item);
-                  }
-                  if (updates.length) {
-                    const cases = updates.map(() => "WHEN ? THEN ?").join(" ");
-                    const ids = updates.map(() => "?").join(",");
-                    await query(db,
-                      `UPDATE dose_occurrences SET scheduled_at_utc=CASE id ${cases} ELSE scheduled_at_utc END,updated_at=NOW(3) WHERE id IN (${ids})`,
-                      [...updates.flatMap(item => [item.id, mysqlDateTime(item.scheduledAt)]), ...updates.map(item => item.id)]);
-                  }
-                  for (let start = 0; start < missing.length; start += 100) {
-                    const chunk = missing.slice(start, start + 100);
-                    await query(db,
-                      `INSERT INTO dose_occurrences (medication_id,user_id,schedule_version,local_date,local_time,scheduled_at_utc,state,created_at,updated_at)
-                       VALUES ${chunk.map(() => "(?,?,?,?,?,?,'PENDING',NOW(3),NOW(3))").join(",")}
-                       ON DUPLICATE KEY UPDATE scheduled_at_utc=VALUES(scheduled_at_utc),updated_at=NOW(3)`,
-                      chunk.flatMap(item => [item.medicationId, target.id, item.scheduleVersion, todayStr, `${item.time}:00`, mysqlDateTime(item.scheduledAt)]));
-                  }
-                });
-              } catch (error) {
-                if (!optionalTableMissing(error, "dose_occurrences")) throw error;
-              }
-            }
           }
 
           // Build an occurrence map for the same user+date so we can return
@@ -5093,6 +5003,22 @@ const worker = {
             try { await db.end(); } catch {}
           }
         }
+      }
+
+      // A read-only receipt lets a client resolve a lost mark response without
+      // submitting the write again. The intake log is committed in the same
+      // transaction as the occurrence and activity.
+      if (path === "/api/logs/slot-status" && request.method === "GET") {
+        const medicationId = Number(url.searchParams.get("medicationId"));
+        const date = url.searchParams.get("date") || "";
+        const time = url.searchParams.get("time") || "";
+        if (!Number.isSafeInteger(medicationId) || medicationId < 1 ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time))
+          return json({ message: "Invalid dose slot" }, 400);
+        const [rows] = await query<Json[]>(env,
+          "SELECT status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND time=? LIMIT 1",
+          [actor.id, medicationId, date, `${time}:00`]);
+        return json({ status: rows[0]?.status || "PENDING" });
       }
 
       if (path === "/api/logs/mark" && request.method === "POST") {
@@ -5458,6 +5384,45 @@ const worker = {
       }
 
       // ── Dose Snooze ─────────────────────────────────────────────────────────
+      // Create a dose identity only when the patient actually chooses Snooze.
+      // The dashboard GET must remain read-only and cannot hold medication
+      // locks while unrelated cards are loading.
+      if (path === "/api/doses/prepare-snooze" && request.method === "POST") {
+        const { body, error } = await requestBody(request);
+        const medicationId = Number(body.medicationId);
+        const date = String(body.date || "");
+        const time = String(body.time || "");
+        if (error || !Number.isSafeInteger(medicationId) || medicationId < 1 ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time))
+          return json({ message: "Invalid dose slot" }, 400);
+        let db: any = null;
+        try {
+          db = await getDbConnection(env);
+          const result = await transact(db, async () => {
+            const med = await findActiveScheduledMedication(db, medicationId, date, time);
+            if (!med || Number(med.user_id) !== actor.id) throw new Error("Dose not available");
+            const zone = canonicalTimeZone(actor.time_zone) || "UTC";
+            if (date !== zonedParts(Date.now(), zone).date) throw new Error("Dose not available");
+            const scheduledAt = resolveLocalOccurrence(date, time, zone);
+            const now = Date.now();
+            if (now < scheduledAt.getTime() - 30 * 60_000 ||
+                now >= scheduledAt.getTime() + 60 * 60_000) throw new Error("Dose not available");
+            const [logs] = await query<Json[]>(db,
+              "SELECT status FROM intake_logs WHERE marker_user_id=? AND medication_id=? AND date=? AND time=? LIMIT 1 FOR UPDATE",
+              [actor.id, medicationId, date, `${time}:00`]);
+            if (logs.some(row => ["TAKEN", "SKIPPED", "MISSED"].includes(String(row.status || "").toUpperCase())))
+              throw new Error("Dose not available");
+            return upsertOccurrence(db, { medicationId, userId: actor.id,
+              scheduleVersion: Number(med.schedule_version ?? 1), localDate: date,
+              localTime: time, scheduledAtUtc: mysqlDateTime(scheduledAt) });
+          });
+          return json({ occurrenceId: result });
+        } catch (error) {
+          if (error instanceof Error && error.message === "Dose not available")
+            return json({ message: "This dose is no longer available to snooze" }, 409);
+          throw error;
+        } finally { if (db) await db.end(); }
+      }
       const snoozeRoute = path.match(/^\/api\/doses\/(\d+)\/snooze$/);
       if (snoozeRoute && request.method === "POST") {
         const { body: b } = await requestBody(request);
@@ -5749,6 +5714,65 @@ const worker = {
         }
       }
 
+      // Account-level in-app events. A stable event key makes repeated page
+      // initialization and a second device idempotent at the database boundary.
+      if (path === "/api/notifications/in-app" && request.method === "GET") {
+        try {
+          const [rows] = await query<Json[]>(env,
+            "SELECT id,event_key AS eventKey,type,title,body,created_at AS createdAt,read_at AS readAt,dismissed_at AS dismissedAt FROM in_app_notifications WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100",
+            [actor.id]);
+          return json(rows);
+        } catch (error) {
+          if (optionalTableMissing(error, "in_app_notifications")) return json({ message: "In-app notification migration is required" }, 503);
+          throw error;
+        }
+      }
+      if (path === "/api/notifications/in-app" && request.method === "POST") {
+        const { body, error } = await requestBody(request);
+        const eventKey = String(body.eventKey || "");
+        const type = String(body.type || "");
+        const title = String(body.title || "").trim();
+        const message = String(body.body || "").trim();
+        if (error || !/^[a-zA-Z0-9:_-]{8,191}$/.test(eventKey) ||
+            !["reminder", "adherence", "ai", "info"].includes(type) ||
+            !title || title.length > 120 || !message || message.length > 500)
+          return json({ message: "Invalid notification" }, 400);
+        try {
+          await query(env,
+            "INSERT INTO in_app_notifications (user_id,event_key,type,title,body) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id",
+            [actor.id, eventKey, type, title, message]);
+          const [rows] = await query<Json[]>(env,
+            "SELECT id,read_at AS readAt,dismissed_at AS dismissedAt FROM in_app_notifications WHERE user_id=? AND event_key=? LIMIT 1",
+            [actor.id, eventKey]);
+          return json({ id: Number(rows[0]?.id), readAt: rows[0]?.readAt || null,
+            dismissed: Boolean(rows[0]?.dismissedAt) });
+        } catch (error) {
+          if (optionalTableMissing(error, "in_app_notifications")) return json({ message: "In-app notification migration is required" }, 503);
+          throw error;
+        }
+      }
+      const readInApp = path.match(/^\/api\/notifications\/in-app\/(\d+)\/read$/);
+      if (readInApp && request.method === "POST") {
+        const [result] = await query<Json>(env,
+          "UPDATE in_app_notifications SET read_at=COALESCE(read_at,UTC_TIMESTAMP(3)) WHERE id=? AND user_id=? AND dismissed_at IS NULL",
+          [Number(readInApp[1]), actor.id]);
+        if (Number(result.affectedRows)) return json({ success: true });
+        const [existing] = await query<Json[]>(env,
+          "SELECT id FROM in_app_notifications WHERE id=? AND user_id=? AND dismissed_at IS NULL LIMIT 1",
+          [Number(readInApp[1]), actor.id]);
+        return existing.length ? json({ success: true }) : json({ message: "Notification not found" }, 404);
+      }
+      if (path === "/api/notifications/in-app/read-all" && request.method === "POST") {
+        await query(env,
+          "UPDATE in_app_notifications SET read_at=UTC_TIMESTAMP(3) WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL", [actor.id]);
+        return json({ success: true });
+      }
+      if (path === "/api/notifications/in-app/dismiss-all" && request.method === "POST") {
+        await query(env,
+          "UPDATE in_app_notifications SET dismissed_at=UTC_TIMESTAMP(3) WHERE user_id=? AND dismissed_at IS NULL", [actor.id]);
+        return json({ success: true });
+      }
+
       // Missed-dose history is a read-only projection of committed events.
       // These routes never call the push sender or create delivery claims.
       if (path === "/api/notifications/missed" && request.method === "GET") {
@@ -5757,7 +5781,7 @@ const worker = {
             `SELECT id,event_id AS eventId,title,body,
                     DATE_FORMAT(local_date,'%Y-%m-%d') AS localDate,
                     TIME_FORMAT(local_time,'%H:%i') AS \`localTime\`,
-                    created_at AS createdAt,read_at AS readAt,
+                    created_at AS createdAt,read_at AS readAt,dismissed_at AS dismissedAt,
                     push_outcome AS pushOutcome
              FROM missed_notifications WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100`, [actor.id]);
           return json(rows);
@@ -5772,7 +5796,11 @@ const worker = {
           const [result] = await query<Json>(env,
             "UPDATE missed_notifications SET read_at=COALESCE(read_at,UTC_TIMESTAMP(3)) WHERE id=? AND user_id=?",
             [Number(readMissed[1]), actor.id]);
-          return Number(result.affectedRows) ? json({ success: true }) : json({ message: "Notification not found" }, 404);
+          if (Number(result.affectedRows)) return json({ success: true });
+          const [existing] = await query<Json[]>(env,
+            "SELECT id FROM missed_notifications WHERE id=? AND user_id=? LIMIT 1",
+            [Number(readMissed[1]), actor.id]);
+          return existing.length ? json({ success: true }) : json({ message: "Notification not found" }, 404);
         } catch (error) {
           if (optionalTableMissing(error, "missed_notifications")) return json({ message: "Missed notification history is not installed." }, 503);
           throw error;
@@ -5784,6 +5812,16 @@ const worker = {
           return json({ success: true });
         } catch (error) {
           if (optionalTableMissing(error, "missed_notifications")) return json({ message: "Missed notification history is not installed." }, 503);
+          throw error;
+        }
+      }
+      if (path === "/api/notifications/missed/dismiss-all" && request.method === "POST") {
+        try {
+          await query(env,
+            "UPDATE missed_notifications SET dismissed_at=UTC_TIMESTAMP(3) WHERE user_id=? AND dismissed_at IS NULL", [actor.id]);
+          return json({ success: true });
+        } catch (error) {
+          if (optionalTableMissing(error, "missed_notifications")) return json({ message: "Missed notification migration is required" }, 503);
           throw error;
         }
       }

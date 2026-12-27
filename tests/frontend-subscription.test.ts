@@ -220,8 +220,19 @@ test("logout revokes this browser before requesting endpoint-scoped server clean
   assert.deepEqual(calls, ["local", "server"]);
 });
 
+test("logout still revokes the server endpoint when browser unsubscribe fails", async () => {
+  const source = sliceFn(await appSource(), "async function disconnectBrowserPush(");
+  const calls: string[] = [];
+  const disconnect = new Function("navigator", "authFetch", "showToast", "API_BASE", `let hasActivePushSubscription=true; let currentUser={id:3}; let _pushEnsureUserId=3; let _pushEnsureAttemptAt=1; ${source}; return disconnectBrowserPush;`)(
+    {serviceWorker: {getRegistration: async () => ({pushManager: {getSubscription: async () => ({endpoint:"https://push.example/test", unsubscribe: async () => {calls.push("local-failed"); return false;}})}})}},
+    async (_url: string, init: any) => { assert.deepEqual(JSON.parse(init.body), {endpoint:"https://push.example/test"}); calls.push("server"); return {ok:true}; },
+    () => assert.fail("the server revoked this endpoint"), "https://api.example");
+  await disconnect();
+  assert.deepEqual(calls, ["local-failed", "server"]);
+});
 
-test("timezone startup automatically saves the device zone before showing doses", async () => {
+
+test("timezone sync saves the device zone without an extra user action", async () => {
   const fn = sliceFn(await appSource(), "async function syncBrowserTimeZone(");
   const user: any = {id: 3, timeZone: "UTC"};
   const methods: string[] = [];
@@ -272,7 +283,7 @@ test("failed automatic timezone update retains the server zone", async () => {
   assert.deepEqual(warnings, ["Temporarily unavailable"]);
 });
 
-test("dashboard waits for time-zone sync before rendering", async () => {
+test("dashboard renders before time-zone sync completes", async () => {
   const fn = sliceFn(await appSource(), "async function activateDashboardAfterTimeZoneSync(");
   const events: string[] = [];
   let finishSync!: () => void;
@@ -283,7 +294,7 @@ test("dashboard waits for time-zone sync before rendering", async () => {
     () => {}, () => {}, () => {});
   const pending = activate(3);
   await Promise.resolve();
-  assert.deepEqual(events, []);
+  assert.deepEqual(events, ["dashboard"]);
   finishSync();
   await pending;
   assert.deepEqual(events, ["dashboard"]);

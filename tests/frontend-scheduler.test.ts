@@ -51,6 +51,48 @@ test("foreground eligibility uses saved timezone, schedule activation and versio
   assert.equal(new Date(h.reminderInstant("2026-11-01", "01:30", "America/New_York")).toISOString(), "2026-11-01T05:30:00.000Z");
 });
 
+test("reopening after a dose became due does not replay its notification or sound", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("function triggerDoseNotification("), source.indexOf("function clearScheduledTimeouts("));
+  let alerts = 0;
+  const due = Date.now() - 60_000;
+  const context: any = {
+    currentUser: { id: 1 }, document: { visibilityState: "visible" },
+    _visibleSince: Date.now(), logs: [], NOTIF_PREFS_KEY: "prefs",
+    reminderEligible: () => true, loadFromLS: () => ({ "medicine-reminders": true }),
+    reminderInstant: () => due, addNotification: () => { alerts++; },
+    playReminderSound: () => { alerts++; }
+  };
+  runInNewContext(`${code} globalThis.trigger = triggerDoseNotification;`, context);
+  context.trigger({ id: 2, name: "Test" }, "2026-12-14", "09:00");
+  assert.equal(alerts, 0);
+});
+
+test("signing in again in the same tab does not replay an overdue reminder", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const login = source.slice(source.indexOf("function completeLoginFromResponse("), source.indexOf("async function activateDashboardAfterTimeZoneSync("));
+  const reminder = source.slice(source.indexOf("function triggerDoseNotification("), source.indexOf("function clearScheduledTimeouts("));
+  const due = Date.now() - 60_000;
+  let alerts = 0;
+  const context: any = {
+    currentUser: null, _visibleSince: due - 60_000, _reminderIntervalId: null,
+    document: { visibilityState: "visible" }, logs: [], NOTIF_PREFS_KEY: "prefs", API_BASE: "/api",
+    LS_CURRENT_USER_KEY: "user", console, Date, setInterval: () => 1, checkReminders() {},
+    storeTokens() {}, saveToLS() {}, clearCachedUserData() {}, loadNotifStore() {}, refreshNotifBadge() {},
+    syncMissedNotificationHistory: async () => true, showAppViews() {}, ensurePushSubscription() {},
+    activateDashboardAfterTimeZoneSync: async () => {}, showToast() {}, scheduleNotificationPermissionPrompt() {},
+    reminderEligible: () => true, loadFromLS: () => ({ "medicine-reminders": true }),
+    reminderInstant: () => due, addNotification: () => { alerts++; },
+  };
+  runInNewContext(`${login}\n${reminder}\nglobalThis.login=completeLoginFromResponse;globalThis.trigger=triggerDoseNotification;globalThis.visibleSince=()=>_visibleSince;`, context);
+  context.login({ id: 1, accessToken: "test", refreshToken: "test" });
+  assert.ok(context.visibleSince() > due);
+  context.trigger({ id: 2, name: "Test" }, "2026-12-14", "09:00");
+  assert.equal(alerts, 0);
+});
+
 
 test("actual foreground scheduler skips a newly added past slot and arms only the future slot", async () => {
   const { runInNewContext } = await import("node:vm");

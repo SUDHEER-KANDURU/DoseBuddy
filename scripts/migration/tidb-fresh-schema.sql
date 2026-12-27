@@ -360,6 +360,7 @@ CREATE TABLE IF NOT EXISTS `missed_notifications` (
   `local_time` time NOT NULL,
   `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `read_at` datetime(3) DEFAULT NULL,
+  `dismissed_at` datetime(3) DEFAULT NULL,
   `push_outcome` varchar(24) NOT NULL DEFAULT 'PENDING',
   `push_subscription_id` int DEFAULT NULL,
   `push_claim_token` varchar(64) DEFAULT NULL,
@@ -377,6 +378,22 @@ CREATE TABLE IF NOT EXISTS `missed_notifications` (
   CONSTRAINT `fk_missed_notification_subscription` FOREIGN KEY (`push_subscription_id`) REFERENCES `push_subscriptions` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_missed_notification_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `chk_missed_push_outcome` CHECK ((`push_outcome` in (_utf8mb4'PENDING',_utf8mb4'CLAIMED',_utf8mb4'RETRY',_utf8mb4'SENT',_utf8mb4'FAILED',_utf8mb4'UNCERTAIN',_utf8mb4'NO_SUBSCRIPTION',_utf8mb4'HISTORICAL')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `in_app_notifications` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` bigint NOT NULL,
+  `event_key` varchar(191) NOT NULL,
+  `type` varchar(24) NOT NULL,
+  `title` varchar(120) NOT NULL,
+  `body` varchar(500) NOT NULL,
+  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `read_at` datetime(3) DEFAULT NULL,
+  `dismissed_at` datetime(3) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_in_app_user_event` (`user_id`,`event_key`),
+  KEY `idx_in_app_user_time` (`user_id`,`created_at`),
+  CONSTRAINT `fk_in_app_notification_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS `push_delivery_attempts` (

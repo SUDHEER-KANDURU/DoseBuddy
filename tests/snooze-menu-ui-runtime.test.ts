@@ -57,6 +57,9 @@ function renderMenu(diff: number, occurrenceId: number | null, skipAction: () =>
     statusCell: new Element("td"), snoozeBadge: null,
     lockGroup: () => actionWrapper.querySelectorAll("button, select").forEach(el => { el.disabled = true; }),
     markDoseSkipped: async () => { calls.push("skip"); return skipAction(); },
+    API_BASE: "/api", URLSearchParams,
+    authFetch: async () => { calls.push("prepare"); return { ok: true, json: async () => ({ occurrenceId: 18 }) }; },
+    showToast() {},
     snoozeDose: async (_id: number, minutes: number) => { calls.push(`snooze:${minutes}`); return { ok: false }; },
     invalidateDataCache() {}, renderDashboard: async () => {}, console
   };
@@ -84,14 +87,16 @@ test("Snooze and Skip appear at 30 minutes before due, but not earlier", () => {
   assert.equal(renderMenu(31, 17).actionWrapper.children.length, 0);
 });
 
-test("missing occurrence offers only Skip inside the dropdown", async () => {
+test("missing occurrence prepares Snooze only when selected, without slowing the dashboard read", async () => {
   const { actionWrapper, calls } = renderMenu(20, null);
   const [select] = actionWrapper.children;
-  assert.deepEqual(select.children.map(option => option.value), ["", "skip"]);
-  assert.equal(select.children[0].textContent, "Dose actions");
+  assert.deepEqual(select.children.map(option => option.value), ["", "snooze:10", "snooze:20", "snooze:30", "snooze:60", "skip"]);
+  assert.equal(select.children[0].textContent, "Snooze");
   select.value = "skip";
   await select.listeners.get("change")!();
-  assert.deepEqual(calls, ["skip"]);
+  select.value = "snooze:10";
+  await select.listeners.get("change")!();
+  assert.deepEqual(calls, ["skip", "prepare", "snooze:10"]);
 });
 
 test("dose action ignores a second click while the first Skip is in flight", async () => {
