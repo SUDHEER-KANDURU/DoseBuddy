@@ -5620,13 +5620,36 @@ const worker = {
             message: "Background push is unavailable because the Worker is missing its VAPID configuration."
           }, 503);
         }
+        const testBody = await request.text();
+        if (testBody.length > 4096) return json({ code: "INVALID_PUSH_ENDPOINT", message: "This device's push registration is invalid. Enable notifications again." }, 400);
+        let testRequest: { endpoint?: unknown } = {};
+        if (testBody.trim()) {
+          try {
+            const parsed = JSON.parse(testBody);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid test request");
+            testRequest = parsed;
+          } catch {
+            return json({ code: "INVALID_PUSH_ENDPOINT", message: "This device's push registration is invalid. Enable notifications again." }, 400);
+          }
+        }
+        const requestedEndpoint = testRequest.endpoint;
+        if (requestedEndpoint !== undefined &&
+            (typeof requestedEndpoint !== "string" || !requestedEndpoint.startsWith("https://") || requestedEndpoint.length > 2048)) {
+          return json({ code: "INVALID_PUSH_ENDPOINT", message: "This device's push registration is invalid. Enable notifications again." }, 400);
+        }
         let db: any = null;
         try {
           db = await getDbConnection(env);
-          const [subscriptions] = await query<any[]>(db,
-            "SELECT id,endpoint,subscription_data FROM push_subscriptions WHERE user_id=? AND active=1", [actor.id]);
+          const [savedSubscriptions] = await query<any[]>(db,
+            `SELECT id,endpoint,subscription_data FROM push_subscriptions WHERE user_id=? AND active=1${requestedEndpoint ? " AND endpoint=?" : ""}`,
+            requestedEndpoint ? [actor.id, requestedEndpoint] : [actor.id]);
+          // Legacy rows can contain the same browser endpoint more than once.
+          // A test press should never display twice on that browser.
+          const subscriptions = [...new Map(savedSubscriptions.map(sub => [sub.endpoint, sub])).values()];
           if (!subscriptions.length) {
-            return json({ code: "PUSH_SUBSCRIPTION_MISSING", message: "This account has no active background push subscription. Enable reminders first." }, 409);
+            return json({ code: "PUSH_SUBSCRIPTION_MISSING", message: requestedEndpoint
+              ? "This device has no active background push subscription. Enable reminders on this device first."
+              : "This account has no active background push subscription. Enable reminders first." }, 409);
           }
 
           // Rolling 3-per-60s rate limit, counting DISTINCT event_id (presses),

@@ -2003,7 +2003,9 @@ class RateLimitAdapter extends RouteDbAdapter {
   constructor(subs: any[]) { super(); this.subs = subs; }
   async query(statement: string, values: unknown[] = []): Promise<any> {
     if (statement.includes("SELECT id,endpoint,subscription_data FROM push_subscriptions")) {
-      return [this.subs, undefined];
+      this.calls.push([statement, values]);
+      return [statement.includes("AND endpoint=?")
+        ? this.subs.filter(sub => sub.endpoint === values[1]) : this.subs, undefined];
     }
     if (statement.includes("COUNT(DISTINCT event_id)")) {
       return [[{ c: this.presses }], undefined];
@@ -2015,6 +2017,33 @@ class RateLimitAdapter extends RouteDbAdapter {
     return super.query(statement, values);
   }
 }
+
+test("a device-scoped push test sends only to its authenticated subscription", async () => {
+  const fixture = await webPushFixture();
+  const secondEndpoint = fixture.subscription.endpoint + "?device=2";
+  const db = new RateLimitAdapter([
+    { id: 23, endpoint: fixture.subscription.endpoint, subscription_data: JSON.stringify(fixture.subscription) },
+    { id: 24, endpoint: secondEndpoint, subscription_data: JSON.stringify({ ...fixture.subscription, endpoint: secondEndpoint }) },
+    { id: 25, endpoint: secondEndpoint, subscription_data: JSON.stringify({ ...fixture.subscription, endpoint: secondEndpoint }) }
+  ]);
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  let providerCalls = 0;
+  globalThis.fetch = async () => { providerCalls++; return new Response(null, { status: 201 }); };
+  try {
+    const response = await worker.fetch(authorized("/api/push/test", accessToken, "POST", { endpoint: secondEndpoint }), env(db, fixture.env));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json() as any).attemptCount, 1);
+    assert.equal(providerCalls, 1);
+    assert.ok(db.calls.some(([sql, values]) => sql.includes("AND endpoint=?") && values[1] === secondEndpoint));
+
+    const otherAccountEndpoint = await worker.fetch(authorized("/api/push/test", accessToken, "POST", { endpoint: "https://push.example/other-account" }), env(db, fixture.env));
+    assert.equal(otherAccountEndpoint.status, 409);
+    assert.equal(providerCalls, 1, "an endpoint outside this account must not receive a test");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test("push test allows 3 presses then rejects the 4th with RATE_LIMITED and no ledger row", async () => {
   const fixture = await webPushFixture();

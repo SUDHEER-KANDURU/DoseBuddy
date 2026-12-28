@@ -10006,7 +10006,7 @@ const NOTIF_HEALTH_ACTION_LABEL = {
     ENABLE:             "Enable notifications",
     RESUBSCRIBE:        "Re-register this device",
     RETRY:              "Retry",
-    TEST_PUSH:          "Send server push test",
+    TEST_PUSH:          "Test server push on this device",
     NONE:               null,
 };
 
@@ -11084,7 +11084,16 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
         try {
-            const response = await authFetch(`${API_BASE}/push/test`, { method: "POST" });
+            const registration = await navigator.serviceWorker?.getRegistration();
+            const subscription = await registration?.pushManager.getSubscription();
+            if (!subscription?.endpoint) {
+                showToast("Enable notifications on this device before testing server push.", "warning", 5000);
+                return;
+            }
+            const response = await authFetch(`${API_BASE}/push/test`, {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ endpoint: subscription.endpoint })
+            });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) {
                 showToast(data.message || `Background push test failed (${response.status}).`, "error", 5000);
@@ -11092,7 +11101,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             const accepted = Number(data.providerAcceptedCount || 0);
             showToast(accepted > 0
-                ? `Push service accepted ${accepted} test message(s). Check your device notification area.`
+                ? "Push service accepted the test for this device. Check its notification area."
                 : (data.message || "The push service did not accept the test."),
                 accepted > 0 ? "success" : "warning", 6000);
         } catch (error) {
