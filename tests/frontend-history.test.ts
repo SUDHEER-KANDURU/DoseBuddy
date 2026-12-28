@@ -36,12 +36,13 @@ function historyHarness() {
   const empty = { ...fakeElement(), querySelector: (selector: string) => selector === ".history-empty-title" ? title : subtitle };
   const fields = new Map<string, any>([["history-body", tbody], ["history-empty", empty]]);
   fields.set("history-load-more", { ...fakeElement(), hidden: true, disabled: false, onclick: null });
+  for (const id of ["history-from", "history-to", "history-medicine", "history-status"]) fields.set(id, { value: "" });
   for (const id of ["hist-taken-count", "hist-missed-count", "hist-skipped-count", "hist-pending-count", "hist-adherence-pct"]) fields.set(id, fakeElement());
   const history = deferred<any>();
   const stats = deferred<any>();
   const context: any = {
     document: { getElementById: (id: string) => fields.get(id), createElement: fakeElement },
-    API_BASE: "/api", currentUser: { id: 1 },
+    API_BASE: "/api", currentUser: { id: 1 }, URLSearchParams,
     resolveDashboardPatient: async () => ({ id: 1, viewAdherenceHistory: true }),
     authFetch: () => history.promise, fetchJsonCached: () => stats.promise,
     console: { error() {}, warn() {} },
@@ -77,8 +78,8 @@ test("history clears skeletons on empty response and failure, then restores empt
   h.context.authFetch = async () => ({ ok: true, json: async () => [] });
   await h.context.renderHistory();
   assert.equal(h.tbody.innerHTML, "");
-  assert.equal(h.title.textContent, "No history yet");
-  assert.match(h.subtitle.textContent, /Mark doses as taken/);
+  assert.equal(h.title.textContent, "No matching actions");
+  assert.match(h.subtitle.textContent, /mark a dose/);
   h.stats.reject(new Error("stats offline"));
 });
 
@@ -110,7 +111,28 @@ test("history loads older recorded actions without discarding the first page", a
   await button.onclick();
   assert.equal(h.tbody.children.length, 101);
   assert.equal(button.hidden, true);
-  assert.ok(urls.some(url => url.includes("page=1&size=100")));
+  assert.ok(urls.some(url => url.includes("size=100") && url.includes("page=1")));
+});
+
+test("history applies the same filters when loading older pages", async () => {
+  const h = historyHarness();
+  const urls: string[] = [];
+  h.fields.get("history-from").value = "2026-12-01";
+  h.fields.get("history-medicine").value = "Sample";
+  h.fields.get("history-status").value = "TAKEN";
+  h.context.authFetch = async (url: string) => {
+    urls.push(url);
+    return { ok: true, json: async () => Array.from({ length: url.includes("page=0") ? 100 : 1 }, () =>
+      ({ date: "2026-12-11", time: "09:00", medicineName: "Sample", dosage: "1", status: "TAKEN" })) };
+  };
+  await h.context.renderHistory();
+  await h.fields.get("history-load-more").onclick();
+  assert.equal(urls.length, 2);
+  for (const url of urls) {
+    assert.match(url, /from=2026-12-01/);
+    assert.match(url, /medicine=Sample/);
+    assert.match(url, /status=TAKEN/);
+  }
 });
 
 test("status pills keep a single dot marker beside their text", () => {
@@ -119,4 +141,5 @@ test("status pills keep a single dot marker beside their text", () => {
 
 test("mobile History labels follow the rendered table column order", () => {
   assert.deepEqual(mobileHistoryLabels, { 1: "Date", 2: "Time", 3: "Medicine", 4: "Dosage", 5: "Status" });
+  assert.match(responsive, /\.history-table tbody td:nth-child\(4\) \{ display: flex; \}/);
 });

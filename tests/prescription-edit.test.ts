@@ -1,9 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 
 const root = new URL("../", import.meta.url);
 const source = (path: string) => readFile(new URL(path, root), "utf8");
+
+test("actual Auto Fill Add handler blocks missing dates and saves exact reviewed instructions", async () => {
+  const app = await source("DoseBuddy_frontend/app.js");
+  const handler = app.slice(app.indexOf("    // Add button — save accepted medicines"), app.indexOf("    function resetMedicineForm()"));
+  const listeners = new Map<string, Function>();
+  const saved: any[] = [];
+  const item: any = { id: "synthetic", name: "Synthetic", brandName: "Synthetic", dosage: "1 tablet",
+    foodInstruction: "Before Breakfast", startDate: "", endDate: "", morning: true,
+    durationDays: null, needsVerification: true };
+  const context: any = {
+    _prxModalAddBtn: { disabled: false, addEventListener: (event: string, callback: Function) => listeners.set(event, callback) },
+    _prxModalAddLbl: { textContent: "" }, currentExtractedMeds: [item], currentUser: { id: 7 }, API_BASE: "/api",
+    getTimesFromSchedule: () => ["08:00"], medicationEndDate: () => "",
+    showToast: () => {}, document: { querySelector: () => null }, CSS: { escape: String },
+    authFetch: async (_url: string, options: any) => { saved.push(JSON.parse(options.body)); return { ok: true }; },
+    updateModalAddBtn: () => {}, closePrescriptionModal: () => {}, clearAllUploadedFiles: () => {},
+    infoEl: { textContent: "" }, errorEl: { textContent: "" }, addNotification: () => {}, resetMedicineForm: () => {},
+    invalidateDataCache: () => {}, renderDashboard: async () => {}, refreshActivityFeed: async () => {}, console
+  };
+  runInNewContext(handler, context);
+  await listeners.get("click")!();
+  assert.equal(saved.length, 0);
+  item.startDate = "2026-12-01";
+  item.endDate = "2027-01-31";
+  item._edited = true;
+  await listeners.get("click")!();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].instructions, "Before Breakfast");
+  assert.equal(saved[0].startDate, "2026-12-01");
+  assert.equal(saved[0].endDate, "2027-01-31");
+});
 
 test("Prescription edit button is rendered next to remove button on medicine cards", async () => {
   const [app, css] = await Promise.all([

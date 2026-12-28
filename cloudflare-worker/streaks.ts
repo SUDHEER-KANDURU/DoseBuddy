@@ -3,10 +3,10 @@ import { addLocalDays, canonicalTimeZone, zonedParts } from "./scheduling.ts";
 export type DayCounts = { localDate: string; total: number; taken: number; missed: number; skipped: number; pending: number; unknown?: number };
 
 export const STREAK_BADGES = [
-  { key: "first_day", title: "First Perfect Day", description: "Complete every scheduled dose in a day", icon: "⭐", goal: 1 },
-  { key: "three_day", title: "3-Day Streak", description: "Complete three consecutive perfect days", icon: "🔥", goal: 3 },
-  { key: "week_warrior", title: "Week Warrior", description: "Complete seven consecutive perfect days", icon: "🏆", goal: 7 },
-  { key: "month_master", title: "Month Master", description: "Complete 30 consecutive perfect days", icon: "🏅", goal: 30 }
+  { key: "first_day", title: "First Perfect Day", description: "Complete every scheduled dose in a day", icon: "star", goal: 1 },
+  { key: "three_day", title: "3-Day Streak", description: "Complete three consecutive perfect days", icon: "flame", goal: 3 },
+  { key: "week_warrior", title: "Week Warrior", description: "Complete seven consecutive perfect days", icon: "trophy", goal: 7 },
+  { key: "month_master", title: "Month Master", description: "Complete 30 consecutive perfect days", icon: "medal", goal: 30 }
 ];
 
 /** SKIPPED is a non-perfect day. A date without scheduled occurrences is not a perfect day. */

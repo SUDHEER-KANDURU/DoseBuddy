@@ -228,8 +228,8 @@ async function accessible(
 // them with a fixed number of queries, prefer the latest occurrence snapshot for
 // a slot, and omit a snapshot when the live intake log owns that same slot.
 async function archivedAdherenceRows(env: Env, userId: number, from?: string, to?: string): Promise<Json[]> {
-  const range = from && to ? " AND h.local_date BETWEEN ? AND ?" : "";
-  const values = from && to ? [userId, from, to] : [userId];
+  const range = `${from ? " AND h.local_date>=?" : ""}${to ? " AND h.local_date<=?" : ""}`;
+  const values = [userId, ...(from ? [from] : []), ...(to ? [to] : [])];
   const liveSlot = `NOT EXISTS (SELECT 1 FROM intake_logs live
     WHERE live.marker_user_id=h.user_id AND live.medication_id=h.medication_id
       AND live.date=h.local_date AND live.time=h.local_time)`;
@@ -877,7 +877,8 @@ CRITICAL EXTRACTION & ORIENTATION RULES:
    - Never invent or guess medicine names — only extract what is physically visible.
    - Extract duration, start/end dates, total quantity, dose quantity and refill instructions only when visibly stated.
    - Copy a stated course such as "2 months" into duration exactly; leave durationDays null for months. Copy each medicine's own stated start date, normalizing unambiguous dates to YYYY-MM-DD. Do not use the visit date as a medicine start date unless explicitly instructed.
-   - If a start date and month-based duration are stated, include both; the app computes the calendar-month end date. Do not convert months to a guessed number of days.
+   - If a start date and month-based duration are stated, include both. Leave an unstated end date empty for patient review. Do not convert months to a guessed number of days.
+   - For each medicine include sourceText with the exact nearby words showing its duration and dates, and sourcePage when the page number is clear. If the document says it has more pages than uploaded, report documentIncomplete: true.
    - Use null or empty values for missing facts. Do not invent a 7-day or 30-day course, a start date, or stock quantity.
 
 Return ONLY a valid JSON object matching this schema:
@@ -909,12 +910,14 @@ Return ONLY a valid JSON object matching this schema:
       "durationConfidence": 0.95,
       "needsVerification": false,
       "possibleAlternatives": [],
-      "sourceText": "string"
+      "sourceText": "string",
+      "sourcePage": null
     }
   ],
   "patientName": "string or empty",
   "doctorName": "string or empty",
-  "visitDate": "string or empty"
+  "visitDate": "string or empty",
+  "documentIncomplete": false
 }`;
 
 function extractJsonFromText(rawText: string): any {
@@ -1024,7 +1027,7 @@ function normalizePrescriptionResult(rawJson: string) {
     const durConf = typeof m.durationConfidence === "number" ? m.durationConfidence : (typeof m.duration_confidence === "number" ? m.duration_confidence : nameConf);
     const overallConf = typeof m.confidence === "number" ? m.confidence : Math.min(nameConf, strengthConf, schedConf, durConf);
 
-    const needsVerify = Boolean(m.needsVerification || m.needs_confirmation || course.ambiguous || overallConf < 0.65 || nameConf < 0.65 || !cleanBrand || !dosage);
+    const needsVerify = Boolean(m.needsVerification || m.needs_confirmation || course.ambiguous || !course.startDate || !course.endDate || overallConf < 0.65 || nameConf < 0.65 || !cleanBrand || !dosage);
     const displayName = cleanBrand ? (strength && !cleanBrand.toLowerCase().includes(strength.toLowerCase()) ? `${cleanBrand} ${strength}` : cleanBrand) : "Unknown Medicine";
 
     return {
@@ -1059,7 +1062,8 @@ function normalizePrescriptionResult(rawJson: string) {
       needsVerification: needsVerify,
       needs_confirmation: needsVerify,
       possibleAlternatives: Array.isArray(m.possibleAlternatives) ? m.possibleAlternatives : [],
-      sourceText: String(m.sourceText || m.source_text || "").trim()
+      sourceText: String(m.sourceText || m.source_text || "").trim().slice(0, 1000),
+      sourcePage: Number.isInteger(Number(m.sourcePage)) && Number(m.sourcePage) > 0 ? Number(m.sourcePage) : null
     };
   });
 
@@ -1069,11 +1073,12 @@ function normalizePrescriptionResult(rawJson: string) {
     doctorName: parsed?.doctorName || parsed?.doctor_name || "",
     visitDate: parsed?.visitDate || parsed?.visit_date || "",
     disclaimer: "AI-assisted extraction — please verify all medicines, dosage, timing and duration against your prescription before saving.",
-    extractedCount: normalized.length
+    extractedCount: normalized.length,
+    documentIncomplete: parsed?.documentIncomplete === true
   };
 }
 
-function mergeExtractedResults(results: Array<{ medicines: any[]; patientName?: string; doctorName?: string; visitDate?: string }>) {
+function mergeExtractedResults(results: Array<{ medicines: any[]; patientName?: string; doctorName?: string; visitDate?: string; documentIncomplete?: boolean }>) {
   const mergedMeds: any[] = [];
   let patientName = "";
   let doctorName = "";
@@ -1128,7 +1133,7 @@ function mergeExtractedResults(results: Array<{ medicines: any[]; patientName?: 
             night: Boolean(existing.night || med.night),
             durationDays: existing.durationDays && med.durationDays && existing.durationDays !== med.durationDays ? null : (existing.durationDays ?? med.durationDays),
             duration: existing.duration || med.duration,
-            startDate: existing.startDate || med.startDate,
+            startDate: existing.startDate && med.startDate && existing.startDate !== med.startDate ? "" : (existing.startDate || med.startDate),
             endDate: existing.endDate && med.endDate && existing.endDate !== med.endDate ? "" : (existing.endDate || med.endDate),
             totalQuantity: existing.totalQuantity || med.totalQuantity,
             quantityPerDose: existing.quantityPerDose || med.quantityPerDose,
@@ -1136,10 +1141,13 @@ function mergeExtractedResults(results: Array<{ medicines: any[]; patientName?: 
             refillInstructions: existing.refillInstructions || med.refillInstructions,
             needsVerification: existing.needsVerification || med.needsVerification ||
               Boolean(existing.durationDays && med.durationDays && existing.durationDays !== med.durationDays) ||
-              Boolean(existing.endDate && med.endDate && existing.endDate !== med.endDate),
+              Boolean(existing.duration && med.duration && String(existing.duration).toLowerCase() !== String(med.duration).toLowerCase()) ||
+              Boolean(existing.endDate && med.endDate && existing.endDate !== med.endDate) ||
+              Boolean(existing.startDate && med.startDate && existing.startDate !== med.startDate),
             confidence: Math.max(existing.confidence || 0, med.confidence || 0),
             nameConfidence: Math.max(existing.nameConfidence || 0, med.nameConfidence || 0),
-            sourceText: existing.sourceText || med.sourceText
+            sourceText: [existing.sourceText, med.sourceText].filter(Boolean).join(" | ").slice(0, 1000),
+            sourcePage: existing.sourcePage === med.sourcePage ? existing.sourcePage : null
           };
 
           const combinedTimes = Array.from(new Set([...(existing.times || []), ...(med.times || [])]));
@@ -1158,7 +1166,8 @@ function mergeExtractedResults(results: Array<{ medicines: any[]; patientName?: 
     doctorName,
     visitDate,
     disclaimer: "AI-assisted extraction — please verify all medicines, dosage, timing and duration against your prescription before saving.",
-    extractedCount: mergedMeds.length
+    extractedCount: mergedMeds.length,
+    documentIncomplete: results.some(result => result.documentIncomplete === true)
   };
 }
 
@@ -4512,7 +4521,7 @@ const worker = {
             }
           }
           const singleFile = formData.get("file");
-          if (singleFile && typeof singleFile !== "string" && !files.includes(singleFile as File)) {
+          if (files.length === 0 && singleFile && typeof singleFile !== "string") {
             files.push(singleFile as File);
           }
 
@@ -5999,16 +6008,32 @@ const worker = {
         if (!target) return json({ message: "User not found" }, 400);
         if (!await accessible(env, actor, target, "viewAdherenceHistory")) return json({ message: "Access denied" }, 403);
 
-        const page = Math.max(0, parseInt(url.searchParams.get("page") || "0", 10) || 0);
+        const page = Math.min(10000, Math.max(0, parseInt(url.searchParams.get("page") || "0", 10) || 0));
         const size = Math.min(500, Math.max(1, parseInt(url.searchParams.get("size") || "100", 10) || 100));
         const offset = page * size;
+        const from = url.searchParams.get("from") || "";
+        const to = url.searchParams.get("to") || "";
+        const medicine = (url.searchParams.get("medicine") || "").trim().slice(0, 100);
+        const status = (url.searchParams.get("status") || "").toUpperCase();
+        if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) ||
+            (from && to && from > to) || (status && !["TAKEN", "MISSED", "SKIPPED"].includes(status))) {
+          return json({ message: "Invalid history filter" }, 400);
+        }
+        const filters = ["l.marker_user_id=?"];
+        const params: Array<string | number> = [target.id];
+        if (from) { filters.push("l.date>=?"); params.push(from); }
+        if (to) { filters.push("l.date<=?"); params.push(to); }
+        if (medicine) { filters.push("m.name LIKE ?"); params.push(`%${medicine}%`); }
+        if (status) { filters.push("l.status=?"); params.push(status); }
 
         const [rows] = await query<Json[]>(
           env,
-          `SELECT l.id, DATE_FORMAT(l.date,'%Y-%m-%d') AS date, TIME_FORMAT(l.time,'%H:%i') AS time, l.medication_id AS medicationId, m.name AS medicineName, m.dosage, l.status FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE l.marker_user_id=? ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ${offset + size}`,
-          [target.id]
+          `SELECT l.id, DATE_FORMAT(l.date,'%Y-%m-%d') AS date, TIME_FORMAT(l.time,'%H:%i') AS time, l.medication_id AS medicationId, m.name AS medicineName, m.dosage, l.status FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE ${filters.join(" AND ")} AND l.status IN ('TAKEN','MISSED','SKIPPED') ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ${offset + size}`,
+          params
         );
-        const archived = await archivedAdherenceRows(env, target.id);
+        const archived = (await archivedAdherenceRows(env, target.id, from || undefined, to || undefined))
+          .filter(row => row.status !== "PENDING" && (!medicine || String(row.medicineName || "").toLowerCase().includes(medicine.toLowerCase())) &&
+            (!from || String(row.date) >= from) && (!to || String(row.date) <= to) && (!status || row.status === status));
         const combined = [...rows, ...archived].sort((a, b) =>
           String(b.date).localeCompare(String(a.date)) || String(b.time).localeCompare(String(a.time)) || Number(b.id) - Number(a.id));
         return json(combined.slice(offset, offset + size));
@@ -6087,7 +6112,9 @@ const worker = {
         const archived = await archivedAdherenceRows(env, target.id, archiveFrom, days > 0 ? today : undefined);
         const firstDay = days > 0 ? addLocalDays(today, -(days - 1)) : null;
         const inPeriod = archived.filter(row => row.date <= today && (!firstDay || row.date >= firstDay));
-        const total = Number(counts[0]?.total || 0) + inPeriod.length;
+        // Archived PENDING rows are evidence that a removed medicine had an
+        // unfinished slot, not recorded actions or an open current schedule.
+        const total = Number(counts[0]?.total || 0) + inPeriod.filter(row => row.status !== "PENDING").length;
         const taken = Number(counts[0]?.taken || 0) + inPeriod.filter(row => row.status === "TAKEN").length;
         const missed = Number(counts[0]?.missed || 0) + inPeriod.filter(row => row.status === "MISSED").length;
         const skipped = Number(counts[0]?.skipped || 0) + inPeriod.filter(row => row.status === "SKIPPED").length;
@@ -6334,16 +6361,15 @@ const worker = {
            FROM ranked WHERE slot_rank=1 GROUP BY local_date ORDER BY local_date`,
           [target.id, localNow.date, localNow.date]);
         // The scheduler materializes occurrences as they become due. Count
-        // later slots today as pending so an early TAKEN dose cannot make the
-        // whole day perfect before its remaining scheduled doses are due.
+        // every scheduled slot not yet materialized, including an overdue slot
+        // after a delayed scheduler run, before judging today as perfect.
         const [futureRows] = await query<Json[]>(env,
           `SELECT COUNT(*) AS n FROM medication_times mt JOIN medications m ON m.id=mt.medication_id
            WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?)
-             AND TIME_FORMAT(mt.time_of_day,'%H:%i')>?
              AND NOT EXISTS (SELECT 1 FROM dose_occurrences o WHERE o.medication_id=m.id
                AND o.schedule_version=m.schedule_version AND o.local_date=?
                AND TIME_FORMAT(o.local_time,'%H:%i')=TIME_FORMAT(mt.time_of_day,'%H:%i'))`,
-          [target.id, localNow.date, localNow.date, localNow.time, localNow.date]);
+          [target.id, localNow.date, localNow.date, localNow.date]);
         const daily = dailyRows.map(row => ({
           localDate: String(row.localDate), total: Number(row.total), taken: Number(row.taken),
           missed: Number(row.missed), skipped: Number(row.skipped), pending: Number(row.pending), unknown: 0
@@ -6373,6 +6399,10 @@ const worker = {
           todayRow.total += future; todayRow.pending += future;
         }
         const result = calculateStreak(daily, zone, now, priorKeys);
+        const todayCounts = daily.find(day => day.localDate === localNow.date);
+        const todayProgress = { total: todayCounts?.total || 0, taken: todayCounts?.taken || 0,
+          missed: todayCounts?.missed || 0, skipped: todayCounts?.skipped || 0,
+          pending: todayCounts?.pending || 0, unknown: todayCounts?.unknown || 0 };
         await query(env,
           `INSERT INTO user_streaks (user_id,current_streak,longest_streak,last_perfect_date,unlocked_badges,updated_at)
            VALUES (?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE current_streak=VALUES(current_streak),
@@ -6380,7 +6410,7 @@ const worker = {
            unlocked_badges=VALUES(unlocked_badges),updated_at=NOW()`,
           [target.id, result.currentStreak, result.longestStreak, result.lastTakenDate, result.earnedKeys.join(",")]);
         const newlyUnlockedBadge = result.earnedKeys.find(key => !priorKeys.includes(key)) || null;
-        return json({ ...result, newlyUnlockedBadge, perfectDaysCount: result.currentStreak });
+        return json({ ...result, todayProgress, newlyUnlockedBadge, perfectDaysCount: result.currentStreak });
       }
 
       // ── Activities ──────────────────────────────────────────────────────

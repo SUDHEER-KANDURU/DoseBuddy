@@ -50,6 +50,16 @@ test("new users, unscheduled days and future rows never fabricate progress", () 
   assert.equal(calculateStreak([day("2026-12-17", "TAKEN")], "UTC", now).perfectDaysThisWeek, 0);
 });
 
+test("a day becomes perfect only after every scheduled dose is taken", () => {
+  const partial: DayCounts = { localDate: "2026-12-16", total: 2, taken: 1, missed: 0, skipped: 0, pending: 1 };
+  const before = calculateStreak([partial], "UTC", now);
+  assert.equal(before.currentStreak, 0);
+  assert.equal(before.unlockedBadges.length, 0);
+  const after = calculateStreak([{ ...partial, taken: 2, pending: 0 }], "UTC", now);
+  assert.equal(after.currentStreak, 1);
+  assert.equal(after.allBadges.find(b => b.key === "first_day")?.unlocked, true);
+});
+
 test("earned achievements persist and are not duplicated on recalculation", () => {
   const first = calculateStreak([day("2026-12-15", "TAKEN")], "UTC", now);
   const second = calculateStreak([], "UTC", now, first.earnedKeys);

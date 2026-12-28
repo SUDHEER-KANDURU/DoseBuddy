@@ -253,6 +253,18 @@ test("history route returns the medicineName field used by the UI", async () => 
   }]);
 });
 
+test("history filters are bound to the owning patient and reject unsupported states", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const filtered = await worker.fetch(authorized("/api/logs/history/1?page=0&size=100&from=2026-10-01&to=2026-10-31&medicine=Current&status=MISSED", accessToken), env(db));
+  assert.equal(filtered.status, 200);
+  const read = db.calls.find(([sql]) => sql.includes("FROM intake_logs l JOIN medications m") && sql.includes("m.name LIKE ?"));
+  assert.ok(read);
+  assert.deepEqual(read[1], [1, "2026-10-01", "2026-10-31", "%Current%", "MISSED"]);
+  const invalid = await worker.fetch(authorized("/api/logs/history/1?status=PENDING", accessToken), env(db));
+  assert.equal(invalid.status, 400);
+});
+
 test("adherence stats include the field names consumed by History and Analytics", async () => {
   const db = new RouteDbAdapter();
   const { accessToken } = await login(db);
@@ -2201,9 +2213,10 @@ test("prescription upload preserves an explicit two-month course and per-medicin
   globalThis.fetch = async (input: any) => {
     const url = String(typeof input === "string" ? input : input.url ?? input);
     if (!url.includes("generativelanguage.googleapis.com")) return new Response(null, { status: 200 });
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ medicines: [{
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ documentIncomplete: true, medicines: [{
       name: "Synthetic medicine", dosage: "1 tablet", morning: true, duration: "2 months",
-      startDate: "2026-12-01", foodInstruction: "Before Breakfast", confidence: 0.95
+      startDate: "2026-12-01", foodInstruction: "Before Breakfast", confidence: 0.95,
+      sourceText: "Before Breakfast for 2 months from 01/12/2026", sourcePage: 1
     }] }) }] } }] }), { status: 200 });
   };
   try {
@@ -2211,12 +2224,16 @@ test("prescription upload preserves an explicit two-month course and per-medicin
       images: [{ image: "dGVzdA==", mimeType: "image/jpeg", fileName: "synthetic.jpg" }]
     }), env(db, { GEMINI_API_KEY: "test-key" }));
     assert.equal(response.status, 200);
-    const { medicines } = await response.json() as any;
+    const { medicines, documentIncomplete } = await response.json() as any;
+    assert.equal(documentIncomplete, true);
     assert.equal(medicines[0].duration, "2 months");
     assert.equal(medicines[0].durationDays, null);
     assert.equal(medicines[0].startDate, "2026-12-01");
-    assert.equal(medicines[0].endDate, "2027-01-31");
+    assert.equal(medicines[0].endDate, "");
+    assert.equal(medicines[0].needsVerification, true);
     assert.equal(medicines[0].foodInstruction, "Before Breakfast");
+    assert.equal(medicines[0].sourcePage, 1);
+    assert.match(medicines[0].sourceText, /2 months/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -2226,9 +2243,11 @@ test("prescription upload with multipart form data returns extraction shape", as
   const db = new RouteDbAdapter();
   const { accessToken } = await login(db);
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input: any, _init?: any) => {
+  let mediaParts = 0;
+  globalThis.fetch = async (input: any, init?: any) => {
     const url = String(typeof input === "string" ? input : input.url ?? input);
     if (url.includes("generativelanguage.googleapis.com")) {
+      mediaParts = JSON.parse(init.body).contents[0].parts.filter((part: any) => part.inlineData).length;
       return new Response(JSON.stringify(GEMINI_MOCK_RESPONSE), {
         status: 200,
         headers: { "content-type": "application/json" }
@@ -2239,6 +2258,7 @@ test("prescription upload with multipart form data returns extraction shape", as
   try {
     const fileBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]); // minimal PDF header bytes
     const formData = new FormData();
+    formData.append("files", new File([fileBytes], "test.pdf", { type: "application/pdf" }));
     formData.append("file", new File([fileBytes], "test.pdf", { type: "application/pdf" }));
     const request = new Request("https://dosebuddy.test/api/prescription/upload", {
       method: "POST",
@@ -2249,9 +2269,35 @@ test("prescription upload with multipart form data returns extraction shape", as
     assert.equal(response.status, 200);
     const body = await response.json() as any;
     assert.ok(Array.isArray(body.medicines), "medicines should be an array");
+    assert.equal(mediaParts, 1, "the legacy file field must not duplicate the first document");
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("multi-page prescription sends both pages together and retains source references", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  let mediaParts = 0;
+  globalThis.fetch = async (input: any, init?: any) => {
+    if (!String(input).includes("generativelanguage.googleapis.com")) return new Response(null, { status: 200 });
+    mediaParts = JSON.parse(init.body).contents[0].parts.filter((part: any) => part.inlineData).length;
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ medicines: [
+      { name: "Synthetic A", dosage: "1", morning: true, sourceText: "A for two months", sourcePage: 1 },
+      { name: "Synthetic B", dosage: "1", night: true, sourceText: "B from 2026-12-01", sourcePage: 2 }
+    ] }) }] } }] }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(authorized("/api/prescription/upload", accessToken, "POST", {
+      images: [{ image: "cGFnZTE=", mimeType: "image/jpeg" }, { image: "cGFnZTI=", mimeType: "image/jpeg" }]
+    }), env(db, { GEMINI_API_KEY: "test-key" }));
+    assert.equal(response.status, 200);
+    const body = await response.json() as any;
+    assert.equal(mediaParts, 2);
+    assert.equal(body.medicines.length, 2);
+    assert.deepEqual(body.medicines.map((medicine: any) => medicine.sourcePage), [1, 2]);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("prescription upload with empty multipart form returns 400", async () => {

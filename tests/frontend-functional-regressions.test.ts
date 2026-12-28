@@ -50,6 +50,27 @@ test("deleting a vital invalidates all cached vital views before refresh", async
   assert.deepEqual(actions, ["invalidate:/vitals/", "refresh"]);
 });
 
+test("an older vitals response cannot restore a deleted reading", async () => {
+  const source = app.slice(app.indexOf("async function loadVitalsHistory("), app.indexOf("async function loadVitalsTrend("));
+  let resolveOld!: (value: any) => void;
+  const oldRead = new Promise(resolve => { resolveOld = resolve; });
+  let reads = 0;
+  const shown: string[] = [];
+  const context: any = {
+    currentUser: { id: 1 }, API_BASE: "/api", console,
+    fetchJsonCached: () => ++reads === 1 ? oldRead : Promise.resolve([]),
+    renderVitalsTable: (rows: any[]) => shown.push(`rows:${rows.length}`),
+    renderVitalsInsights: (rows: any[]) => shown.push(`insights:${rows.length}`)
+  };
+  runInNewContext(`let vitalsRenderId = 1; ${source} globalThis.load = loadVitalsHistory;`, context);
+  const stale = context.load(1);
+  runInNewContext("vitalsRenderId = 2", context);
+  await context.load(2);
+  resolveOld([{ id: 7 }]);
+  await stale;
+  assert.deepEqual(shown, ["rows:0", "insights:0"]);
+});
+
 test("empty-vitals validation clears once a measurement is entered", () => {
   const source = app.slice(app.indexOf("function setupVitals()"), app.indexOf("async function renderVitalsView()"));
   const listeners = new Map<string, Function>();
@@ -76,6 +97,16 @@ test("prescription review retains a stated month course and specific meal instru
   assert.equal(context.normalizeFood("Before Breakfast"), "Before Breakfast");
   assert.equal(context.normalizeFood("After Dinner"), "After Dinner");
   assert.match(app, /item\.duration = newDuration \? `\$\{newDuration\} Days` : \(item\.duration \|\| ""\)/);
+  const cards = app.slice(app.indexOf("    function getNormalizedFoodInstruction("), app.indexOf("    function openPrescriptionModal("));
+  const cardContext: any = { escapeHtml: (value: unknown) => String(value) };
+  runInNewContext(`${cards} globalThis.card = renderModalCard;`, cardContext);
+  const item = { id: "sample", name: "Synthetic", dosage: "1 tablet", foodInstruction: "Before Breakfast",
+    duration: "2 months", startDate: "2026-12-01", endDate: "", sourceText: "Before Breakfast for 2 months", sourcePage: 1,
+    morning: true, _isEditing: false };
+  assert.match(cardContext.card(item, 0), /Before Breakfast/);
+  assert.match(cardContext.card(item, 0), /Source wording · page 1/);
+  item._isEditing = true;
+  assert.match(cardContext.card(item, 0), /value="Before Breakfast" selected/);
 });
 
 test("vital chart tooltips distinguish readings recorded on the same day", () => {
@@ -100,7 +131,7 @@ test("vital chart tooltips distinguish readings recorded on the same day", () =>
 test("OCR save contrast and water history have explicit UI states", () => {
   const css = readFileSync(new URL("../DoseBuddy_frontend/style.css", import.meta.url), "utf8");
   const waterCss = readFileSync(new URL("../DoseBuddy_frontend/water-tracker.css", import.meta.url), "utf8");
-  assert.match(css, /body\.dark-mode \.prx-btn-primary\s*\{[^}]*background: #007a75;[^}]*color: #ffffff;/);
+  assert.match(css, /body\.dark-mode \.prx-btn-primary\s*\{[^}]*background: #32d5cc;[^}]*color: #071d1b;/);
   assert.match(waterCss, /\.water-history-row time/);
   assert.match(html, /Status labels use fixed number ranges\. Meal or fasting context is not recorded/);
 });

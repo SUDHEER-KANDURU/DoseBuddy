@@ -1021,13 +1021,16 @@
                                 <span class="streak-count" id="streak-current">0</span>
                                 <span class="streak-unit">days</span>
                             </div>
-                            <p class="streak-sub" id="streak-sub-text">Start taking doses to build your streak</p>
+                            <p class="streak-sub" id="streak-sub-text">Loading streak progress…</p>
                         </div>
                         <div class="streak-best-wrap">
                             <p class="streak-best-label">Best</p>
                             <p class="streak-best-val" id="streak-longest">0</p>
                         </div>
                     </div>
+                    <p class="streak-load-status" id="streak-load-status" role="status" aria-live="polite" hidden></p>
+                    <button class="secondary-btn streak-retry" id="streak-retry" type="button" hidden>Retry streak</button>
+                    <p class="streak-rule">A perfect day means every scheduled dose was taken. Missed or skipped doses break the run.</p>
                     <div class="streak-week-dots" id="streak-week-dots">
                         <span class="streak-dot-label">This week</span>
                         <div class="streak-dots-row" id="streak-dots-row">
@@ -1412,6 +1415,14 @@
                         <h3 class="card-title">Activity Log</h3>
                         <p class="card-subtitle">Recorded dose actions; load older entries below. Open today counts scheduled doses without a recorded outcome.</p>
                     </div>
+                </div>
+
+                <div class="history-filters" aria-label="Filter recorded dose actions">
+                    <label>From <input id="history-from" type="date"></label>
+                    <label>To <input id="history-to" type="date"></label>
+                    <label>Medicine <input id="history-medicine" type="search" maxlength="100" placeholder="Medicine name"></label>
+                    <label>Status <select id="history-status"><option value="">All recorded</option><option value="TAKEN">Taken</option><option value="MISSED">Missed</option><option value="SKIPPED">Skipped</option></select></label>
+                    <button class="secondary-btn" id="history-clear-filters" type="button">Clear filters</button>
                 </div>
 
                 <div class="table-wrapper">
@@ -2932,13 +2943,15 @@
 
         <!-- Patient meta bar -->
         <div id="prx-modal-meta" class="prx-modal-meta" style="display:none;"></div>
+        <div id="prx-modal-sources" class="prx-modal-sources"></div>
+        <p id="prx-modal-incomplete" class="prx-modal-incomplete" hidden>The uploaded document appears incomplete. Check every page before adding medicine.</p>
 
         <!-- Safety notice -->
         <div class="prx-modal-notice">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="15" height="15" style="flex-shrink:0; color:#f59e0b;">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
             </svg>
-            <span>AI-extracted — verify against your prescription before saving. Remove any incorrect medicines.</span>
+            <span>AI-extracted — check every page and verify each medicine, date, and instruction against your prescription before saving.</span>
         </div>
 
         <!-- Medicine cards grid -->

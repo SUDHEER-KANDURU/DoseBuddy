@@ -1,6 +1,6 @@
 import { addCalendarDays, calendarDate } from "./medicine-stock.ts";
 
-/** Preserve stated course facts; a calculated month end always needs review. */
+/** Preserve stated course facts. Never fill an unstated date from a calculated course. */
 export function prescriptionCourse(m: Record<string, any>) {
   const rawDuration = m.durationDays ?? m.duration_days;
   let durationDays: number | null = rawDuration == null || rawDuration === "" ? null : Number(rawDuration);
@@ -37,6 +37,7 @@ export function prescriptionCourse(m: Record<string, any>) {
     monthEnd = addCalendarDays(endAnchor, -1);
   }
   const calculatedEnd = startDate && durationDays ? addCalendarDays(startDate, durationDays - 1) : monthEnd;
-  return { durationDays, startDate, endDate: explicitEnd || calculatedEnd,
-    ambiguous: hasMonths || Boolean(durationText && !durationDays && !monthEnd) || Boolean(explicitEnd && calculatedEnd && explicitEnd !== calculatedEnd) };
+  return { durationDays, startDate, endDate: explicitEnd,
+    ambiguous: hasMonths || Boolean(durationText && !durationDays && !monthEnd) ||
+      Boolean(calculatedEnd && !explicitEnd) || Boolean(explicitEnd && calculatedEnd && explicitEnd !== calculatedEnd) };
 }

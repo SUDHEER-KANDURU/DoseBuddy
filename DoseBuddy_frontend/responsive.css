@@ -244,8 +244,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
   .history-table { min-width: 400px; font-size: 0.75rem; }
   .history-table th,
   .history-table td { padding: 8px 8px; }
-  .history-table th:nth-child(4),
-  .history-table td:nth-child(4) { display: none; }
+  .history-table th:nth-child(4) { display: none; }
 
   .vitals-table { min-width: 540px; font-size: 0.75rem; }
   .vitals-table th,
@@ -1863,6 +1862,9 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
   .history-table tbody td:nth-child(3)::before { content: "Medicine"; }
   .history-table tbody td:nth-child(4)::before { content: "Dosage"; }
   .history-table tbody td:nth-child(5)::before { content: "Status"; }
+  .history-table tbody td:nth-child(4) { display: flex; }
+  .history-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .history-filters label, .history-filters input, .history-filters select { min-width: 0; width: 100%; }
 }
 
 

@@ -355,6 +355,17 @@ try {
   const [doses] = await adapter().query('SELECT id,state FROM dose_occurrences WHERE medication_id=? AND local_date=?', [medicineId, slotDate]);
   assert.equal(doses.length, 1);
   assert.equal(doses[0].state, 'TAKEN');
+  step = 'streak_first_day';
+  const streakResponse = await assertStatus(await request(`streaks/${registered.id}`, 'GET', undefined, accessToken), 200, 'streak after taken dose');
+  const streak = await streakResponse.json();
+  assert.equal(streak.currentStreak, 1);
+  assert.equal(streak.todayProgress?.taken, slotDate === dateOffset(0) ? 1 : 0);
+  assert.equal(streak.todayProgress?.total, 1);
+  assert.equal(streak.allBadges.find(badge => badge.key === 'first_day')?.unlocked, true);
+  const [savedStreak] = await adapter().query('SELECT current_streak,unlocked_badges FROM user_streaks WHERE user_id=?', [registered.id]);
+  assert.equal(Number(savedStreak[0]?.current_streak), 1);
+  assert.match(String(savedStreak[0]?.unlocked_badges), /first_day/);
+  console.log('TIDB_STREAK_PASS first_day=pass today_progress=pass persisted=pass');
   step = 'reminder_ledger';
   const ledger = adapter();
   await ledger.beginTransaction();

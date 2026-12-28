@@ -949,11 +949,14 @@ function renderCaregiverInvitations(invites, patients) {
     }
 }
 
-let hospitalSearchRun = 0, hospitalSearchAbort = null;
+let hospitalSearchRun = 0, hospitalSearchAbort = null, hospitalSearchKey = null;
 async function sendCaregiverHospitalSearch(payload, fallbackSearchText = "") {
+    const key = JSON.stringify(payload);
+    if (hospitalSearchKey === key && hospitalSearchAbort && !hospitalSearchAbort.signal.aborted) return;
     const run = ++hospitalSearchRun;
     hospitalSearchAbort?.abort();
     hospitalSearchAbort = new AbortController();
+    hospitalSearchKey = key;
     const results = document.getElementById("hospital-results"), status = document.getElementById("hospital-status");
     // BATCH2: disable button during search to prevent duplicate submissions
     const _hsBtn = document.getElementById("hospital-search-btn");
@@ -992,8 +995,12 @@ async function sendCaregiverHospitalSearch(payload, fallbackSearchText = "") {
         results.append(retry); externalLink();
     } finally {
         // BATCH2: re-enable search button after search completes or fails
-        const _hsBtnF = document.getElementById("hospital-search-btn");
-        if (_hsBtnF && _hsBtnF.dataset.batch2Disabled) { _hsBtnF.disabled = false; delete _hsBtnF.dataset.batch2Disabled; }
+        if (run === hospitalSearchRun) {
+            hospitalSearchKey = null;
+            hospitalSearchAbort = null;
+            const _hsBtnF = document.getElementById("hospital-search-btn");
+            if (_hsBtnF && _hsBtnF.dataset.batch2Disabled) { _hsBtnF.disabled = false; delete _hsBtnF.dataset.batch2Disabled; }
+        }
     }
 }
 
@@ -1015,12 +1022,18 @@ document.addEventListener("DOMContentLoaded", () => {
         catch (error) { status.textContent = error.message; }
     });
     let selectedHospitalPlace = null;
+    let cancelHospitalSuggestions = () => {};
     const submitHospitalSearch = () => {
+        cancelHospitalSuggestions();
         const query = document.getElementById("hospital-query")?.value.trim() || "";
         const selected = selectedHospitalPlace?.label === query ? selectedHospitalPlace : null;
         if (!selected && query.length < 2) {
             hospitalSearchRun++;
             hospitalSearchAbort?.abort();
+            hospitalSearchAbort = null;
+            hospitalSearchKey = null;
+            const searchButton = document.getElementById("hospital-search-btn");
+            if (searchButton) { searchButton.disabled = false; delete searchButton.dataset.batch2Disabled; }
             clearHospitalMap();
             document.getElementById("hospital-results").replaceChildren();
             document.getElementById("hospital-status").textContent = "Enter at least two characters to search for a place.";
@@ -1036,9 +1049,16 @@ document.addEventListener("DOMContentLoaded", () => {
     if (hospitalInput && suggestionList) {
         let suggestionTimer = 0, suggestionRequest = 0, suggestionAbort = null;
         const hideSuggestions = () => { suggestionList.replaceChildren(); suggestionList.hidden = true; hospitalInput.setAttribute("aria-expanded", "false"); };
+        cancelHospitalSuggestions = () => {
+            window.clearTimeout(suggestionTimer);
+            suggestionRequest++;
+            suggestionAbort?.abort();
+            suggestionAbort = null;
+            hideSuggestions();
+        };
         const choosePlace = place => {
             selectedHospitalPlace = place;
-            hospitalInput.value = place.label; hideSuggestions();
+            hospitalInput.value = place.label;
             submitHospitalSearch();
         };
         const autocompleteContainer = hospitalInput.closest(".hospital-autocomplete");
@@ -1074,8 +1094,7 @@ document.addEventListener("DOMContentLoaded", () => {
             hospitalInput.setAttribute("aria-expanded", String(!suggestionList.hidden));
         };
         hospitalInput.addEventListener("input", () => {
-            selectedHospitalPlace = null; hideSuggestions();
-            window.clearTimeout(suggestionTimer); suggestionRequest++; suggestionAbort?.abort();
+            selectedHospitalPlace = null; cancelHospitalSuggestions();
             if (hospitalInput.value.trim().length < 3) {
                 document.getElementById("hospital-status").textContent = "";
                 return;
@@ -1094,7 +1113,7 @@ document.addEventListener("DOMContentLoaded", () => {
         autocompleteContainer?.addEventListener("focusout", event => {
             if (!autocompleteContainer.contains(event.relatedTarget)) window.setTimeout(hideSuggestions, 120);
         });
-        hospitalInput.addEventListener("focus", () => { if (hospitalInput.value.trim().length >= 3) { window.clearTimeout(suggestionTimer); suggestionTimer = window.setTimeout(loadSuggestions, 300); } });
+        hospitalInput.addEventListener("focus", () => { if (!hospitalSearchKey && hospitalInput.value.trim().length >= 3) { window.clearTimeout(suggestionTimer); suggestionTimer = window.setTimeout(loadSuggestions, 300); } });
     }
     document.getElementById("hospital-nearby-btn")?.addEventListener("click", () => {
         const status = document.getElementById("hospital-status");
@@ -1155,6 +1174,11 @@ function switchView(viewId) {
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
     const target = document.getElementById(viewId);
     if (target) target.classList.add("active");
+    if (target && ["history-view", "reports-view"].includes(viewId)) {
+        document.getElementById("main-content")?.scrollTo({ top: 0, behavior: "instant" });
+        const heading = target.querySelector(".page-title");
+        if (heading) { heading.setAttribute("tabindex", "-1"); heading.focus({ preventScroll: true }); }
+    }
 
     if (!currentUser) return;
 
@@ -3701,6 +3725,24 @@ async function deleteMedication(medId) {
     }
 }
 
+document.addEventListener("DOMContentLoaded", () => {
+    let searchTimer;
+    for (const id of ["history-from", "history-to", "history-status"]) {
+        document.getElementById(id)?.addEventListener("change", () => renderHistory());
+    }
+    document.getElementById("history-medicine")?.addEventListener("input", () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => renderHistory(), 250);
+    });
+    document.getElementById("history-clear-filters")?.addEventListener("click", () => {
+        for (const id of ["history-from", "history-to", "history-medicine", "history-status"]) {
+            const field = document.getElementById(id);
+            if (field) field.value = "";
+        }
+        renderHistory();
+    });
+});
+
 async function renderHistory() {
     if (!currentUser) return;
     const renderId = ++_historyRenderId;
@@ -3709,6 +3751,11 @@ async function renderHistory() {
     const tbody = document.getElementById("history-body");
     const empty = document.getElementById("history-empty");
     const moreButton = document.getElementById("history-load-more");
+    const historyParams = new URLSearchParams({ size: "100" });
+    for (const [field, parameter] of [["history-from", "from"], ["history-to", "to"], ["history-medicine", "medicine"], ["history-status", "status"]]) {
+        const value = document.getElementById(field)?.value.trim();
+        if (value) historyParams.set(parameter, value);
+    }
     if (!tbody || !empty) return;
     if (moreButton) { moreButton.hidden = true; moreButton.onclick = null; }
 
@@ -3748,7 +3795,7 @@ async function renderHistory() {
             })
             .catch((err) => console.warn("Could not load history totals", err));
 
-        const res = await authFetch(`${API_BASE}/logs/history/${userId}?page=0&size=100`);
+        const res = await authFetch(`${API_BASE}/logs/history/${userId}?${historyParams}&page=0`);
         if (!res.ok) throw new Error("Failed to load history");
         const items = await res.json();
         if (renderId !== _historyRenderId || currentUser?.id !== accountId) return;
@@ -3762,8 +3809,8 @@ async function renderHistory() {
         // fires its own fetch.  Use a local variable for all History rendering.
 
         if (items.length === 0) {
-            empty.querySelector(".history-empty-title").textContent = "No history yet";
-            empty.querySelector(".history-empty-sub").textContent = "Mark doses as taken on the dashboard and they'll appear here.";
+            empty.querySelector(".history-empty-title").textContent = "No matching actions";
+            empty.querySelector(".history-empty-sub").textContent = "Adjust the filters, or mark a dose on the dashboard to record an action.";
             empty.style.display = "flex";
             return;
         }
@@ -3824,7 +3871,7 @@ async function renderHistory() {
                 moreButton.disabled = true;
                 moreButton.textContent = "Loading…";
                 try {
-                    const response = await authFetch(`${API_BASE}/logs/history/${userId}?page=${nextPage}&size=100`);
+                    const response = await authFetch(`${API_BASE}/logs/history/${userId}?${historyParams}&page=${nextPage}`);
                     if (!response.ok) throw new Error("Failed to load older history");
                     const older = await response.json();
                     if (renderId !== _historyRenderId || currentUser?.id !== accountId) return;
@@ -8955,9 +9002,10 @@ function setupPrescriptionUpload() {
                 strengthConfidence: typeof m.strengthConfidence === "number" ? m.strengthConfidence : 0.9,
                 scheduleConfidence: typeof m.scheduleConfidence === "number" ? m.scheduleConfidence : 0.9,
                 durationConfidence: typeof m.durationConfidence === "number" ? m.durationConfidence : 0.9,
-                needsVerification: Boolean(m.needsVerification || m.needs_confirmation || (m.confidence && m.confidence < 0.65) || !m.name),
+                needsVerification: Boolean(responseData.documentIncomplete || m.needsVerification || m.needs_confirmation || (m.confidence && m.confidence < 0.65) || !m.name || !m.startDate || !m.endDate || (m.duration && !m.durationDays)),
                 possibleAlternatives: Array.isArray(m.possibleAlternatives) ? m.possibleAlternatives : [],
-                sourceText: m.sourceText || m.source_text || ""
+                sourceText: m.sourceText || m.source_text || "",
+                sourcePage: Number.isInteger(Number(m.sourcePage)) && Number(m.sourcePage) > 0 ? Number(m.sourcePage) : null
             }));
 
             // Open prescription review modal
@@ -9159,8 +9207,7 @@ function setupPrescriptionUpload() {
             ? activeSlots.map(s => `<span class="prx-chip prx-chip-time">${s.label}</span>`).join("")
             : `<span class="prx-chip prx-chip-muted">No schedule set</span>`;
 
-        const isAfterFood = item.foodInstruction?.toLowerCase().includes("after");
-        const foodLabel = isAfterFood ? "After meal" : (item.foodInstruction || "As directed");
+        const foodLabel = item.foodInstruction || "As directed";
 
         return `
         <div class="prx-med-card ${item._rejected ? "prx-med-card--rejected" : ""}" id="prxmc_${item.id}">
@@ -9200,6 +9247,7 @@ function setupPrescriptionUpload() {
                     <span class="prx-chip prx-chip-duration">${item.durationDays ? `${item.durationDays} days` : item.duration ? escapeHtml(item.duration) : "Duration not stated"}</span>
                     <span class="prx-chip">${item.startDate ? escapeHtml(item.startDate) : "Start date needed"} → ${item.endDate ? escapeHtml(item.endDate) : "End date needed"}</span>
                 </div>
+                ${item.sourceText ? `<details class="prx-source-excerpt"><summary>Source wording${item.sourcePage ? ` · page ${item.sourcePage}` : ""}</summary><p>${escapeHtml(item.sourceText)}</p></details>` : ""}
             </div>
             `}
         </div>`;
@@ -9230,6 +9278,11 @@ function setupPrescriptionUpload() {
                 _prxModalMeta.style.display = "none";
             }
         }
+        const sourceList = document.getElementById("prx-modal-sources");
+        if (sourceList) sourceList.innerHTML = uploadedFiles.map((_, index) =>
+            `<button type="button" class="prx-source-button" data-source-index="${index}">View uploaded source ${index + 1}</button>`).join("");
+        const incompleteNotice = document.getElementById("prx-modal-incomplete");
+        if (incompleteNotice) incompleteNotice.hidden = data.documentIncomplete !== true;
 
         // Render cards
         _prxModalBody.innerHTML = currentExtractedMeds.map((m, i) => renderModalCard(m, i)).join("");
@@ -9424,6 +9477,16 @@ function setupPrescriptionUpload() {
     // Close on overlay click
     if (_prxModal) {
         _prxModal.addEventListener("click", (e) => {
+            const sourceButton = e.target.closest("[data-source-index]");
+            if (sourceButton) {
+                const source = uploadedFiles[Number(sourceButton.dataset.sourceIndex)]?.file;
+                if (source) {
+                    const objectUrl = URL.createObjectURL(source);
+                    window.open(objectUrl, "_blank", "noopener,noreferrer");
+                    setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+                }
+                return;
+            }
             if (e.target === _prxModal) closePrescriptionModal();
         });
     }
@@ -9457,7 +9520,7 @@ function setupPrescriptionUpload() {
                 showToast("No medicines selected to add.", "warning");
                 return;
             }
-            const incomplete = toSave.find(item => !item.startDate || !item.endDate || item.endDate < item.startDate ||
+            const incomplete = toSave.find(item => (item.needsVerification && !item._edited) || !item.startDate || !item.endDate || item.endDate < item.startDate ||
                 !(item.dosage || item.strength) || getTimesFromSchedule(item).length === 0 ||
                 (item.durationDays && medicationEndDate(item.startDate, item.durationDays) !== item.endDate));
             if (incomplete) {
@@ -11896,6 +11959,8 @@ let vitalsBpChart    = null;
 let vitalsSugarChart = null;
 let vitalsWeightChart = null;
 let currentVitalsPeriod = "week";
+let vitalsRenderId = 0;
+let vitalsTrendRequestId = 0;
 
 function setupVitals() {
     document.querySelectorAll(".vitals-period-btn").forEach(btn => {
@@ -11908,7 +11973,7 @@ function setupVitals() {
                 label.textContent = currentVitalsPeriod === "week" ? "Last 7 days"
                     : currentVitalsPeriod === "month" ? "Last 30 days" : "All time";
             }
-            loadVitalsTrend(currentVitalsPeriod);
+            loadVitalsTrend(currentVitalsPeriod, vitalsRenderId);
         });
     });
     const form = document.getElementById("vitals-form");
@@ -11929,17 +11994,20 @@ function setupVitals() {
 
 async function renderVitalsView() {
     if (!currentUser) return;
+    const renderId = ++vitalsRenderId;
     await Promise.all([
-        loadVitalsLatest(),
-        loadVitalsHistory(),
-        loadVitalsTrend(currentVitalsPeriod)
+        loadVitalsLatest(renderId),
+        loadVitalsHistory(renderId),
+        loadVitalsTrend(currentVitalsPeriod, renderId)
     ]);
 }
 
-async function loadVitalsLatest() {
+async function loadVitalsLatest(renderId) {
     if (!currentUser) return;
+    const accountId = currentUser.id;
     try {
         const data = await fetchJsonCached(`${API_BASE}/vitals/latest/${currentUser.id}`, 15000);
+        if (renderId !== vitalsRenderId || currentUser?.id !== accountId) return;
         if (!data) {
             clearVitalsSummaryCards();
             return;
@@ -11947,29 +12015,38 @@ async function loadVitalsLatest() {
         renderVitalsSummaryCards(data);
         checkVitalsAlerts(data);
     } catch (e) {
+        if (renderId !== vitalsRenderId || currentUser?.id !== accountId) return;
         clearVitalsSummaryCards();
     }
 }
 
-async function loadVitalsHistory() {
+async function loadVitalsHistory(renderId) {
     if (!currentUser) return;
+    const accountId = currentUser.id;
     try {
         const data = await fetchJsonCached(`${API_BASE}/vitals/history/${currentUser.id}`, 15000);
+        if (renderId !== vitalsRenderId || currentUser?.id !== accountId) return;
         const records = Array.isArray(data) ? data : [];
         renderVitalsTable(records);
         renderVitalsInsights(records);
     } catch (e) {
+        if (renderId !== vitalsRenderId || currentUser?.id !== accountId) return;
         renderVitalsTable([]);
+        renderVitalsInsights([]);
     }
 }
 
-async function loadVitalsTrend(period) {
+async function loadVitalsTrend(period, renderId) {
     if (!currentUser) return;
+    const accountId = currentUser.id;
+    const trendRequestId = ++vitalsTrendRequestId;
     try {
         const data = await fetchJsonCached(`${API_BASE}/vitals/trend/${currentUser.id}?period=${period}`, 15000);
+        if (renderId !== vitalsRenderId || trendRequestId !== vitalsTrendRequestId || currentVitalsPeriod !== period || currentUser?.id !== accountId) return;
         const records = Array.isArray(data) ? data : [];
         renderVitalsCharts(records);
     } catch (e) {
+        if (renderId !== vitalsRenderId || trendRequestId !== vitalsTrendRequestId || currentVitalsPeriod !== period || currentUser?.id !== accountId) return;
         renderVitalsCharts([]);
     }
 }
@@ -12476,48 +12553,49 @@ function generateVitalsInsights(records) {
     return insights;
 }
 
+const announcedStreakBadges = new Set();
+function announceStreakBadge(data) {
+    const key = data?.newlyUnlockedBadge;
+    const identity = `${currentUser?.id}:${key}`;
+    if (!key || announcedStreakBadges.has(identity)) return;
+    const badge = (data.allBadges || []).find(item => item.key === key);
+    if (!badge) return;
+    announcedStreakBadges.add(identity);
+    showBadgeUnlockToast(badge);
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) triggerConfetti();
+}
+
 async function renderStreakPanel() {
     if (!currentUser) return;
+    const accountId = currentUser.id;
+    const status = document.getElementById("streak-load-status");
+    const retry = document.getElementById("streak-retry");
+    if (status) { status.hidden = false; status.textContent = "Updating streak…"; }
+    if (retry) retry.hidden = true;
 
     try {
         // GET recomputes from owned occurrence evidence. fetchJsonCached shares
         // this in-flight request with the reports view and avoids duplicate DB work.
         const data = await fetchJsonCached(`${API_BASE}/streaks/${currentUser.id}`, 10000);
-        if (!data) return;
+        if (currentUser?.id !== accountId) return;
+        if (!data || !Array.isArray(data.weekDays)) throw new Error("Streak response unavailable");
         applyStreakToUI(data, false);
+        announceStreakBadge(data);
+        if (status) { status.textContent = ""; status.hidden = true; }
     } catch (err) {
         console.warn("Streak panel load failed:", err);
+        if (currentUser?.id !== accountId) return;
+        if (status) { status.hidden = false; status.textContent = "Streak progress is unavailable. Your dose records are unchanged."; }
+        if (retry) retry.hidden = false;
     }
 }
 
-async function recalculateStreak() {
-    if (!currentUser) return;
-
-    try {
-        const res = await authFetch(`${API_BASE}/streaks/recalculate/${currentUser.id}`, {
-            method: "POST"
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        applyStreakToUI(data, true);
-
-        if (data.newlyUnlockedBadge) {
-            const badge = (data.allBadges || []).find(b => b.key === data.newlyUnlockedBadge);
-            if (badge) {
-                showBadgeUnlockToast(badge);
-                triggerConfetti();
-            }
-        }
-
-        const streak = data.currentStreak || 0;
-        if (streak > 0 && [3, 7, 14, 30, 60, 100].includes(streak)) {
-            showToast(`${streak}-day streak! Keep it up!`, "success", 4000);
-            triggerConfetti();
-        }
-    } catch (err) {
-        console.warn("Streak recalculate failed:", err);
-    }
-}
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("streak-retry")?.addEventListener("click", () => {
+        invalidateDataCache("/streaks/");
+        renderStreakPanel();
+    });
+});
 
 function applyStreakToUI(data, animate) {
     const currentStreak  = data.currentStreak  || 0;
@@ -12541,16 +12619,16 @@ function applyStreakToUI(data, animate) {
     const unitEl = document.querySelector("#streak-main-card .streak-unit");
     if (unitEl) unitEl.textContent = currentStreak === 1 ? "day" : "days";
     if (subEl) {
-        if (currentStreak === 0) {
-            subEl.textContent = "Take all doses today to start your streak";
-        } else if (currentStreak === 1) {
-            subEl.textContent = "Great start! Keep going tomorrow";
-        } else if (currentStreak < 7) {
-            subEl.textContent = `${7 - currentStreak} more days to earn Week Warrior`;
-        } else if (currentStreak < 30) {
-            subEl.textContent = `${30 - currentStreak} more days to earn Month Master`;
-        } else {
-            subEl.textContent = "Incredible consistency — you're a champion!";
+        const progress = data.todayProgress;
+        if (progress && progress.total > 0) {
+            const note = progress.missed || progress.skipped
+                ? "A missed or skipped dose breaks today's run"
+                : progress.pending || progress.unknown ? "Complete the remaining doses to finish today" : "All scheduled doses taken today";
+            subEl.textContent = `${progress.taken} of ${progress.total} doses taken today · ${note}`;
+        } else if (currentStreak === 0) {
+            subEl.textContent = "No doses scheduled today. A streak starts after a perfect day.";
+        } else if (currentStreak > 0) {
+            subEl.textContent = "No doses scheduled today. Your last perfect day remains recorded.";
         }
     }
     if (fireEl) {
@@ -12595,6 +12673,16 @@ function setMilestoneBar(barId, pctId, current, target) {
     pct.textContent = progress >= 100 ? "100%" : progress + "%";
 }
 
+function streakBadgeSvg(key) {
+    const paths = {
+        first_day: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"/>',
+        three_day: '<path d="M12 21c4 0 7-3.1 7-7.1 0-2.3-1.1-4.4-3.2-6.1.2 2-1 3.3-2 3.7.3-3.5-1.5-6.5-4-8.5.2 3.2-1.5 4.8-3 6.7A7 7 0 0 0 12 21Z"/>',
+        week_warrior: '<path d="M7 4h10v7a5 5 0 0 1-10 0V4ZM7 6H4v2a4 4 0 0 0 4 4m9-6h3v2a4 4 0 0 1-4 4m-4 4v4m-4 0h8"/>',
+        month_master: '<circle cx="12" cy="9" r="5"/><path d="m8 13-2 8 6-3 6 3-2-8"/>'
+    };
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key] || paths.first_day}</svg>`;
+}
+
 function renderBadgesGrid(containerId, allBadges, newlyUnlocked) {
     const grid = document.getElementById(containerId);
     if (!grid || !allBadges) return;
@@ -12605,11 +12693,11 @@ function renderBadgesGrid(containerId, allBadges, newlyUnlocked) {
             ? `badge-unlocked${isNew ? " badge-new-unlock" : ""}`
             : "badge-locked";
         return `
-            <div class="badge-item ${cls}" title="${badge.description}">
+            <div class="badge-item ${cls}" title="${escapeHtml(badge.description)}">
                 ${!badge.unlocked ? '<span class="badge-lock-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg></span>' : ""}
-                <span class="badge-emoji">${badge.icon}</span>
-                <span class="badge-title">${badge.title}</span>
-                <span class="badge-desc">${badge.description}</span>
+                <span class="badge-icon badge-icon-${badge.key}" aria-hidden="true">${streakBadgeSvg(badge.key)}</span>
+                <span class="badge-title">${escapeHtml(badge.title)}</span>
+                <span class="badge-desc">${escapeHtml(badge.description)}</span>
             </div>`;
     }).join("");
 }
@@ -12652,14 +12740,15 @@ async function renderReportsStreak() {
             } else {
                 badgesGrid.innerHTML = unlockedBadges.map(b =>
                     `<div class="rpt-badge-chip">
-                        <span class="rpt-badge-chip-icon">${b.icon}</span>
-                        <span>${b.title}</span>
+                        <span class="rpt-badge-chip-icon" aria-hidden="true">${streakBadgeSvg(b.key)}</span>
+                        <span>${escapeHtml(b.title)}</span>
                     </div>`
                 ).join("");
             }
         }
 
         applyStreakToUI(data, false);
+        announceStreakBadge(data);
         // Reuse this same response in the analytics dashboard.
         return data;
     } catch (err) {
@@ -12704,10 +12793,10 @@ function showBadgeUnlockToast(badge) {
     toast.className = "toast toast-success";
     toast.setAttribute("role", "alert");
     toast.innerHTML = `
-        <span class="toast-icon" style="font-size:1.2rem;">${badge.icon}</span>
+        <span class="toast-icon streak-toast-icon" aria-hidden="true">${streakBadgeSvg(badge.key)}</span>
         <div style="flex:1;">
-            <div style="font-weight:700;font-size:0.82rem;">Badge Unlocked: ${badge.title}</div>
-            <div style="font-size:0.72rem;color:var(--text-muted);margin-top:1px;">${badge.description}</div>
+            <div style="font-weight:700;font-size:0.82rem;">Badge Unlocked: ${escapeHtml(badge.title)}</div>
+            <div style="font-size:0.72rem;color:var(--text-muted);margin-top:1px;">${escapeHtml(badge.description)}</div>
         </div>
         <button class="toast-close" aria-label="Dismiss">&times;</button>
     `;

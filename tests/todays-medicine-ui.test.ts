@@ -118,7 +118,7 @@ test("medicine trash action keeps confirmation and existing delete request", asy
   const end = app.indexOf("async function renderHistory()", start);
   const remove = runInNewContext(`let medsCache=[{id:7}],activeStockMedicineId=null;${app.slice(start, end)}\ndeleteMedication`, {
     confirm: () => { confirmations++; return true; },
-    document: { querySelectorAll: (selector: string) => selector.startsWith("button.") ? [button] : [row] },
+    document: { querySelectorAll: (selector: string) => selector.startsWith("button.") ? [button] : [row], addEventListener: () => {} },
     API_BASE: "/api", authFetch: async (url: string, options: any) => {
       calls.push([url, options]); return { ok: true };
     },

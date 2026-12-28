@@ -31,6 +31,8 @@ test("streak route derives owned occurrence days and persists earned badges", { 
     await db.query("INSERT INTO users VALUES (1,'Patient','patient@example.test',?,'PATIENT','UTC'),(2,'Other','other@example.test',?,'PATIENT','UTC')", [hash, hash]);
     await db.query("INSERT INTO medications VALUES (10,1,'Example','5 mg',1,1,'2026-12-01','2026-12-31')");
     await db.query("INSERT INTO medication_times VALUES (1,10,'08:00:00'),(2,10,'20:00:00')");
+    await db.query("INSERT INTO medications VALUES (11,1,'New today','1 mg',1,1,'2026-12-16','2026-12-31')");
+    await db.query("INSERT INTO medication_times VALUES (3,11,'10:00:00')");
     await db.query("INSERT INTO intake_logs VALUES (100,1,10,'2026-12-12','08:00:00','TAKEN',NULL)");
     await db.query(`INSERT INTO dose_occurrences VALUES
       (1,1,10,1,'2026-12-13','08:00:00','TAKEN',NULL,NOW(3)),(2,1,10,1,'2026-12-13','20:00:00','TAKEN',NULL,NOW(3)),
@@ -48,6 +50,7 @@ test("streak route derives owned occurrence days and persists earned badges", { 
     assert.equal(value.currentStreak, 3, "future 20:00 dose keeps today incomplete");
     assert.equal(value.longestStreak, 3);
     assert.equal(value.perfectDaysThisWeek, 2);
+    assert.deepEqual(value.todayProgress, { total: 3, taken: 1, missed: 0, skipped: 0, pending: 2, unknown: 0 });
     assert.equal(value.allBadges.find((b: any) => b.key === "three_day").unlocked, true);
     const again = await request(1); assert.equal(again.status, 200);
     assert.equal((await again.json() as any).newlyUnlockedBadge, null);
