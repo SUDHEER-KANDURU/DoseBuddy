@@ -107,6 +107,8 @@ self.addEventListener("push", (event) => {
             tag:   data.tag   || "dosebuddy-push",
             data:  data.data  || {},
             renotify: false,
+            requireInteraction: data.requireInteraction === true,
+            timestamp: Number.isFinite(Number(data.timestamp)) ? Number(data.timestamp) : Date.now(),
         }));
     pushQueues.set(key, completion);
     completion.catch(() => {

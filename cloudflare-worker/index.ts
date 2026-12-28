@@ -31,6 +31,7 @@ export interface Env extends AuthConfig {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_EMAIL?: string;
+  REMINDER_DISPATCH_QUEUE?: Queue<ReminderDispatchJob>;
   GOOGLE_PLACES_API_KEY?: string;
   WATER_STARTING_GOAL_ML?: string;
   /** Test-only database adapter; Cloudflare bindings never provide this property. */
@@ -43,6 +44,10 @@ interface ScheduledEvent {
   scheduledTime: number;
   cron: string;
 }
+
+type ReminderDispatchJob =
+  | { kind: "dose"; occurrenceId: number; subscriptionId: number; claim: DeliveryClaim }
+  | { kind: "water"; userId: number; subscriptionId: number; localDate: string; slot: string };
 
 interface ExecutionContext {
   waitUntil(promise: Promise<any>): void;
@@ -6479,6 +6484,38 @@ const worker = {
     }
   },
 
+  async queue(batch: MessageBatch<ReminderDispatchJob>, env: Env): Promise<void> {
+    for (const message of batch.messages) {
+      const job = message.body;
+      try {
+        if (job.kind === "water") {
+          await this.processWaterReminders(env, new Date(), job);
+        } else if (job.kind === "dose") {
+          const db = await getDbConnection(env);
+          try {
+            const [rows] = await query<any[]>(db,
+              `SELECT o.id AS occurrence_id,o.medication_id,o.user_id,o.schedule_version,
+                      DATE_FORMAT(o.local_date,'%Y-%m-%d') AS local_date,
+                      TIME_FORMAT(o.local_time,'%H:%i') AS time_str,o.scheduled_at_utc,o.snooze_until,
+                      m.name AS medication_name,m.dosage
+               FROM dose_occurrences o JOIN medications m ON m.id=o.medication_id
+               WHERE o.id=? AND o.user_id=m.user_id`, [job.occurrenceId]);
+            if (!rows.length) await finalizeDelivery(db, job.claim, "OBSOLETE");
+            else await this.sendDoseNotification(env, db,
+              { ...rows[0], event_type: job.claim.eventId.startsWith("MISSED:") ? "MISSED" : "REMINDER" },
+              job.subscriptionId, job.claim);
+          } finally { await db.end(); }
+        }
+        message.ack();
+      } catch {
+        // A failed queue invocation retries without exposing notification data
+        // in logs. Database claim leases also recover interrupted dispatches.
+        console.error("[DoseBuddy Queue] Reminder dispatch failed", { kind: job?.kind || "unknown" });
+        message.retry({ delaySeconds: 60 });
+      }
+    }
+  },
+
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     // scheduledTime is the nominal trigger time and can be older than the
     // actual invocation when the platform is delayed. Use execution time so
@@ -6500,13 +6537,13 @@ const worker = {
     }));
   },
 
-  async processWaterReminders(env: Env, now: Date): Promise<void> {
+  async processWaterReminders(env: Env, now: Date, queued?: Extract<ReminderDispatchJob, { kind: "water" }>): Promise<void> {
     if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.VAPID_EMAIL) return;
     let candidates: Json[];
     try {
       // Recover expired claims with a bounded retry. Stable event identity and
       // service-worker receipt deduplication make an ambiguous push retry safe.
-      await query(env, `UPDATE water_reminder_dispatches
+      if (!queued) await query(env, `UPDATE water_reminder_dispatches
         SET outcome='FAILED',
             next_attempt_at=IF(attempt_count<3,IF(dispatch_started_at IS NULL,UTC_TIMESTAMP(3),DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE)),NULL),
             lease_expires_at=NULL
@@ -6518,7 +6555,8 @@ const worker = {
            DATE_FORMAT(p.paused_local_date,'%Y-%m-%d') AS paused_local_date,u.time_zone
          FROM water_intake_preferences p JOIN users u ON u.id=p.user_id
          WHERE p.reminders_enabled=1 AND p.clinician_limit=0 AND u.time_zone IS NOT NULL
-         ORDER BY p.user_id`);
+           ${queued ? "AND p.user_id=?" : ""}
+         ORDER BY p.user_id`, queued ? [queued.userId] : []);
     } catch (error) { if (waterSchemaMissing(error)) return; throw error; }
     const dueCandidates: Array<{ row: Json; due: NonNullable<ReturnType<typeof waterReminderSlot>> }> = [];
     for (const row of candidates) {
@@ -6527,7 +6565,8 @@ const worker = {
         pausedLocalDate: row.paused_local_date, intervalMinutes: Number(row.interval_minutes),
         wakeStart: row.wake_start, wakeEnd: row.wake_end, quietStart: row.quiet_start, quietEnd: row.quiet_end
       });
-      if (due) dueCandidates.push({ row, due });
+      if (due && (!queued || (due.localDate === queued.localDate && due.slot === queued.slot)))
+        dueCandidates.push({ row, due });
     }
     if (!dueCandidates.length) return;
     const totals = new Map<string, number>();
@@ -6542,7 +6581,8 @@ const worker = {
         for (const total of totalRows) totals.set(`${total.user_id}:${total.local_date}`, Number(total.totalMl || 0));
         const userIds = [...new Set(chunk.map(({ row }) => Number(row.user_id)))];
         const [subscriptions] = await query<Json[]>(env,
-          `SELECT id,user_id,subscription_data FROM push_subscriptions WHERE user_id IN (${userIds.map(() => "?").join(",")}) AND active=1`, userIds);
+          `SELECT id,user_id,subscription_data FROM push_subscriptions WHERE user_id IN (${userIds.map(() => "?").join(",")}) AND active=1${queued ? " AND id=?" : ""}`,
+          queued ? [...userIds, queued.subscriptionId] : userIds);
         for (const subscription of subscriptions) {
           const id = Number(subscription.user_id);
           const list = subscriptionsByUser.get(id) || [];
@@ -6558,13 +6598,13 @@ const worker = {
         const expiresAtSql = mysqlDateTime(new Date(expiresAt));
         for (const subscription of subscriptionsByUser.get(Number(row.user_id)) || []) {
           if (Math.floor((expiresAt - Date.now()) / 1000) <= 0) break;
-          const [claim] = await query<Json>(env,
+          const [claim] = queued ? [{ affectedRows: 1 }] : await query<Json>(env,
             `INSERT IGNORE INTO water_reminder_dispatches (user_id,subscription_id,local_date,local_time,lease_expires_at)
              SELECT p.user_id,?,?,?,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) FROM water_intake_preferences p
              WHERE p.user_id=? AND p.reminders_enabled=1 AND p.clinician_limit=0 AND (p.paused_local_date IS NULL OR p.paused_local_date<>?)`,
             [subscription.id, due.localDate, due.slot, row.user_id, due.localDate]);
           let claimed = Number(claim.affectedRows) === 1;
-          if (!claimed) {
+          if (!claimed && !queued) {
             const [retry] = await query<Json>(env,
               `UPDATE water_reminder_dispatches SET outcome='CLAIMED',attempt_count=attempt_count+1,
                  next_attempt_at=NULL,dispatch_started_at=NULL,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE)
@@ -6575,6 +6615,18 @@ const worker = {
           }
           if (!claimed) continue;
           const identity = [row.user_id, subscription.id, due.localDate, due.slot];
+          if (env.REMINDER_DISPATCH_QUEUE && !env.TEST_PUSH_SENDER && !queued) {
+            try {
+              await env.REMINDER_DISPATCH_QUEUE.send({ kind: "water", userId: Number(row.user_id),
+                subscriptionId: Number(subscription.id), localDate: due.localDate, slot: due.slot });
+            } catch {
+              await query(env, `UPDATE water_reminder_dispatches SET outcome='FAILED',next_attempt_at=UTC_TIMESTAMP(3),
+                lease_expires_at=NULL WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?
+                  AND outcome='CLAIMED' AND dispatch_started_at IS NULL`, identity);
+              console.error("[Water] Could not queue device delivery");
+            }
+            continue;
+          }
           try {
             const pushConfig = vapidConfig(env);
             const pushSubscription = JSON.parse(subscription.subscription_data) as PushSubscriptionData;
@@ -6584,7 +6636,7 @@ const worker = {
                  JOIN push_subscriptions s ON s.id=d.subscription_id
                SET d.dispatch_started_at=UTC_TIMESTAMP(3)
                WHERE d.user_id=? AND d.subscription_id=? AND d.local_date=? AND d.local_time=?
-                 AND d.outcome='CLAIMED' AND d.lease_expires_at>UTC_TIMESTAMP(3)
+                 AND d.outcome='CLAIMED' AND d.dispatch_started_at IS NULL AND d.lease_expires_at>UTC_TIMESTAMP(3)
                  AND p.reminders_enabled=1 AND p.clinician_limit=0
                  AND (p.paused_local_date IS NULL OR p.paused_local_date<>d.local_date)
                  AND s.active=1`, identity);
@@ -6599,7 +6651,7 @@ const worker = {
               { title: "Water reminder", body: "Log water if it fits your personal hydration plan.",
                 tag: `dosebuddy-water-${due.localDate}-${due.slot}`,
                 data: { type: "water-reminder", notificationId: `water-${row.user_id}-${subscription.id}-${due.localDate}-${due.slot}`, url: "/", expiresAt } },
-              pushConfig, undefined, { ttl });
+              pushConfig, undefined, { ttl, urgency: "high" });
             if (result.expired) await query(env, "UPDATE push_subscriptions SET active=0 WHERE id=?", [subscription.id]);
             await query(env, `UPDATE water_reminder_dispatches SET outcome=?,provider_status=?,
               next_attempt_at=IF(?=1 AND attempt_count<3 AND DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE)<?,
@@ -6649,11 +6701,34 @@ const worker = {
               m.schedule_version,(SELECT MAX(a.created_at) FROM activities a WHERE a.user_id=m.user_id AND a.related_entity_type='MEDICATION' AND a.related_entity_id=m.id AND a.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED')) AS schedule_effective_at,u.time_zone,TIME_FORMAT(mt.time_of_day,'%H:%i') AS time_str
        FROM medications m JOIN medication_times mt ON mt.medication_id=m.id JOIN users u ON u.id=m.user_id
        WHERE m.active=1 AND u.time_zone IS NOT NULL`);
-    for (const scheduled of occurrencesThroughInstant(dueRows.map(dose => ({
+    const candidates = occurrencesThroughInstant(dueRows.map(dose => ({
       ...dose,
       start_date: mysqlDate(dose.start_date),
       end_date: mysqlDate(dose.end_date)
-    })), now)) {
+    })), now);
+    if (!candidates.length) return;
+    // The reconciliation window includes yesterday so an outage can be caught
+    // up, but a completed occurrence must not consume TiDB/Worker subrequests
+    // on every minute's Cron. Read the existing states in batches once, then
+    // leave terminal rows and overdue PENDING rows to the missed-dose job.
+    const existingStates = new Map<string, string>();
+    const medicationIds = [...new Set(candidates.map(item => Number(item.row.medication_id)))];
+    const localDates = candidates.map(item => item.localDate).sort();
+    for (let start = 0; start < medicationIds.length; start += 200) {
+      const ids = medicationIds.slice(start, start + 200);
+      const [occurrences] = await query<any[]>(env,
+        `SELECT medication_id,schedule_version,DATE_FORMAT(local_date,'%Y-%m-%d') AS local_date,
+                TIME_FORMAT(local_time,'%H:%i') AS local_time,state
+         FROM dose_occurrences WHERE medication_id IN (${ids.map(() => "?").join(",")})
+           AND local_date BETWEEN ? AND ?`, [...ids, localDates[0], localDates[localDates.length - 1]]);
+      for (const occurrence of occurrences) {
+        existingStates.set(`${occurrence.medication_id}:${occurrence.schedule_version}:${occurrence.local_date}:${occurrence.local_time}`, String(occurrence.state));
+      }
+    }
+    for (const scheduled of candidates) {
+      const state = existingStates.get(`${scheduled.row.medication_id}:${scheduled.row.schedule_version}:${scheduled.localDate}:${scheduled.localTime}`);
+      if (state === "TAKEN" || state === "SKIPPED" || state === "MISSED" ||
+          (state === "PENDING" && now.getTime() - scheduled.scheduledAtUtc.getTime() >= DOSE_GRACE_MS)) continue;
       const db = await getDbConnection(env);
       try {
         const dose: any = {
@@ -6915,7 +6990,7 @@ const worker = {
     }
   },
 
-  async sendDoseNotification(env: Env, db: any, dose: any): Promise<void> {
+  async sendDoseNotification(env: Env, db: any, dose: any, onlySubscriptionId?: number, queuedClaim?: DeliveryClaim): Promise<void> {
     const event: DeliveryOccurrence = {
       occurrenceId: Number(dose.occurrence_id), medicationId: Number(dose.medication_id), userId: Number(dose.user_id),
       scheduleVersion: Number(dose.schedule_version), localDate: String(dose.local_date), localTime: String(dose.time_str).slice(0, 5),
@@ -6938,7 +7013,8 @@ const worker = {
       }
     }
     const [subscriptions] = await query<any[]>(db,
-      "SELECT * FROM push_subscriptions WHERE user_id=? AND active=1 ORDER BY id", [event.userId]);
+      `SELECT * FROM push_subscriptions WHERE user_id=? AND active=1${onlySubscriptionId ? " AND id=?" : ""} ORDER BY id`,
+      onlySubscriptionId ? [event.userId, onlySubscriptionId] : [event.userId]);
     if (!subscriptions.length) {
       if (event.eventType === "MISSED") {
         try { await summarizeMissedPush(db, eventId); }
@@ -6959,10 +7035,26 @@ const worker = {
       const providerTtl = event.eventType === "REMINDER"
         ? reminderTtlSeconds(event)
         : 24 * 60 * 60;
-      const claim = await claimDeliveryAttempt(db, event, Number(sub.id), dose.scheduled_at_utc);
+      const claim = queuedClaim ?? await claimDeliveryAttempt(db, event, Number(sub.id), dose.scheduled_at_utc);
       if (!claim) continue;
+      if (queuedClaim && (claim.eventId !== eventId || claim.subscriptionId !== Number(sub.id))) {
+        await obsoleteClaim(db, claim);
+        continue;
+      }
       if (providerTtl <= 0) {
         await finalizeDelivery(db, claim, "OBSOLETE");
+        continue;
+      }
+      if (env.REMINDER_DISPATCH_QUEUE && !env.TEST_PUSH_SENDER && !queuedClaim) {
+        try {
+          await env.REMINDER_DISPATCH_QUEUE.send({
+            kind: "dose", occurrenceId: event.occurrenceId,
+            subscriptionId: Number(sub.id), claim
+          });
+        } catch {
+          await releaseUnstartedClaim(db, claim, "queue-unavailable");
+          console.error("[Web Push] Could not queue device delivery", { eventType: event.eventType });
+        }
         continue;
       }
       attempted++;
@@ -6999,10 +7091,10 @@ const worker = {
         const sender = env.TEST_PUSH_SENDER ?? sendWebPush;
         const result = env.TEST_PUSH_SENDER
           ? await sender(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig,
-              undefined, { ttl: providerTtl })
+              undefined, { ttl: providerTtl, urgency: "high" })
           : await sender(JSON.parse(sub.subscription_data) as PushSubscriptionData, payload, pushConfig,
               (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) }),
-              { ttl: providerTtl });
+              { ttl: providerTtl, urgency: "high" });
         if (typeof result.status === "number") providerStatuses.push(result.status);
         await db.beginTransaction();
         if (result.expired) {

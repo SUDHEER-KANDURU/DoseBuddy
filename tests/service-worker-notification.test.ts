@@ -55,6 +55,16 @@ test("background push shows a notification with the canonical tag, independent o
   assert.equal(matchAllConsulted, false, "push rendering must not depend on an open tab");
 });
 
+test("time-sensitive medicine push carries visible notification options to the browser", async () => {
+  const h = await loadPushHarness();
+  const timestamp = Date.parse("2026-10-11T08:00:00Z");
+  await h.firePush(() => ({ title: "DoseBuddy - Medication Reminder", tag: "dose-1", timestamp,
+    requireInteraction: true, data: { doseId: "REMINDER:1" } }));
+  assert.equal(h.getCount(), 1);
+  assert.equal(h.getOptions().requireInteraction, true);
+  assert.equal(h.getOptions().timestamp, timestamp);
+});
+
 test("water and medicine pushes due together do not block each other", async () => {
   const handlers = new Map<string, (event: any) => void>();
   const shown: string[] = [];

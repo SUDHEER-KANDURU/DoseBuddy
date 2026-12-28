@@ -270,6 +270,14 @@ window.addEventListener("pagehide", () => { _visibleSince = Infinity; });
 window.addEventListener("pageshow", () => { _visibleSince = Date.now(); });
 let _lastScheduledDate = "";   // "" means "never scheduled yet"
 let _reminderIntervalId = null; // interval ID for checkReminders — cleared on logout
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && _reminderIntervalId) {
+        clearInterval(_reminderIntervalId);
+        _reminderIntervalId = null;
+    } else if (document.visibilityState === "visible" && currentUser && !_reminderIntervalId) {
+        _reminderIntervalId = setInterval(checkReminders, 60000);
+    }
+});
 
 // ── Service Worker registration + system notification abstraction ─────────────
 // Stored once on registration so every showDoseBuddySystemNotification() call
@@ -795,13 +803,14 @@ document.addEventListener("DOMContentLoaded", () => {
         showAuthView();
         setThemeToggleVisible(false);
     }
-    if (currentUser) _reminderIntervalId = setInterval(checkReminders, 15000);
+    if (currentUser && document.visibilityState !== "hidden") _reminderIntervalId = setInterval(checkReminders, 60000);
 
     // ── Proactive token refresh ────────────────────────────────────────────
     // Every 60 seconds, check whether the access token is within 60 seconds
     // of expiry and silently refresh it.  This prevents any protected API call
     // from hitting a 401 due to an expired token mid-session.
     setInterval(async () => {
+        if (document.visibilityState === "hidden") return;
         if (!currentUser || !getRefreshToken()) return;
         if (isAccessTokenExpired()) {
             const newToken = await refreshAccessToken();
@@ -2049,8 +2058,8 @@ function completeLoginFromResponse(user) {
     showToast(`Welcome${currentUser.name ? ", " + currentUser.name : ""}!`, "success", 3000);
 
     // Restart the checkReminders safety-net interval if it was cleared on logout.
-    if (!_reminderIntervalId) {
-        _reminderIntervalId = setInterval(checkReminders, 15000);
+    if (document.visibilityState !== "hidden" && !_reminderIntervalId) {
+        _reminderIntervalId = setInterval(checkReminders, 60000);
     }
 
     scheduleNotificationPermissionPrompt();
@@ -5879,6 +5888,7 @@ function scheduleMedicineReminders() {
             const timerKey   = `${med.id}-${today}-${timeStr}`;
             const snoozeMenuDelay = doseMs - 30 * 60_000 - nowMs;
             const snoozeMenuId = snoozeMenuDelay > 0 ? setTimeout(() => {
+                if (document.visibilityState === "hidden") return;
                 invalidateDataCache("/logs/today/");
                 renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] Snooze menu refresh failed:", err));
             }, snoozeMenuDelay) : null;
@@ -5897,7 +5907,8 @@ function scheduleMedicineReminders() {
                 const capturedTime = timeStr;
                 reminderId = setTimeout(() => {
                     triggerDoseNotification(capturedMed, capturedDate, capturedTime);
-                    renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] due action refresh failed:", err));
+                    if (document.visibilityState !== "hidden")
+                        renderDashboard().catch(err => console.warn("[DoseBuddy Scheduler] due action refresh failed:", err));
                 }, reminderDelay);
             } else if (reminderDelay > -30 * 60_000) {
                 // A newly opened or throttled tab catches up once within the
@@ -5936,6 +5947,7 @@ function scheduleMedicineReminders() {
 // 2. Only marks MISSED if status is still PENDING.
 // 3. Fires exactly once per dose per session via firedMissedAlertKeys.
 function _handleMissedDoseCheck(med, dateStr, timeStr) {
+    if (document.visibilityState === "hidden") return;
     if (!currentUser || !reminderEligible(med, dateStr, timeStr)) return;
 
     const status = getDoseStatus(currentUser.id, med.id, dateStr, timeStr);
@@ -5961,14 +5973,15 @@ function _handleMissedDoseCheck(med, dateStr, timeStr) {
     });
 }
 
-// ── SECONDARY: 15-second safety-net ─────────────────────────────────────────
+// ── SECONDARY: visible-tab, one-minute safety-net ────────────────────────────
 // This safety net serves two purposes:
 // 1. Catch missed doses (PENDING -> MISSED after grace period)
 // 2. Catch dose-time reminders if the primary scheduler fails (backup within 1min of dose time)
-// Checks every 15s for better responsiveness based on user feedback.
+// Exact timers handle on-time alerts; this fallback runs only while visible.
 let _dayRefreshPending = false;
 let _lastDayRefreshAt = 0;
 function checkReminders() {
+    if (document.visibilityState === "hidden") return;
     if (!currentUser) return;
     if (_timeZoneSyncPromise) return;
     if (currentUser.role === "CAREGIVER") return;

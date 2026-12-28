@@ -196,7 +196,7 @@ export async function sendWebPush(
   payload: unknown,
   vapid: VapidConfig,
   fetcher: typeof fetch = fetch,
-  options: { ttl?: number } = {}
+  options: { ttl?: number; urgency?: "very-low" | "low" | "normal" | "high" } = {}
 ): Promise<PushResult> {
   const request = await prepareWebPush(subscription, JSON.stringify(payload), vapid, options);
   const response = await fetcher(subscription.endpoint, { method: "POST", headers: request.headers, body: request.body });

@@ -13,5 +13,9 @@
   },
   "triggers": {
     "crons": ["*/1 * * * *"]
+  },
+  "queues": {
+    "producers": [{ "binding": "REMINDER_DISPATCH_QUEUE", "queue": "dosebuddy-reminder-dispatch" }],
+    "consumers": [{ "queue": "dosebuddy-reminder-dispatch", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 5 }]
   }
 }

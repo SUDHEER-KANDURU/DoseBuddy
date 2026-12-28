@@ -200,8 +200,9 @@ test("missed-dose push fans out to three devices and a failed device cannot bloc
     commit: async () => { transactionOpen = false; },
     rollback: async () => { transactionOpen = false; }
   };
-  const env = { ...fixture.env, TEST_PUSH_SENDER: async (subscription: any) => {
+  const env = { ...fixture.env, TEST_PUSH_SENDER: async (subscription: any, _payload: unknown, _config: unknown, _fetcher: unknown, options: any) => {
     assert.equal(transactionOpen, false, "provider requests must not hold a database transaction open");
+    assert.equal(options.urgency, "high");
     const id = Number(subscription.endpoint.split("device-").pop());
     delivered.push(id);
     return { ok: id !== 2, expired: false, retryable: id === 2, status: id === 2 ? 503 : 201 };

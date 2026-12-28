@@ -134,6 +134,7 @@ test("scheduled Worker creates and dispatches a MISSED occurrence after a delaye
         start_date: "2026-10-14", end_date: "2026-10-14", schedule_version: 1,
         time_zone: "Asia/Kolkata", time_str: "07:30"
       }], undefined];
+      if (sql.startsWith("SELECT medication_id,schedule_version,DATE_FORMAT(local_date")) return [[], undefined];
       if (sql.startsWith("INSERT INTO dose_occurrences")) return [{ insertId: 55, affectedRows: 1 }, undefined];
       if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("UPDATE dose_occurrences SET state='MISSED'")) return [{ affectedRows: 1 }, undefined];
@@ -176,6 +177,7 @@ test("Worker dispatch path sends a shifted spring-forward occurrence", async () 
         start_date: "2026-03-08", end_date: "2026-03-08", schedule_version: 1,
         time_zone: "America/New_York", time_str: "02:30"
       }], undefined];
+      if (sql.startsWith("SELECT medication_id,schedule_version,DATE_FORMAT(local_date")) return [[], undefined];
       if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
       if (sql.startsWith("INSERT INTO dose_occurrences")) return [{ insertId: 10, affectedRows: 1 }, undefined];
       if (sql.includes("FROM push_subscriptions")) return [[{ id: 3, subscription_data: JSON.stringify(fixture.subscription) }], undefined];
@@ -215,6 +217,7 @@ test("due REMINDER discovered by the scheduler, accepted by the provider, finali
           start_date: "2026-10-14", end_date: "2026-10-14", schedule_version: 1,
           time_zone: "Asia/Kolkata", time_str: "07:30"
         }], undefined];
+        if (sql.startsWith("SELECT medication_id,schedule_version,DATE_FORMAT(local_date")) return [[], undefined];
         if (sql.includes("FROM intake_logs WHERE marker_user_id=?")) return [[], undefined];
         if (sql.startsWith("INSERT INTO dose_occurrences")) { occurrenceUpserted = true; return [{ insertId: 42, affectedRows: 1 }, undefined]; }
         if (sql.includes("FROM push_subscriptions")) return [[{ id: 7, subscription_data: JSON.stringify(fixture.subscription) }], undefined];

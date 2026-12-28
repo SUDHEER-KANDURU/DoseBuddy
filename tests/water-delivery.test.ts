@@ -44,6 +44,7 @@ test("water dispatch retries a definite provider failure once and never duplicat
       assert.equal(payload.data.notificationId, "water-7-9-2026-06-01-09:00");
       assert.equal(payload.tag, "dosebuddy-water-2026-06-01-09:00");
       assert.equal(options.ttl, pushes === 0 ? 1800 : 1500);
+      assert.equal(options.urgency, "high");
       pushes++;
       return pushes === 1
         ? { ok: false, status: 503, expired: false, retryable: true }

@@ -94,6 +94,42 @@ test("signing in again in the same tab does not replay an overdue reminder", asy
 });
 
 
+test("hidden tabs leave reminder reconciliation to background push", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const start = source.indexOf("function checkReminders(");
+  const end = source.indexOf("// ── TERTIARY:", start);
+  assert.ok(start >= 0 && end > start);
+  runInNewContext(`${source.slice(start, end)}\ncheckReminders();`,
+    { document: { visibilityState: "hidden" } });
+});
+
+test("background tabs stop their periodic reminder timer and restart it on return", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
+  const start = source.indexOf("let _reminderIntervalId = null;");
+  const end = source.indexOf("// ── Service Worker registration", start);
+  assert.ok(start >= 0 && end > start);
+  let onVisibility!: () => void;
+  let starts = 0;
+  let stops = 0;
+  const document = { visibilityState: "visible", addEventListener: (_name: string, handler: () => void) => { onVisibility = handler; } };
+  const context: any = { document, currentUser: { id: 1 }, checkReminders() {},
+    setInterval: () => ++starts, clearInterval: () => { stops++; } };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.interval=()=>_reminderIntervalId;`, context);
+  document.visibilityState = "hidden";
+  onVisibility();
+  assert.equal(stops, 0);
+  document.visibilityState = "visible";
+  onVisibility();
+  assert.equal(starts, 1);
+  assert.equal(context.interval(), 1);
+  document.visibilityState = "hidden";
+  onVisibility();
+  assert.equal(stops, 1);
+  assert.equal(context.interval(), null);
+});
+
 test("actual foreground scheduler skips a newly added past slot and arms only the future slot", async () => {
   const { runInNewContext } = await import("node:vm");
   const source = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
@@ -106,7 +142,7 @@ test("actual foreground scheduler skips a newly added past slot and arms only th
   const fixed = Date.parse("2026-12-05T11:30:00Z");
   class Clock extends Date { constructor(value?: any) { super(value === undefined ? fixed : value); } static now() { return fixed; } }
   const context: any = {
-    Date: Clock, Intl, currentUser: {id: 1, timeZone: "Asia/Kolkata"},
+    Date: Clock, Intl, document: { visibilityState: "visible" }, currentUser: {id: 1, timeZone: "Asia/Kolkata"},
     medsCache: [{id: 2, name: "test", scheduleVersion: 1, scheduleEffectiveAt: "2026-12-05T11:30:00Z", times: ["09:00", "18:00"]}],
     logs: [],
     _lastScheduledDate: "", _doseTimers: {}, MISSED_GRACE_MIN: 60,
@@ -140,7 +176,7 @@ test("foreground scheduler arms a saved Snooze wake before the original deadline
   class Clock extends Date { constructor(value?: any) { super(value === undefined ? fixed : value); } static now() { return fixed; } }
   const timers: number[] = [];
   const context: any = {
-    Date: Clock, Intl, currentUser: { id: 1, timeZone: "UTC" },
+    Date: Clock, Intl, document: { visibilityState: "visible" }, currentUser: { id: 1, timeZone: "UTC" },
     medsCache: [{ id: 2, name: "test", scheduleVersion: 1, times: ["08:00"] }],
     logs: [{ medId: 2, date: "2026-12-05", time: "08:00", snooze_until: "2026-12-05T08:20:00.000Z" }],
     _lastScheduledDate: "", _doseTimers: {}, MISSED_GRACE_MIN: 60,
