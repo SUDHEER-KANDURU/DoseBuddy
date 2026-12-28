@@ -196,7 +196,7 @@ test("DISPATCH_PENDING when lastDispatch outcome is CLAIMED or RETRY", async () 
       serverAggregate: aggregate({ lastDispatch: { outcome, eventType: "REMINDER", attemptedAt: "x", providerStatus: null } })
     });
     assert.equal(r.status, "DISPATCH_PENDING", `outcome ${outcome}`);
-    assert.equal(r.action, "NONE");
+    assert.equal(r.action, "TEST_PUSH");
   }
 });
 

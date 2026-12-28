@@ -9744,7 +9744,10 @@ function resolveNotificationStatus({ permission, hasBrowserSub, serverAggregate,
         return { status: "DISPATCH_UNCERTAIN", action: "TEST_PUSH" };
     }
     if (lastOutcome === "CLAIMED" || lastOutcome === "RETRY") {
-        return { status: "DISPATCH_PENDING", action: "NONE" };
+        // A pending medicine delivery must not hide the independent per-device
+        // server test. It is the quickest way to distinguish provider failure
+        // from a delayed scheduler attempt on this browser.
+        return { status: "DISPATCH_PENDING", action: "TEST_PUSH" };
     }
     if (lastOutcome === "SENT") {
         return { status: "PROVIDER_ACCEPTED", action: "TEST_PUSH" };
