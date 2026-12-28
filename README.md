@@ -163,26 +163,43 @@ The server can verify a state transition and provider response. Browser receipt 
 
 ## Screenshots
 
+These are captures of the current frontend using synthetic demo content. No user account or health data is included.
+
+### Sign in
+![Sign in](Screenshots/login.png)
+
 ### Dashboard
-![Dashboard](Screenshots/Dashboard.png)
+![Dashboard](Screenshots/dashboard.png)
 
-### Add Medicines
-![Add Medicines](Screenshots/Add%20Medicines.png)
+### Add Medicine
+![Add Medicine](Screenshots/add-medicine.png)
 
-### 🤖 Unified AI Assistant
-![AI Assistant](Screenshots/AI.png)
+### Analytics & Reports
+![Analytics and reports](Screenshots/analytics.png)
+
+### Dose History
+![Dose history](Screenshots/history.png)
 
 ### BMI Calculator
-![BMI Calculator](Screenshots/BMI%20calculator.png)
-
-### Medication History
-![History](Screenshots/History.png)
-
-### Reports & Analytics
-![Reports](Screenshots/Reports.png)
+![BMI calculator](Screenshots/bmi.png)
 
 ### Vitals Log
-![Vitals Log](Screenshots/vitals%20log.png)
+![Vitals log](Screenshots/vitals.png)
+
+### Nearby Hospitals
+![Nearby hospitals](Screenshots/hospitals.png)
+
+### AI Assistant
+![AI assistant](Screenshots/assistant.png)
+
+### Water Intake
+![Water intake](Screenshots/water.png)
+
+### Streaks & Achievements
+![Streaks and achievements](Screenshots/streaks.png)
+
+### Notification Preferences
+![Notification preferences](Screenshots/notifications.png)
 
 ---
 
