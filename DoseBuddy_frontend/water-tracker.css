@@ -58,7 +58,11 @@
 .water-check { display: flex; align-items: center; gap: .55rem; min-height: 38px; font-size: .82rem; color: var(--text-primary); cursor: pointer; }
 .water-check input { width: 17px; height: 17px; flex: none; accent-color: #08b9c8; }
 #water-history-content { padding: .7rem 0; color: var(--text-secondary); font-size: .81rem; }
-.water-history-row { display: flex; justify-content: space-between; max-width: 350px; padding: .35rem 0; border-bottom: 1px solid var(--border); }
+.water-history-list { display: grid; gap: .4rem; max-width: 560px; }
+.water-history-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem .85rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--bg-secondary); }
+.water-history-row time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.water-history-row strong { color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.water-history-row small { display: block; color: var(--text-secondary); font-size: .74rem; font-weight: 400; text-align: right; }
 .water-card.is-loading .water-visual,.water-card.is-loading .water-details { opacity: .55; }
 @media (max-width: 700px) { .water-body { grid-template-columns: 1fr; gap: .4rem; } .water-visual { min-height: 190px; } .water-glass { width: 110px; height: 170px; } .water-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .water-actions button { min-width: 0; width: 100%; } }
 @media (max-width: 460px) { .water-header { align-items: flex-start; } .water-header-actions { flex-direction: column-reverse; align-items: flex-end; } .water-reminder-badge { font-size: .68rem; } .water-settings-grid label { flex: 1 1 130px; } .water-settings-form .modal-footer { padding: .75rem; } }

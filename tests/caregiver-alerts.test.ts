@@ -17,6 +17,8 @@ function caregiverAlertDb({ eligible = true, subscription }: { eligible?: boolea
       if (sql.includes("SELECT o.id AS occurrence_id,o.user_id,r.id AS relationship_id")) {
         assert.match(sql, /o\.state='MISSED'/);
         assert.match(sql, /o\.scheduled_at_utc<=\?/);
+        assert.match(sql, /o\.scheduled_at_utc>\?/);
+        assert.equal(values.length, 2, "caregiver push scans only the recent missed-alert window");
         assert.match(sql, /r\.status='ACTIVE'/);
         assert.match(sql, /r\.receive_missed_dose_alerts=1/);
         assert.match(sql, /ps\.active=1/);

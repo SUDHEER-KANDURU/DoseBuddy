@@ -35,6 +35,7 @@ function historyHarness() {
   const subtitle = fakeElement();
   const empty = { ...fakeElement(), querySelector: (selector: string) => selector === ".history-empty-title" ? title : subtitle };
   const fields = new Map<string, any>([["history-body", tbody], ["history-empty", empty]]);
+  fields.set("history-load-more", { ...fakeElement(), hidden: true, disabled: false, onclick: null });
   for (const id of ["hist-taken-count", "hist-missed-count", "hist-skipped-count", "hist-pending-count", "hist-adherence-pct"]) fields.set(id, fakeElement());
   const history = deferred<any>();
   const stats = deferred<any>();
@@ -92,6 +93,24 @@ test("caregiver history reads only the selected patient's shared records", async
   assert.ok(urls.some(url => url.includes("/logs/history/42?")));
   assert.ok(urls.some(url => url.includes("/logs/adherence/stats/42?")));
   assert.ok(urls.every(url => !url.includes("/logs/history/1?") && !url.includes("/logs/adherence/stats/1?")));
+});
+
+test("history loads older recorded actions without discarding the first page", async () => {
+  const h = historyHarness();
+  const urls: string[] = [];
+  h.context.authFetch = async (url: string) => {
+    urls.push(url);
+    const count = url.includes("page=0") ? 100 : 1;
+    return { ok: true, json: async () => Array.from({ length: count }, (_, id) =>
+      ({ date: "2026-12-11", time: "09:00", medicineName: `Test ${id}`, dosage: "1", status: "TAKEN" })) };
+  };
+  await h.context.renderHistory();
+  const button = h.fields.get("history-load-more");
+  assert.equal(button.hidden, false);
+  await button.onclick();
+  assert.equal(h.tbody.children.length, 101);
+  assert.equal(button.hidden, true);
+  assert.ok(urls.some(url => url.includes("page=1&size=100")));
 });
 
 test("status pills keep a single dot marker beside their text", () => {

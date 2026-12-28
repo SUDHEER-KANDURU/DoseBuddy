@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { claimMissedPush, createMissedNotification, finishMissedPush, startMissedPush } from "../cloudflare-worker/missed-notifications.ts";
+import { claimMissedPush, createMissedNotification, finishMissedPush, historicalMissedDose, startMissedPush } from "../cloudflare-worker/missed-notifications.ts";
 import { missedNotificationBody } from "../cloudflare-worker/notification-delivery.ts";
 
 const event = { occurrenceId: 41, medicationId: 7, userId: 9, scheduleVersion: 2,
@@ -55,8 +55,19 @@ test("missed record uses the stable occurrence event and snapshots medicine deta
   assert.equal(insert?.values[1], 9);
   assert.equal(insert?.values[2], 41);
   assert.equal(insert?.values[3], "You missed Paracetamol — 500 mg, scheduled for 9:00 AM on 2026-12-14.");
+  assert.equal(insert?.values[6], "PENDING");
   assert.equal(missedNotificationBody("Paracetamol", "500 mg", "2026-12-14", "21:00"),
     "You missed Paracetamol — 500 mg, scheduled for 9:00 PM on 2026-12-14.");
+});
+
+test("late app-open reconciliation records a miss without queuing a stale push", async () => {
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  assert.equal(historicalMissedDose(now - 61 * 60_000, now), false);
+  assert.equal(historicalMissedDose(now - 3 * 60 * 60_000, now), true);
+  const { db, writes } = gateDb();
+  await createMissedNotification(db, event, "Synthetic", "1", true);
+  assert.equal(writes[0].values[6], "HISTORICAL");
+  assert.equal(await claimMissedPush(gateDb("HISTORICAL").db, eventId), null);
 });
 
 test("one missed event claims one device and never replays after provider acceptance", async () => {

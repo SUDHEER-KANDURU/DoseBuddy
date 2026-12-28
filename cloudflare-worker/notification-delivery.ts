@@ -40,6 +40,7 @@ export const DELIVERY_LEASE_SECONDS = 120;
 export const DELIVERY_MAX_RETRIES = 3;
 export const REMINDER_PROVIDER_TTL_SECONDS = 30 * 60;
 export const REMINDER_ACTION_WINDOW_MS = 60 * 60_000;
+export const MISSED_PUSH_WINDOW_MS = 2 * 60 * 60_000;
 
 function parseUtcInstant(value: Date | string | null | undefined): number | null {
   if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
@@ -65,6 +66,14 @@ export function reminderExpiresAt(event: DeliveryOccurrence, nowMs = Date.now())
 
 export function reminderTtlSeconds(event: DeliveryOccurrence, nowMs = Date.now()): number {
   return Math.floor((reminderExpiresAt(event, nowMs) - nowMs) / 1000);
+}
+
+/** A missed alert is useful shortly after the one-hour grace period, not hours later. */
+export function missedTtlSeconds(event: DeliveryOccurrence, nowMs = Date.now()): number {
+  const scheduledAt = parseUtcInstant(event.scheduledAtUtc);
+  if (scheduledAt === null) return REMINDER_PROVIDER_TTL_SECONDS;
+  return Math.max(0, Math.min(REMINDER_PROVIDER_TTL_SECONDS,
+    Math.floor((scheduledAt + MISSED_PUSH_WINDOW_MS - nowMs) / 1000)));
 }
 
 type QueryDb = { query(sql: string, values: unknown[]): Promise<[any, unknown]> };

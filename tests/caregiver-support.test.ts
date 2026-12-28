@@ -187,6 +187,16 @@ test("OpenStreetMap place query escapes regex punctuation in literal names", asy
   assert.ok(queryText.includes("A\\\\.\\\\+Town"), "regex punctuation is escaped before it reaches Overpass");
 });
 
+test("OpenStreetMap direct fallback matches the city in a city/state label", async () => {
+  let queryText = "";
+  await searchOpenStreetMapHospitals({ query: "Chittoor, Andhra Pradesh" }, async (_input, init) => {
+    queryText = decodeURIComponent(String(init?.body));
+    return new Response(JSON.stringify({ elements: [] }), { status: 200 });
+  });
+  assert.match(queryText, /area\["name"~"\^Chittoor\$",i\]/);
+  assert.doesNotMatch(queryText, /Chittoor, Andhra Pradesh/);
+});
+
 test("OpenStreetMap hospital search fails clearly on provider and transport failures", async () => {
   await assert.rejects(searchOpenStreetMapHospitals({ query: "Pune" }, async () => new Response("", { status: 429 })), /HOSPITALS_PROVIDER_FAILED/);
   await assert.rejects(searchOpenStreetMapHospitals({ query: "Pune" }, async () => { throw new Error("network"); }), /HOSPITALS_PROVIDER_FAILED/);

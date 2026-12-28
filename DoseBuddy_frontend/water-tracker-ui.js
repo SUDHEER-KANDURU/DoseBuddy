@@ -205,10 +205,18 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
             if (!sameUser(userId)) return;
             content.replaceChildren();
             if (!result.days.length) { content.textContent = "No water logged in the last 7 days."; return; }
+            content.classList.add("water-history-list");
             for (const day of result.days) {
                 const row = document.createElement("div"); row.className = "water-history-row";
-                const date = document.createElement("span"); date.textContent = day.localDate;
+                const date = document.createElement("time"); date.dateTime = day.localDate;
+                const parsedDate = new Date(`${day.localDate}T12:00:00`);
+                date.textContent = Number.isNaN(parsedDate.getTime()) ? day.localDate : parsedDate.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
                 const volume = document.createElement("strong"); volume.textContent = `${day.totalMl} ml`;
+                if (Number(day.entryCount) > 0) {
+                    const count = document.createElement("small");
+                    count.textContent = `${day.entryCount} ${Number(day.entryCount) === 1 ? "entry" : "entries"}`;
+                    volume.append(count);
+                }
                 row.append(date, volume); content.append(row);
             }
         } catch (error) { if (sameUser(userId)) content.textContent = error.message || "Could not load water history."; }

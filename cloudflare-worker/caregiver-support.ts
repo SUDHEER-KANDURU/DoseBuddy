@@ -236,7 +236,9 @@ export async function searchOpenStreetMapHospitals(
   const regexLiteral = (value: string) => qlString(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const query = input.query
     ? (() => {
-        const placeName = regexLiteral(input.query);
+        // A typed city/state label is not one OSM place name. Match the city
+        // component for the direct Overpass fallback after geocoding fails.
+        const placeName = regexLiteral(input.query!.split(",").find(part => part.trim())?.trim() || input.query!);
         return `[out:json][timeout:25];area["name"~"^${placeName}$",i]["boundary"="administrative"]->.searchArea;nwr["place"~"^(city|town|village|hamlet|locality|isolated_dwelling|suburb)$"]["name"~"^${placeName}$",i]->.searchPlaces;(` +
           `nwr["amenity"~"^(hospital|clinic|health_post|doctors)$"](area.searchArea);` +
           `nwr["healthcare"~"^(hospital|clinic|centre|doctor)$"](area.searchArea);` +

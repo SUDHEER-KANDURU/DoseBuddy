@@ -102,7 +102,7 @@ test("hospital UI requests location only from the explicit user action and has a
   assert.match(app, /setTimeout\(loadSuggestions, 400\)/);
   assert.match(app, /ArrowDown/);
   assert.match(app, /ensureLeaflet\(\)/);
-  assert.match(app, /renderHospitalResults\(results, data\.hospitals, data\.searchLocation, leaflet\)/);
+  assert.match(app, /renderHospitalResults\(results, data\.hospitals, data\.searchLocation, leaflet,/);
   assert.match(html, /place, landmark, address, or hospital/i);
   assert.match(html, /hospitals, clinics, health posts, and doctors’ offices/i);
   assert.match(app, /Retry hospital search/);

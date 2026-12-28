@@ -6,7 +6,13 @@ export function clearHospitalMap() {
     if (activeMap) { activeMap.remove(); activeMap = null; }
 }
 
-export function renderHospitalResults(root, hospitals, searchLocation, leaflet = globalThis.L) {
+export function hospitalResultsSummary(count, visibleCount) {
+    return count > visibleCount
+        ? `${count} results found. Showing ${visibleCount}; use Show More for additional listings.`
+        : `${count} hospital ${count === 1 ? "listing" : "listings"} found. All available results are shown.`;
+}
+
+export function renderHospitalResults(root, hospitals, searchLocation, leaflet = globalThis.L, onVisibleChange = () => {}) {
     clearHospitalMap();
     root.replaceChildren();
     const unique = new Map();
@@ -110,6 +116,7 @@ export function renderHospitalResults(root, hospitals, searchLocation, leaflet =
         cards.forEach((card, index) => { card.hidden = index >= visibleCount; });
         more.hidden = visibleCount >= rows.length;
         end.hidden = visibleCount < rows.length;
+        onVisibleChange(visibleCount);
     }
     more.addEventListener("click", () => reveal());
     return { count: rows.length, visibleCount: () => visibleCount };

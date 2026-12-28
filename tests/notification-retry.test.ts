@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../cloudflare-worker/index.ts";
-import { claimDeliveryAttempt, finalizeDelivery, notificationEventId, releaseUnstartedClaim, revalidationSql, DELIVERY_MAX_RETRIES } from "../cloudflare-worker/notification-delivery.ts";
+import { claimDeliveryAttempt, finalizeDelivery, missedTtlSeconds, notificationEventId, releaseUnstartedClaim, revalidationSql, DELIVERY_MAX_RETRIES } from "../cloudflare-worker/notification-delivery.ts";
 import { webPushFixture } from "./web-push-fixture.ts";
 
 const event = { occurrenceId: 1, medicationId: 2, userId: 3, scheduleVersion: 7, localDate: "2026-10-11", localTime: "08:00", eventType: "MISSED" as const };
@@ -218,6 +218,26 @@ test("missed-dose push fans out to three devices and a failed device cannot bloc
   // schedule; every attempt is keyed by event and subscription.
   await worker.sendDoseNotification(env as any, db, missedDose);
   assert.deepEqual(delivered, [1, 2, 3]);
+});
+
+test("a delayed missed-dose queue item is retired before any device push", async () => {
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  assert.ok(missedTtlSeconds({ ...event, scheduledAtUtc: new Date(now - 90 * 60_000).toISOString() }, now) > 0);
+  assert.equal(missedTtlSeconds({ ...event, scheduledAtUtc: new Date(now - 3 * 60 * 60_000).toISOString() }, now), 0);
+  const statements: string[] = [];
+  const db: any = {
+    async query(sql: string) {
+      statements.push(sql);
+      if (sql.includes("SELECT push_outcome FROM missed_notifications")) return [[{ push_outcome: "PENDING" }], undefined];
+      if (sql.startsWith("UPDATE push_delivery_attempts SET outcome='OBSOLETE'")) return [{ affectedRows: 0 }, undefined];
+      if (sql.startsWith("UPDATE missed_notifications SET push_outcome='HISTORICAL'")) return [{ affectedRows: 1 }, undefined];
+      throw new Error(`Unexpected SQL: ${sql}`);
+    }
+  };
+  await worker.sendDoseNotification({ TEST_PUSH_SENDER: () => { throw new Error("stale push was sent"); } } as any,
+    db, { ...dose, event_type: "MISSED", scheduled_at_utc: new Date(Date.now() - 3 * 60 * 60_000).toISOString() });
+  assert.ok(statements.some(sql => sql.includes("SET push_outcome='HISTORICAL'")));
+  assert.ok(!statements.some(sql => sql.includes("FROM push_subscriptions")));
 });
 
 test("scheduled handler runs due discovery before missed-dose processing", async () => {

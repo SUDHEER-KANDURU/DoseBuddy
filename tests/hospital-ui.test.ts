@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clearHospitalMap, renderHospitalResults } from "../DoseBuddy_frontend/hospital-ui.js";
+import { clearHospitalMap, hospitalResultsSummary, renderHospitalResults } from "../DoseBuddy_frontend/hospital-ui.js";
+
+test("hospital result copy matches the visible pagination controls", () => {
+  assert.equal(hospitalResultsSummary(1, 1), "1 hospital listing found. All available results are shown.");
+  assert.equal(hospitalResultsSummary(5, 5), "5 hospital listings found. All available results are shown.");
+  assert.match(hospitalResultsSummary(12, 5), /Show More/);
+});
 
 class ElementStub {
   children: ElementStub[] = [];
@@ -38,7 +44,8 @@ test("hospital results reveal five at a time and synchronize marker/card selecti
     const root = new ElementStub();
     const rows = Array.from({ length: 12 }, (_, i) => ({ placeId: `ChIJ${String(i).padStart(10, "0")}`, name: `Hospital ${i}`, address: `Street ${i}`, latitude: 13 + i / 100, longitude: 79 + i / 100, distanceKm: i + 1 }));
     rows.push({ ...rows[0] });
-    const result = renderHospitalResults(root, rows, { latitude: 13, longitude: 79 }, leaflet);
+    const visibility: number[] = [];
+    const result = renderHospitalResults(root, rows, { latitude: 13, longitude: 79 }, leaflet, count => visibility.push(count));
     const cards = root.children[4].children;
     const more = root.children[5];
     assert.equal(result.count, 12);
@@ -46,6 +53,7 @@ test("hospital results reveal five at a time and synchronize marker/card selecti
     assert.equal(markers.length, 12);
     more.click();
     assert.equal(cards.filter(card => !card.hidden).length, 10);
+    assert.deepEqual(visibility, [10]);
     markers[11].handler?.();
     assert.equal(cards.filter(card => !card.hidden).length, 12);
     assert.equal(cards[11].classes.has("hospital-selected"), true);

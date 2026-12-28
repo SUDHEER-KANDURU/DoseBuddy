@@ -20,6 +20,11 @@ test("prescription duration preserves explicit dates and never invents a course"
   assert.deepEqual(prescriptionCourse({}), { durationDays: null, startDate: null, endDate: null, ambiguous: false });
   assert.equal(prescriptionCourse({ duration: "one month" }).durationDays, null);
   assert.equal(prescriptionCourse({ duration: "1 month", durationDays: 30 }).durationDays, null);
+  assert.deepEqual(prescriptionCourse({ duration: "2 months", startDate: "2026-12-01" }),
+    { durationDays: null, startDate: "2026-12-01", endDate: "2027-01-31", ambiguous: true });
+  assert.equal(prescriptionCourse({ duration: "2 months", startDate: "2026-12-31" }).endDate, "2027-02-27");
+  assert.equal(prescriptionCourse({ duration: "two-month course", startDate: "2026-12-01" }).endDate, "2027-01-31");
+  assert.equal(prescriptionCourse({ duration: "2 months", start_date: "2026-12-01" }).startDate, "2026-12-01");
   assert.equal(prescriptionCourse({ duration: "30 days", startDate: "2026-12-01" }).endDate, "2026-12-30");
   assert.equal(prescriptionCourse({ durationDays: 5, startDate: "2028-02-27" }).endDate, "2028-03-02");
   assert.deepEqual(prescriptionCourse({ durationDays: 5, startDate: "2026-12-01", endDate: "2026-12-08" }),

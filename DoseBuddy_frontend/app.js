@@ -1,5 +1,5 @@
 ﻿import { buildGoogleMapsHospitalSearchUrl, fetchPlaceSuggestions } from "./location-search.js";
-import { clearHospitalMap, renderHospitalResults } from "./hospital-ui.js";
+import { clearHospitalMap, hospitalResultsSummary, renderHospitalResults } from "./hospital-ui.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
@@ -981,8 +981,9 @@ async function sendCaregiverHospitalSearch(payload, fallbackSearchText = "") {
         }
         const leaflet = await ensureLeaflet().catch(() => null);
         if (run !== hospitalSearchRun) return;
-        const rendered = renderHospitalResults(results, data.hospitals, data.searchLocation, leaflet);
-        status.textContent = `${rendered.count} results found. Showing the first ${rendered.visibleCount()}; choose Show More for additional listings.`;
+        const rendered = renderHospitalResults(results, data.hospitals, data.searchLocation, leaflet,
+            visibleCount => { status.textContent = hospitalResultsSummary(rendered.count, visibleCount); });
+        status.textContent = hospitalResultsSummary(rendered.count, rendered.visibleCount());
     } catch (error) {
         if (run !== hospitalSearchRun || hospitalSearchAbort.signal.aborted) return;
         status.textContent = error.name === "TimeoutError" ? "Hospital search took too long. Please retry or try another location." : (error.message || "Hospital search is unavailable.");
@@ -3574,7 +3575,7 @@ async function renderDashboard() {
                 `Today: ${totalDoses} doses · ${takenDoses} taken · ${missedDoses > 0 ? missedDoses + " missed · " : ""}${skippedDoses > 0 ? skippedDoses + " skipped · " : ""}${pending} pending`;
         }
 
-        if (totalElem)    totalElem.textContent    = totalDoses;
+        if (totalElem)    totalElem.textContent    = meds.length;
         if (takenElem)    takenElem.textContent    = caregiver && !context.viewAdherenceHistory ? "—" : takenDoses;
         if (pendingElem)  pendingElem.textContent  = caregiver && !context.viewAdherenceHistory ? "—" : pending;
         if (adherenceElem) adherenceElem.textContent = caregiver && !context.viewAdherenceHistory ? "—" : percent + "%";
@@ -3707,7 +3708,9 @@ async function renderHistory() {
 
     const tbody = document.getElementById("history-body");
     const empty = document.getElementById("history-empty");
+    const moreButton = document.getElementById("history-load-more");
     if (!tbody || !empty) return;
+    if (moreButton) { moreButton.hidden = true; moreButton.onclick = null; }
 
     // BATCH2: skeleton while fetching
     empty.style.display = "none";
@@ -3766,7 +3769,7 @@ async function renderHistory() {
         }
         empty.style.display = "none";
 
-        items.forEach((log) => {
+        const appendHistoryItems = (entries) => entries.forEach((log) => {
             const tr = document.createElement("tr");
 
             const statusLower = (log.status || "").toLowerCase();
@@ -3812,6 +3815,30 @@ async function renderHistory() {
 
             tbody.appendChild(tr);
         });
+        appendHistoryItems(items);
+        if (moreButton) {
+            let nextPage = 1;
+            moreButton.hidden = items.length < 100;
+            moreButton.onclick = async () => {
+                if (moreButton.disabled || renderId !== _historyRenderId || currentUser?.id !== accountId) return;
+                moreButton.disabled = true;
+                moreButton.textContent = "Loading…";
+                try {
+                    const response = await authFetch(`${API_BASE}/logs/history/${userId}?page=${nextPage}&size=100`);
+                    if (!response.ok) throw new Error("Failed to load older history");
+                    const older = await response.json();
+                    if (renderId !== _historyRenderId || currentUser?.id !== accountId) return;
+                    appendHistoryItems(older);
+                    nextPage++;
+                    moreButton.hidden = older.length < 100;
+                } catch {
+                    showToast("Could not load older actions. Please retry.", "error");
+                } finally {
+                    moreButton.disabled = false;
+                    moreButton.textContent = "Load older actions";
+                }
+            };
+        }
     } catch (err) {
         if (renderId !== _historyRenderId) return;
         console.error(err);
@@ -4737,8 +4764,8 @@ function adashRenderHealthScore(stats, bmiHistory, vitalsHist) {
     // Adherence score = adherencePercentage (already 0-100)
     const adherScore = Math.min(100, Math.round(stats.adherencePercentage || 0));
 
-    // BMI score: 100 for Normal, scaled for others
-    let bmiScore = 50; // default if no data
+    // Missing measurements do not contribute invented points to the score.
+    let bmiScore = null;
     const latestBmi = bmiHistory.length > 0 ? bmiHistory[bmiHistory.length - 1] : null;
     if (latestBmi) {
         const bmiVal = latestBmi.bmiValue || 0;
@@ -4752,7 +4779,7 @@ function adashRenderHealthScore(stats, bmiHistory, vitalsHist) {
     }
 
     // Vitals score: based on how many vitals are in normal range
-    let vitalsScore = 50; // default if no data
+    let vitalsScore = null;
     if (vitalsHist.length > 0) {
         const latest = vitalsHist[vitalsHist.length - 1];
         let checks = 0, passed = 0;
@@ -4769,52 +4796,64 @@ function adashRenderHealthScore(stats, bmiHistory, vitalsHist) {
             if (latest.bloodSugar >= 70 && latest.bloodSugar <= 140) passed++;
         }
         if (checks > 0) vitalsScore = Math.round((passed / checks) * 100);
-        else vitalsScore = 70; // has records but no specific values to check
+        // A record with no comparable measurements is still missing score data.
     }
 
-    // Overall: weighted average (adherence 50%, BMI 30%, vitals 20%)
-    const overall = Math.round((adherScore * 0.5) + (bmiScore * 0.3) + (vitalsScore * 0.2));
+    // Reweight only observed components. No scheduled doses means adherence is unavailable.
+    const scored = [
+        [Number(stats.totalDoses || stats.total || 0) > 0 ? adherScore : null, 0.5],
+        [bmiScore, 0.3], [vitalsScore, 0.2]
+    ].filter(([score]) => score !== null);
+    const overall = scored.length
+        ? Math.round(scored.reduce((sum, [score, weight]) => sum + score * weight, 0) /
+            scored.reduce((sum, [, weight]) => sum + weight, 0)) : null;
+    const coverage = document.getElementById("adash-score-coverage");
+    if (coverage) coverage.textContent = scored.length
+        ? `${scored.length} of 3 areas tracked; missing data excluded` : "No areas tracked yet";
 
     // Animate circular gauge
     const circumference = 314; // 2 * π * 50
-    const offset = circumference - (overall / 100) * circumference;
+    const offset = circumference - ((overall ?? 0) / 100) * circumference;
     const circFill = document.getElementById("adash-circ-fill");
     const circScore = document.getElementById("adash-overall-score");
 
     if (circFill) {
         circFill.style.strokeDashoffset = offset;
         // Color the ring based on score
-        if (overall >= 80)      circFill.style.stroke = "#2da44e";
+        if (overall === null)    circFill.style.stroke = "#00A19B";
+        else if (overall >= 80) circFill.style.stroke = "#2da44e";
         else if (overall >= 65) circFill.style.stroke = "#00A19B";
         else if (overall >= 50) circFill.style.stroke = "#d97706";
         else                    circFill.style.stroke = "#dc2626";
     }
 
     // Animate score counter
-    if (circScore) animateCounter(circScore, 0, overall, 1200);
+    if (circScore) {
+        if (overall === null) circScore.textContent = "—";
+        else animateCounter(circScore, 0, overall, 1200);
+    }
 
     // Score badge
     const badge = document.getElementById("adash-score-badge");
     if (badge) {
-        if (overall >= 80)      { badge.textContent = "Excellent"; badge.className = "adash-score-badge score-excellent"; }
+        if (overall === null)    { badge.textContent = "Not enough data"; badge.className = "adash-score-badge"; }
+        else if (overall >= 80) { badge.textContent = "Excellent"; badge.className = "adash-score-badge score-excellent"; }
         else if (overall >= 65) { badge.textContent = "Good";      badge.className = "adash-score-badge score-good"; }
         else if (overall >= 50) { badge.textContent = "Fair";      badge.className = "adash-score-badge score-fair"; }
         else                    { badge.textContent = "Needs Attention"; badge.className = "adash-score-badge score-poor"; }
     }
 
-    // Score bars
-    setTimeout(() => {
-        setScoreBar("adash-bar-adherence", "adash-val-adherence", adherScore);
-        setScoreBar("adash-bar-bmi",        "adash-val-bmi",       bmiScore);
-        setScoreBar("adash-bar-vitals",     "adash-val-vitals",    vitalsScore);
-    }, 200);
+    // Set these directly so a delayed callback cannot overwrite newer results.
+    setScoreBar("adash-bar-adherence", "adash-val-adherence", Number(stats.totalDoses || stats.total || 0) > 0 ? adherScore : null);
+    setScoreBar("adash-bar-bmi",        "adash-val-bmi",       bmiScore);
+    setScoreBar("adash-bar-vitals",     "adash-val-vitals",    vitalsScore);
 }
 
 function setScoreBar(barId, valId, score) {
     const bar = document.getElementById(barId);
     const val = document.getElementById(valId);
-    if (bar) bar.style.width = score + "%";
-    if (val) val.textContent = score;
+    if (bar) bar.style.width = (score ?? 0) + "%";
+    if (val) val.textContent = score === null ? "Not tracked" : score;
 }
 
 function animateCounter(el, from, to, duration) {
@@ -8983,6 +9022,14 @@ function setupPrescriptionUpload() {
     function getNormalizedFoodInstruction(instruction) {
         if (!instruction) return "As directed";
         const lower = String(instruction).toLowerCase();
+        if (/after\s+(breakfast|lunch|dinner)/.test(lower)) {
+            const meal = lower.match(/after\s+(breakfast|lunch|dinner)/)[1];
+            return `After ${meal[0].toUpperCase() + meal.slice(1)}`;
+        }
+        if (/before\s+(breakfast|lunch|dinner)/.test(lower)) {
+            const meal = lower.match(/before\s+(breakfast|lunch|dinner)/)[1];
+            return `Before ${meal[0].toUpperCase() + meal.slice(1)}`;
+        }
         if (lower.includes("after")) return "After meal";
         if (lower.includes("with") || lower.includes("during")) return "With meal";
         if (lower.includes("empty")) return "Empty stomach";
@@ -9039,7 +9086,9 @@ function setupPrescriptionUpload() {
                                 Meal Instructions
                             </label>
                             <select id="prx-food-${item.id}" class="prx-select">
+                                ${!["Before meal", "After meal", "With meal", "Empty stomach", "As directed", "Before Breakfast", "Before Lunch", "Before Dinner", "After Breakfast", "After Lunch", "After Dinner"].includes(foodVal) ? `<option value="${escapeHtml(foodVal)}" selected>${escapeHtml(foodVal)}</option>` : ""}
                                 <option value="Before meal" ${foodVal === "Before meal" ? "selected" : ""}>Before meal</option>
+                                ${["Before Breakfast", "Before Lunch", "Before Dinner", "After Breakfast", "After Lunch", "After Dinner"].map(label => `<option value="${label}" ${foodVal === label ? "selected" : ""}>${label}</option>`).join("")}
                                 <option value="After meal" ${foodVal === "After meal" ? "selected" : ""}>After meal</option>
                                 <option value="With meal" ${foodVal === "With meal" ? "selected" : ""}>With meal</option>
                                 <option value="Empty stomach" ${foodVal === "Empty stomach" ? "selected" : ""}>Empty stomach</option>
@@ -9048,7 +9097,7 @@ function setupPrescriptionUpload() {
                         </div>
 
                         <div class="prx-edit-field">
-                            <label for="prx-duration-${item.id}" class="prx-edit-label">Duration (Days, if stated)</label>
+                            <label for="prx-duration-${item.id}" class="prx-edit-label">Duration (Days, if stated)${item.duration && !item.durationDays ? ` · Prescribed: ${escapeHtml(item.duration)}` : ""}</label>
                             <input type="number" id="prx-duration-${item.id}" class="prx-input" min="1" max="365" value="${item.durationDays ?? ""}" placeholder="Leave blank if unknown">
                         </div>
                         <div class="prx-edit-field"><label for="prx-start-${item.id}" class="prx-edit-label">Course start date <span class="prx-required">*</span></label><input type="date" id="prx-start-${item.id}" class="prx-input" value="${escapeHtml(item.startDate || "")}"></div>
@@ -9148,7 +9197,7 @@ function setupPrescriptionUpload() {
                 </div>
                 <div class="prx-med-card-row prx-med-card-meta">
                     <span class="prx-chip prx-chip-food">${escapeHtml(foodLabel)}</span>
-                    <span class="prx-chip prx-chip-duration">${item.durationDays ? `${item.durationDays} days` : "Duration not stated"}</span>
+                    <span class="prx-chip prx-chip-duration">${item.durationDays ? `${item.durationDays} days` : item.duration ? escapeHtml(item.duration) : "Duration not stated"}</span>
                     <span class="prx-chip">${item.startDate ? escapeHtml(item.startDate) : "Start date needed"} → ${item.endDate ? escapeHtml(item.endDate) : "End date needed"}</span>
                 </div>
             </div>
@@ -9331,7 +9380,7 @@ function setupPrescriptionUpload() {
                 item.dosage = newDosage;
                 item.foodInstruction = newFood;
                 item.durationDays = newDuration;
-                item.duration = newDuration ? `${newDuration} Days` : "";
+                item.duration = newDuration ? `${newDuration} Days` : (item.duration || "");
                 item.startDate = newStart;
                 item.endDate = newEnd;
                 item.totalQuantity = totalQuantity;
@@ -10160,6 +10209,7 @@ function closeModal(id) {
     const backdrop = document.getElementById("modal-backdrop");
     if (!modal) return;
     if (modal.dataset.submitting === "true") return;
+    if (id === "modal-profile" && profileFormIsDirty() && !confirm("Discard unsaved profile changes?")) return;
     modal.classList.remove("modal-open");
     modal.setAttribute("aria-hidden", "true");
     if (_activeFocusTrap) { _activeFocusTrap(); _activeFocusTrap = null; }
@@ -10178,6 +10228,7 @@ function closeModal(id) {
 function closeAllModals() {
     if (document.getElementById("modal-delete-conversation")?.classList.contains("modal-open")) return;
     if (document.getElementById("doctor-report-modal")?.classList.contains("modal-open") && doctorReportDirty) return;
+    if (document.getElementById("modal-profile")?.classList.contains("modal-open") && profileFormIsDirty() && !confirm("Discard unsaved profile changes?")) return;
     document.querySelectorAll(".modal.modal-open").forEach(m => {
         if (m.dataset.submitting !== "true") {
             m.classList.remove("modal-open");
@@ -10688,6 +10739,15 @@ function normalizeDateInput(val) {
     return "";
 }
 
+const profileFormFields = ["ps-name", "ps-phone", "ps-dob", "ps-gender", "ps-emergency"];
+let profileFormBaseline = "";
+function profileFormSnapshot() {
+    return JSON.stringify(profileFormFields.map(id => document.getElementById(id)?.value ?? ""));
+}
+function profileFormIsDirty() {
+    return Boolean(profileFormBaseline && profileFormSnapshot() !== profileFormBaseline);
+}
+
 async function openProfileSettingsModal() {
     if (!currentUser || !currentUser.id) {
         showToast("Please log in first.", "error");
@@ -10741,6 +10801,7 @@ async function openProfileSettingsModal() {
                 if (pName)   pName.textContent   = v || "User";
             });
         }
+        profileFormBaseline = profileFormSnapshot();
     }
 
     // Step 1 — show immediately from cached currentUser (zero latency)
@@ -10761,7 +10822,7 @@ async function openProfileSettingsModal() {
         saveToLS(LS_CURRENT_USER_KEY, currentUser);
 
         // Only update the form if the modal is still open
-        if (document.getElementById("modal-profile")?.classList.contains("modal-open")) {
+        if (document.getElementById("modal-profile")?.classList.contains("modal-open") && !profileFormIsDirty()) {
             _populateProfileForm(profile);
         }
     } catch (err) {
@@ -10830,6 +10891,7 @@ document.addEventListener("DOMContentLoaded", () => {
             updateUserMenuInfo();
             updateProfileDropdown();
 
+            profileFormBaseline = profileFormSnapshot();
             closeModal("modal-profile");
             showToast("Profile updated successfully!", "success");
         } catch (err) {
@@ -11855,6 +11917,13 @@ function setupVitals() {
             e.preventDefault();
             await submitVitals();
         });
+        form.addEventListener("input", () => {
+            const measurementIds = ["vf-bp-sys", "vf-bp-dia", "vf-sugar", "vf-weight", "vf-hr", "vf-temp"];
+            if (measurementIds.some(id => document.getElementById(id)?.value.trim())) {
+                const generalError = document.getElementById("vf-general-err");
+                if (generalError?.textContent === "Please enter at least one vital measurement.") generalError.textContent = "";
+            }
+        });
     }
 }
 
@@ -12143,6 +12212,7 @@ async function deleteVitalRecord(id) {
     try {
         const res = await authFetch(`${API_BASE}/vitals/${id}`, { method: "DELETE" });
         if (res.ok || res.status === 204) {
+            invalidateDataCache("/vitals/");
             showToast("Record deleted", "success");
             await renderVitalsView();
         } else {
@@ -12168,6 +12238,12 @@ function renderVitalsCharts(records) {
         const d = new Date(r.recordedAt);
         return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
     });
+    const timestamps = records.map(r => {
+        const d = new Date(r.recordedAt);
+        return Number.isNaN(d.getTime()) ? "Date unavailable" : d.toLocaleString(undefined, {
+            year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+        });
+    });
 
     const gridColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
     const tickColor = isDark ? "#555555" : "#8c8278";
@@ -12177,7 +12253,7 @@ function renderVitalsCharts(records) {
         maintainAspectRatio: false,
         plugins: {
             legend: { display: false },
-            tooltip: { mode: "index", intersect: false }
+            tooltip: { mode: "index", intersect: false, callbacks: { title: items => timestamps[items[0]?.dataIndex] || "" } }
         },
         scales: {
             x: {
@@ -12230,7 +12306,7 @@ function renderVitalsCharts(records) {
                 ...baseOptions("mmHg"),
                 plugins: {
                     legend: { display: true, labels: { color: tickColor, font: { size: 10 }, boxWidth: 12 } },
-                    tooltip: { mode: "index", intersect: false }
+                    tooltip: { mode: "index", intersect: false, callbacks: { title: items => timestamps[items[0]?.dataIndex] || "" } }
                 }
             }
         });

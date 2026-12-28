@@ -103,7 +103,7 @@ class RouteDbAdapter {
     if (statement.includes("FROM intake_logs l LEFT JOIN medications")) return [this.reportDoseRows, undefined];
     if (statement.includes("COUNT(*) AS total") && statement.includes("FROM intake_logs WHERE marker_user_id=?")) return [[this.adherenceCounts], undefined];
     if (statement.includes("SUM(date=? AND status='MISSED') AS missedToday")) return [[this.missedWindows], undefined];
-    if (statement.includes("COUNT(*) AS pending FROM dose_occurrences")) return [[{ pending: this.pendingCount }], undefined];
+    if (statement.includes("COUNT(*) AS pending FROM medications m JOIN medication_times mt")) return [[{ pending: this.pendingCount }], undefined];
     if (statement.includes("FROM streak_dose_history h LEFT JOIN dose_occurrences")) return [this.reportArchiveRows, undefined];
     if (statement.includes("FROM streak_legacy_evidence h LEFT JOIN intake_logs")) return [[], undefined];
     if (statement.includes("FROM symptom_entries WHERE user_id=? AND onset_at")) return [this.reportSymptoms, undefined];
@@ -262,6 +262,8 @@ test("adherence stats include the field names consumed by History and Analytics"
   assert.equal(stats.takenDoses, 1);
   assert.equal(stats.missedDoses, 1);
   assert.equal(stats.pendingDoses, 1);
+  assert.ok(db.calls.some(([sql]) => sql.includes("COUNT(*) AS pending FROM medications m JOIN medication_times mt") && sql.includes("m.active=1")),
+    "open slots come from today's active schedule rather than only materialized occurrences");
   assert.equal(stats.totalDoses, 3);
   assert.equal(stats.adherencePercentage, 50);
   assert.equal(stats.missedThisMonth, 5);
@@ -1062,6 +1064,8 @@ test("missed batch commits one transition without waiting for push delivery", as
     const first = await worker.fetch(request(), envWithDb);
     assert.equal(first.status, 200);
     assert.deepEqual(await first.json(), { created: 1 });
+    const lateOutbox = db.calls.find(([sql]) => sql.startsWith("INSERT IGNORE INTO missed_notifications"));
+    assert.equal(lateOutbox?.[1].at(-1), "HISTORICAL", "opening an app hours late records the miss without a stale device push");
     assert.equal(dispatches, 0, "the HTTP reconciliation must not wait for provider delivery");
     await worker.processMissedDoses(envWithDb, new Date("2026-01-01T03:30:00Z"));
     const duplicate = await worker.fetch(request(), envWithDb);
@@ -1733,7 +1737,8 @@ test("archived dose outcomes remain in History, weekly adherence, and stats once
   db.missedWindows = { missedToday: 0, missedThisWeek: 0, missedThisMonth: 0 };
   db.reportArchiveRows = [
     { id: 1, medicationId: 99, medicineName: "Removed med", dosage: "1", date, time: "09:00", status: "MISSED", archivedAt: "2026-01-01" },
-    { id: 2, medicationId: 99, medicineName: "Removed med", dosage: "1", date, time: "09:00", status: "TAKEN", archivedAt: "2026-01-02" }
+    { id: 2, medicationId: 99, medicineName: "Removed med", dosage: "1", date, time: "09:00", status: "TAKEN", archivedAt: "2026-01-02" },
+    { id: 3, medicationId: 100, medicineName: "Removed before dose", dosage: "1", date, time: "21:00", status: "PENDING", archivedAt: "2026-01-02" }
   ];
   const { accessToken } = await login(db);
   const get = (path: string) => worker.fetch(authorized(path, accessToken), env(db));
@@ -2184,6 +2189,34 @@ test("prescription upload with JSON image body returns extraction shape", async 
     assert.ok(body.medicines.length > 0, "medicines array should be non-empty");
     assert.ok(typeof body.medicines[0].name === "string" && body.medicines[0].name.length > 0, "first medicine should have a non-empty name");
     assert.ok(typeof body.disclaimer === "string" && body.disclaimer.toLowerCase().includes("verify"), "disclaimer should contain 'verify'");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("prescription upload preserves an explicit two-month course and per-medicine start date", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input: any) => {
+    const url = String(typeof input === "string" ? input : input.url ?? input);
+    if (!url.includes("generativelanguage.googleapis.com")) return new Response(null, { status: 200 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ medicines: [{
+      name: "Synthetic medicine", dosage: "1 tablet", morning: true, duration: "2 months",
+      startDate: "2026-12-01", foodInstruction: "Before Breakfast", confidence: 0.95
+    }] }) }] } }] }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(authorized("/api/prescription/upload", accessToken, "POST", {
+      images: [{ image: "dGVzdA==", mimeType: "image/jpeg", fileName: "synthetic.jpg" }]
+    }), env(db, { GEMINI_API_KEY: "test-key" }));
+    assert.equal(response.status, 200);
+    const { medicines } = await response.json() as any;
+    assert.equal(medicines[0].duration, "2 months");
+    assert.equal(medicines[0].durationDays, null);
+    assert.equal(medicines[0].startDate, "2026-12-01");
+    assert.equal(medicines[0].endDate, "2027-01-31");
+    assert.equal(medicines[0].foodInstruction, "Before Breakfast");
   } finally {
     globalThis.fetch = originalFetch;
   }

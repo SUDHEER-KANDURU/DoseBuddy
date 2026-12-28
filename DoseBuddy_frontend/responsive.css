@@ -3164,6 +3164,9 @@ body.dark-mode .warning-text {
 .hospital-interactive-map { position: relative; z-index: 0; }
 .hospital-results-list { display: grid; gap: 12px; margin-top: 14px; }
 .hospital-results-list .hospital-result-card { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); cursor: pointer; background: var(--surface); box-shadow: var(--shadow-sm); }
+#hospital-results .hospital-results-list article.hospital-result-card { padding: var(--space-4) var(--space-5); gap: .5rem; }
+#hospital-results .hospital-results-list article.hospital-result-card a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+#hospital-results .hospital-results-list article.hospital-result-card a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; }
 .hospital-results-list .hospital-result-card[hidden], .hospital-show-more[hidden], .hospital-end[hidden] { display: none !important; }
 .hospital-results-list .hospital-result-card.hospital-selected { outline: 3px solid var(--primary); }
 .hospital-results-list .hospital-result-card h4, .hospital-results-list .hospital-result-card p { margin: 0; overflow-wrap: anywhere; }

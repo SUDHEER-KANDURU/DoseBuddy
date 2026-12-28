@@ -1,4 +1,4 @@
-import { missedNotificationBody, notificationEventId, type DeliveryOccurrence } from "./notification-delivery.ts";
+import { MISSED_PUSH_WINDOW_MS, missedNotificationBody, notificationEventId, type DeliveryOccurrence } from "./notification-delivery.ts";
 
 type Db = {
   query(sql: string, values?: unknown[]): Promise<[any, unknown]>;
@@ -7,16 +7,22 @@ type Db = {
   rollback(): Promise<void>;
 };
 
+/** An app-open reconciliation may record an old miss without waking devices hours later. */
+export function historicalMissedDose(scheduledAtMs: number, nowMs = Date.now()): boolean {
+  return Number.isFinite(scheduledAtMs) && nowMs - scheduledAtMs >= MISSED_PUSH_WINDOW_MS;
+}
+
 /** Called in the same transaction as a new MISSED transition. The unique event
  * key makes concurrent processing and all three missed-dose entry points agree. */
-export async function createMissedNotification(db: Db, event: DeliveryOccurrence, name: string, dosage: string): Promise<void> {
+export async function createMissedNotification(db: Db, event: DeliveryOccurrence, name: string, dosage: string, historical = false): Promise<void> {
   if (event.eventType !== "MISSED") return;
+  const outcome = historical ? "HISTORICAL" : "PENDING";
   await db.query(
     `INSERT IGNORE INTO missed_notifications
       (event_id,user_id,occurrence_id,title,body,local_date,local_time,created_at,push_outcome)
-     VALUES (?,?,?,'Medicine Missed',?,?,?,UTC_TIMESTAMP(3),'PENDING')`,
+     VALUES (?,?,?,'Medicine Missed',?,?,?,UTC_TIMESTAMP(3),?)`,
     [notificationEventId(event), event.userId, event.occurrenceId,
-      missedNotificationBody(name, dosage, event.localDate, event.localTime), event.localDate, event.localTime]
+      missedNotificationBody(name, dosage, event.localDate, event.localTime), event.localDate, event.localTime, outcome]
   );
 }
 

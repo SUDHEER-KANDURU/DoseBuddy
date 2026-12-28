@@ -2,8 +2,8 @@ import { createTidbDb } from "./tidb-db.ts";
 import bcrypt from "bcryptjs";
 import { DOSE_GRACE_MS, addLocalDays, canonicalTimeZone, doseDeadlineReached, effectiveDoseDeadline, occurrencesThroughInstant, resolveLocalOccurrence, zonedParts } from "./scheduling.ts";
 import { markOccurrenceMissed, markOccurrenceSkipped, markOccurrenceTaken, preserveLegacySkippedOccurrence, preserveLegacyTakenOccurrence, transact, upsertOccurrence } from "./dose-occurrences.ts";
-import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, reminderTtlSeconds, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
-import { createMissedNotification, summarizeMissedPush } from "./missed-notifications.ts";
+import { buildDoseNotificationPayload, claimDeliveryAttempt, finalizeDelivery, missedTtlSeconds, notificationEventId, obsoleteClaim, occurrenceIsCurrent, releaseUnstartedClaim, reminderTtlSeconds, startDeliveryDispatch, type DeliveryClaim, type DeliveryOccurrence } from "./notification-delivery.ts";
+import { createMissedNotification, historicalMissedDose, summarizeMissedPush } from "./missed-notifications.ts";
 import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
 import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, resolveGooglePlace, searchGoogleHospitals, searchGooglePlaceSuggestions, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
 import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
@@ -248,11 +248,12 @@ async function archivedAdherenceRows(env: Env, userId: number, from?: string, to
       h.dosage,DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
       h.final_state AS status,h.archived_at AS archivedAt,'OCCURRENCE' AS sourceType
       FROM streak_dose_history h LEFT JOIN dose_occurrences source ON source.id=h.source_occurrence_id
-      WHERE h.user_id=? AND source.id IS NULL${range} AND ${liveSlot}
+      WHERE h.user_id=? AND source.id IS NULL AND h.final_state<>'PENDING'${range} AND ${liveSlot}
       ORDER BY h.archived_at,h.id`)
   ]);
   const slots = new Map<string, Json>();
   for (const row of [...legacy, ...occurrence]) {
+    if (String(row.status || "").toUpperCase() === "PENDING") continue;
     slots.set(`${row.medicationId}:${row.date}:${row.time}`, row);
   }
   return [...slots.values()];
@@ -875,6 +876,8 @@ CRITICAL EXTRACTION & ORIENTATION RULES:
    - Extract generic name if present in parentheses (e.g. "ESOMEPRAZOLE 40MG").
    - Never invent or guess medicine names — only extract what is physically visible.
    - Extract duration, start/end dates, total quantity, dose quantity and refill instructions only when visibly stated.
+   - Copy a stated course such as "2 months" into duration exactly; leave durationDays null for months. Copy each medicine's own stated start date, normalizing unambiguous dates to YYYY-MM-DD. Do not use the visit date as a medicine start date unless explicitly instructed.
+   - If a start date and month-based duration are stated, include both; the app computes the calendar-month end date. Do not convert months to a guessed number of days.
    - Use null or empty values for missing facts. Do not invent a 7-day or 30-day course, a start date, or stock quantity.
 
 Return ONLY a valid JSON object matching this schema:
@@ -1010,7 +1013,7 @@ function normalizePrescriptionResult(rawJson: string) {
 
     const course = prescriptionCourse(m);
     const durationDays = course.durationDays;
-    const durationStr = String(m.duration || "").trim();
+    const durationStr = String(m.duration || (m.duration_value && m.duration_unit ? `${m.duration_value} ${m.duration_unit}` : "")).trim();
     const quantityPerDose = Number.isFinite(Number(m.quantityPerDose)) && Number(m.quantityPerDose) > 0 ? Number(m.quantityPerDose) : null;
     const totalQuantity = Number.isFinite(Number(m.totalQuantity)) && Number(m.totalQuantity) > 0 ? Number(m.totalQuantity) : null;
     const quantityUnit = STOCK_UNITS.includes(m.quantityUnit) ? m.quantityUnit : null;
@@ -5335,7 +5338,7 @@ const worker = {
                     await createMissedNotification(db, {
                       occurrenceId, medicationId: Number(med.id), userId: Number(med.user_id),
                       scheduleVersion, localDate: req.date, localTime, eventType: "MISSED"
-                    }, String(med.name), String(med.dosage));
+                    }, String(med.name), String(med.dosage), historicalMissedDose(scheduledInstant.getTime()));
                   } catch (error) {
                     if (!optionalTableMissing(error, "missed_notifications")) throw error;
                   }
@@ -6002,7 +6005,7 @@ const worker = {
 
         const [rows] = await query<Json[]>(
           env,
-          `SELECT l.id, DATE_FORMAT(l.date,'%Y-%m-%d') AS date, TIME_FORMAT(l.time,'%H:%i') AS time, l.medication_id AS medicationId, m.name AS medicineName, m.dosage, l.status FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE l.marker_user_id=? ORDER BY l.date DESC, l.time DESC LIMIT ${offset + size}`,
+          `SELECT l.id, DATE_FORMAT(l.date,'%Y-%m-%d') AS date, TIME_FORMAT(l.time,'%H:%i') AS time, l.medication_id AS medicationId, m.name AS medicineName, m.dosage, l.status FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE l.marker_user_id=? ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ${offset + size}`,
           [target.id]
         );
         const archived = await archivedAdherenceRows(env, target.id);
@@ -6095,22 +6098,16 @@ const worker = {
         const completed = taken + missed + skipped;
         const adherencePercentage = completed > 0 ? Math.round((taken * 1000.0) / completed) / 10.0 : 0.0;
 
-        // Query dose_occurrences for PENDING records within the date window so that
-        // genuinely outstanding doses are surfaced to the UI. Wrapped in try/catch
-        // with optionalTableMissing guard so legacy schemas degrade to pending=0.
+        // Match the dashboard: open slots on today's active schedule, even if
+        // the scheduled job has not materialized a dose_occurrences row yet.
         let pending = 0;
-        try {
-          const pendingFilter = days > 0 ? "AND local_date>=?" : "";
-          const [pendingRows] = await query<Json[]>(
-            env,
-            `SELECT COUNT(*) AS pending FROM dose_occurrences WHERE user_id=? AND state='PENDING' AND local_date<=? ${pendingFilter}`,
-            days > 0 ? [target.id, today, addLocalDays(today, -(days - 1))] : [target.id, today]
-          );
-          pending = Number(pendingRows[0]?.pending || 0);
-        } catch (pendingErr) {
-          if (!optionalTableMissing(pendingErr, "dose_occurrences")) throw pendingErr;
-          // Legacy schema without dose_occurrences: pending stays 0.
-        }
+        const [pendingRows] = await query<Json[]>(env,
+          `SELECT COUNT(*) AS pending FROM medications m JOIN medication_times mt ON mt.medication_id=m.id
+           WHERE m.user_id=? AND m.active=1 AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?)
+             AND NOT EXISTS (SELECT 1 FROM intake_logs l WHERE l.marker_user_id=? AND l.medication_id=m.id
+               AND l.date=? AND l.time=mt.time_of_day AND l.status IN ('TAKEN','MISSED','SKIPPED'))`,
+          [target.id, today, today, target.id, today]);
+        pending = Number(pendingRows[0]?.pending || 0);
 
         const [mostMissedRows] = await query<Json[]>(
           env,
@@ -6843,6 +6840,7 @@ const worker = {
 
   async processCaregiverMissedAlerts(env: Env, now: Date): Promise<void> {
     const cutoff = mysqlDateTime(new Date(now.getTime() - 30 * 60_000));
+    const oldestUseful = mysqlDateTime(new Date(now.getTime() - 2 * 60 * 60_000));
     let candidates: any[];
     try {
       await query(env, `UPDATE caregiver_alert_attempts SET outcome=IF(dispatch_started_at IS NULL,'RETRY','UNCERTAIN'),
@@ -6853,14 +6851,14 @@ const worker = {
          FROM dose_occurrences o JOIN medications m ON m.id=o.medication_id
          JOIN caregiver_relationships r ON r.patient_id=o.user_id AND r.status='ACTIVE' AND r.receive_missed_dose_alerts=1
          JOIN push_subscriptions ps ON ps.user_id=r.caregiver_user_id AND ps.active=1
-         WHERE o.state='MISSED' AND o.scheduled_at_utc<=? AND m.active=1 AND o.schedule_version=m.schedule_version
+         WHERE o.state='MISSED' AND o.scheduled_at_utc<=? AND o.scheduled_at_utc>? AND m.active=1 AND o.schedule_version=m.schedule_version
            AND o.local_date BETWEEN m.start_date AND m.end_date
            AND NOT EXISTS (SELECT 1 FROM activities activation WHERE activation.user_id=m.user_id AND activation.related_entity_type='MEDICATION' AND activation.related_entity_id=m.id AND activation.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED') AND activation.created_at>o.scheduled_at_utc)
            AND EXISTS (SELECT 1 FROM medication_times mt WHERE mt.medication_id=m.id AND TIME_FORMAT(mt.time_of_day,'%H:%i')=TIME_FORMAT(o.local_time,'%H:%i'))
            AND (NOT EXISTS (SELECT 1 FROM caregiver_alert_attempts a WHERE a.event_key=CONCAT('missed-',o.id)
              AND a.relationship_id=r.id AND a.subscription_id=ps.id)
              OR EXISTS (SELECT 1 FROM caregiver_alert_attempts a WHERE a.event_key=CONCAT('missed-',o.id)
-             AND a.relationship_id=r.id AND a.subscription_id=ps.id AND a.outcome='RETRY' AND a.next_attempt_at<=NOW(3) AND a.attempt_count<3))`, [cutoff]);
+             AND a.relationship_id=r.id AND a.subscription_id=ps.id AND a.outcome='RETRY' AND a.next_attempt_at<=NOW(3) AND a.attempt_count<3))`, [cutoff, oldestUseful]);
       candidates = Array.isArray(rows) ? rows : [];
     } catch (err) {
       if (optionalTableMissing(err, "caregiver_alert_attempts") || optionalTableMissing(err, "caregiver_relationships")) return;
@@ -7012,6 +7010,14 @@ const worker = {
         throw error;
       }
     }
+    if (event.eventType === "MISSED" && missedTtlSeconds(event) <= 0) {
+      if (queuedClaim) await finalizeDelivery(db, queuedClaim, "OBSOLETE");
+      await query(db, "UPDATE push_delivery_attempts SET outcome='OBSOLETE',next_attempt_at=NULL WHERE event_id=? AND outcome='RETRY'", [eventId]);
+      try {
+        await query(db, "UPDATE missed_notifications SET push_outcome='HISTORICAL',push_next_attempt_at=NULL WHERE event_id=? AND push_outcome IN ('PENDING','RETRY')", [eventId]);
+      } catch (error) { if (!optionalTableMissing(error, "missed_notifications")) throw error; }
+      return;
+    }
     const [subscriptions] = await query<any[]>(db,
       `SELECT * FROM push_subscriptions WHERE user_id=? AND active=1${onlySubscriptionId ? " AND id=?" : ""} ORDER BY id`,
       onlySubscriptionId ? [event.userId, onlySubscriptionId] : [event.userId]);
@@ -7034,7 +7040,7 @@ const worker = {
       // a stale reminder after DoseBuddy has already moved the dose to MISSED.
       const providerTtl = event.eventType === "REMINDER"
         ? reminderTtlSeconds(event)
-        : 24 * 60 * 60;
+        : missedTtlSeconds(event);
       const claim = queuedClaim ?? await claimDeliveryAttempt(db, event, Number(sub.id), dose.scheduled_at_utc);
       if (!claim) continue;
       if (queuedClaim && (claim.eventId !== eventId || claim.subscriptionId !== Number(sub.id))) {
