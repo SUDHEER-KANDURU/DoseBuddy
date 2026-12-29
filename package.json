@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node --check DoseBuddy_frontend/app.js && tsc --noEmit",
+    "build": "node --check DoseBuddy_frontend/app.js && tsc --noEmit && node scripts/build-frontend.mjs",
     "test:unit": "node --experimental-strip-types --test tests/*.test.ts",
     "test:integration": "node --experimental-strip-types --test --test-concurrency=1 tests/integration/*.mysql.test.ts",
     "test:workerd": "powershell -ExecutionPolicy Bypass -File tests/run-web-push-runtime.ps1",
-    "verify": "npm run test:unit && npm run build && npm run test:workerd && wrangler deploy --dry-run",
+    "verify": "npm run build && npm run test:unit && npm run test:workerd && wrangler deploy --dry-run",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },
@@ -21,6 +21,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260920.1",
     "@types/node": "^26.6.2",
+    "esbuild": "^0.28.2",
     "typescript": "^5.7.3",
     "wrangler": "^4.175.0"
   }

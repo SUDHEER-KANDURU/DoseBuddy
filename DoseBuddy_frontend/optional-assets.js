@@ -1,4 +1,23 @@
 const pendingScripts = new Map();
+const pendingStyles = new Map();
+
+function loadStylesheet(href) {
+    if (pendingStyles.has(href)) return pendingStyles.get(href);
+    const promise = new Promise((resolve, reject) => {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = href;
+        link.onload = resolve;
+        link.onerror = () => {
+            link.remove();
+            reject(new Error("An optional stylesheet could not load. Please try again."));
+        };
+        document.head.appendChild(link);
+    });
+    pendingStyles.set(href, promise);
+    promise.catch(() => pendingStyles.delete(href));
+    return promise;
+}
 
 function loadScript(src) {
     if (pendingScripts.has(src)) return pendingScripts.get(src);
@@ -40,6 +59,7 @@ export async function ensurePdfTools() {
 }
 
 export async function ensureLeaflet() {
+    await loadStylesheet("vendor/leaflet/leaflet.css");
     if (window.L?.map) return window.L;
     const leafletSrc = "vendor/leaflet/leaflet.js";
     await loadScript(leafletSrc);
@@ -48,4 +68,15 @@ export async function ensureLeaflet() {
         throw new Error("The map could not load.");
     }
     return window.L;
+}
+
+export async function ensureCharts() {
+    if (window.Chart?.getChart) return window.Chart;
+    const src = "https://cdn.jsdelivr.net/npm/chart.js@4.6.4/dist/chart.umd.min.js";
+    await loadScript(src);
+    if (!window.Chart?.getChart) {
+        pendingScripts.delete(src);
+        throw new Error("Charts could not load. Please try again.");
+    }
+    return window.Chart;
 }

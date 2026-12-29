@@ -5,7 +5,7 @@ import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
 import { wallTimeToIso, formatWallDateTime } from "./symptom-time.js";
 import { createWaterTracker } from "./water-tracker-ui.js";
-import { ensurePdfTools, ensureLeaflet } from "./optional-assets.js";
+import { ensurePdfTools, ensureLeaflet, ensureCharts } from "./optional-assets.js";
 import { setupPolishInteractions } from "./polish-interactions.js";
 
 const API_BASE = resolveApiBase(typeof window !== "undefined" ? window.APP_CONFIG : undefined);
@@ -4314,7 +4314,7 @@ async function renderReports(preloadedHistory, preloadedContext) {
         if (dashboardEmpty) { dashboardEmpty.style.display = "block"; dashboardEmpty.textContent = "Patient adherence is not shared."; }
         if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
         const reportChart = document.getElementById("weekly-chart-reports");
-        if (reportChart) Chart.getChart(reportChart)?.destroy();
+        if (reportChart) window.Chart?.getChart?.(reportChart)?.destroy();
         for (const id of ["rpt-total-doses", "rpt-taken-doses", "rpt-missed-doses", "rpt-adherence",
             "adash-dl-taken", "adash-dl-missed", "adash-dl-skipped", "adash-dl-pending"]) {
             const item = document.getElementById(id); if (item) item.textContent = "—";
@@ -4361,9 +4361,10 @@ async function renderReports(preloadedHistory, preloadedContext) {
         // Summary cards and charts should not wait for the much larger doctor
         // report (symptoms, water, vitals and every dose row). Load that only
         // for its own health-record section after the primary view is painted.
-        const [dailySummary, stats] = await Promise.all([
+        const [dailySummary, stats, chartReady] = await Promise.all([
             (currentUser.role?.toUpperCase() === "CAREGIVER" ? fetchJsonFresh : fetchJsonCached)(`${API_BASE}/logs/summary/${reportOwnerId}?days=${chartDays}`, 10000),
-            (currentUser.role?.toUpperCase() === "CAREGIVER" ? fetchJsonFresh : fetchJsonCached)(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=${statsApiDays}`, 10000)
+            (currentUser.role?.toUpperCase() === "CAREGIVER" ? fetchJsonFresh : fetchJsonCached)(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=${statsApiDays}`, 10000),
+            ensureCharts().then(() => true, () => false)
         ]);
         if (renderId !== _reportsRenderId || currentUser?.id !== accountId) return;
         _rptStats = stats;
@@ -4387,9 +4388,9 @@ async function renderReports(preloadedHistory, preloadedContext) {
                 if (!hasData) dashEmpty.textContent = "No taken or missed doses in this period.";
             }
             if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
-            const _existingDash = Chart.getChart(dashCtx);
+            const _existingDash = chartReady ? Chart.getChart(dashCtx) : null;
             if (_existingDash) _existingDash.destroy();
-            weeklyChart = new Chart(dashCtx, {
+            if (chartReady) weeklyChart = new Chart(dashCtx, {
                 type: "bar",
                 data: {
                     labels,
@@ -4430,7 +4431,7 @@ async function renderReports(preloadedHistory, preloadedContext) {
         }
 
         // ── Reports page chart ─────────────────────────────────────────────
-        if (rptCtx && reportsIsVisible) {
+        if (rptCtx && reportsIsVisible && chartReady) {
             if (rptEmpty) rptEmpty.style.display = hasData ? "none" : "flex";
             const _rptDark = document.body.classList.contains("dark-mode");
             const _rptTickColor = _rptDark ? "#a8a8a8" : "#8c8278";
@@ -4543,7 +4544,7 @@ async function renderReports(preloadedHistory, preloadedContext) {
                         }
                     }
 
-                    renderMissedMiniChart(labels, missedValues);
+                    if (chartReady) renderMissedMiniChart(labels, missedValues);
 
                 } else if (missedCard) {
                     missedCard.style.display = "none";
@@ -4650,6 +4651,7 @@ let _analyticsVitalsHistory = [];
  */
 async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preloadedMeds, preloadedTodayLogs, preloadedContext, healthReport, reportRenderId) {
     if (!currentUser) return;
+    const chartReady = ensureCharts().catch(() => null);
     const accountId = currentUser.id;
     const context = preloadedContext || await resolveDashboardPatient();
     if (!context || !context.viewAdherenceHistory || currentUser?.id !== accountId) return;
@@ -4779,6 +4781,9 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     try { adashRenderHealthScore(stats, bmiHistory, vitalsHist); }
     catch (e) { console.warn("[Analytics] health score error:", e); }
 
+    // Chart loading runs alongside data requests, so a slow CDN does not hold
+    // back the stat cards or health score.
+    await chartReady;
     // ── 3. Medicine Consumption Donut ──────────────────────────────────────
     try { adashRenderDonut(stats); }
     catch (e) { console.warn("[Analytics] donut error:", e); }
@@ -5076,6 +5081,7 @@ function adashRenderDonut(stats) {
     setText("adash-dl-missed",  missed);
     setText("adash-dl-skipped", skipped);
     setText("adash-dl-pending", pending);
+    if (typeof Chart === "undefined") return;
 
     if (adashDonutChart) { adashDonutChart.destroy(); adashDonutChart = null; }
     const existing = Chart.getChart(ctx);
@@ -5136,6 +5142,7 @@ function adashRenderDonut(stats) {
 
 // ── 4. BMI Trend Chart ────────────────────────────────────────────────────────
 function adashRenderBmiChart(bmiHistory) {
+    if (typeof Chart === "undefined") return;
     const ctx      = document.getElementById("adash-bmi-chart");
     const emptyEl  = document.getElementById("adash-bmi-empty");
     const catRow   = document.getElementById("adash-bmi-cat-row");
@@ -5260,6 +5267,7 @@ function adashRenderBmiChart(bmiHistory) {
 let adashCurrentVitalsPeriod = "week";
 
 function adashRenderVitalsCharts(allVitals, period) {
+    if (typeof Chart === "undefined") return;
     const emptyEl = document.getElementById("adash-vitals-empty");
 
     if (!allVitals || allVitals.length === 0) {
@@ -12185,8 +12193,12 @@ async function loadVitalsTrend(period, renderId) {
     const accountId = currentUser.id;
     const trendRequestId = ++vitalsTrendRequestId;
     try {
-        const data = await fetchJsonCached(`${API_BASE}/vitals/trend/${currentUser.id}?period=${period}`, 15000);
+        const [data, charts] = await Promise.all([
+            fetchJsonCached(`${API_BASE}/vitals/trend/${currentUser.id}?period=${period}`, 15000),
+            ensureCharts().catch(() => null)
+        ]);
         if (renderId !== vitalsRenderId || trendRequestId !== vitalsTrendRequestId || currentVitalsPeriod !== period || currentUser?.id !== accountId) return;
+        if (!charts) return;
         const records = Array.isArray(data) ? data : [];
         renderVitalsCharts(records);
     } catch (e) {

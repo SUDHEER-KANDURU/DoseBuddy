@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ensurePdfTools, ensureLeaflet } from "../DoseBuddy_frontend/optional-assets.js";
+import { ensurePdfTools, ensureLeaflet, ensureCharts } from "../DoseBuddy_frontend/optional-assets.js";
 
 test("PDF tools load on demand once, in dependency order", async () => {
   const loaded: string[] = [];
@@ -35,21 +35,23 @@ test("the hospital map script loads only when requested", async () => {
   const previousWindow = globalThis.window;
   const previousDocument = globalThis.document;
   const fakeWindow: any = {};
-  let appends = 0;
+  const loaded: string[] = [];
   (globalThis as any).window = fakeWindow;
   (globalThis as any).document = {
     createElement: () => ({ src: "", onload: null, onerror: null, remove() {} }),
-    head: { appendChild(script: any) {
-      appends++;
-      assert.equal(script.src, "vendor/leaflet/leaflet.js");
-      queueMicrotask(() => { fakeWindow.L = {map() {}}; script.onload(); });
+    head: { appendChild(asset: any) {
+      loaded.push(asset.href || asset.src);
+      queueMicrotask(() => {
+        if (asset.src) fakeWindow.L = {map() {}};
+        asset.onload();
+      });
     } }
   } as any;
   try {
     const leaflet = await ensureLeaflet();
     assert.equal(leaflet, fakeWindow.L);
     await ensureLeaflet();
-    assert.equal(appends, 1);
+    assert.deepEqual(loaded, ["vendor/leaflet/leaflet.css", "vendor/leaflet/leaflet.js"]);
   } finally {
     (globalThis as any).window = previousWindow;
     (globalThis as any).document = previousDocument;
@@ -64,11 +66,11 @@ test("an onload without an initialized map can be retried", async () => {
   (globalThis as any).window = fakeWindow;
   (globalThis as any).document = {
     createElement: () => ({ src: "", onload: null, onerror: null, remove() {} }),
-    head: { appendChild(script: any) {
-      appends++;
+    head: { appendChild(asset: any) {
+      if (asset.src) appends++;
       queueMicrotask(() => {
         if (appends === 2) fakeWindow.L = { map() {} };
-        script.onload();
+        asset.onload();
       });
     } }
   } as any;
@@ -76,6 +78,31 @@ test("an onload without an initialized map can be retried", async () => {
     await assert.rejects(ensureLeaflet(), /could not load/);
     assert.equal(await ensureLeaflet(), fakeWindow.L);
     assert.equal(appends, 2);
+  } finally {
+    (globalThis as any).window = previousWindow;
+    (globalThis as any).document = previousDocument;
+  }
+});
+
+test("chart code loads only when a chart is requested and is reused", async () => {
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  const fakeWindow: any = {};
+  const loaded: string[] = [];
+  (globalThis as any).window = fakeWindow;
+  (globalThis as any).document = {
+    createElement: () => ({ src: "", onload: null, onerror: null, remove() {} }),
+    head: { appendChild(script: any) {
+      loaded.push(script.src);
+      queueMicrotask(() => { fakeWindow.Chart = { getChart() {} }; script.onload(); });
+    } }
+  } as any;
+  try {
+    assert.equal(loaded.length, 0);
+    await Promise.all([ensureCharts(), ensureCharts()]);
+    await ensureCharts();
+    assert.equal(loaded.length, 1);
+    assert.match(loaded[0], /chart\.js/);
   } finally {
     (globalThis as any).window = previousWindow;
     (globalThis as any).document = previousDocument;
