@@ -2,29 +2,31 @@
 
 <br/>
 
-# 💊 DoseBuddy
+# DoseBuddy
 
-### Medicine Reminders, Health Tracking & AI Assistance
-
-<p>
-  <a href="https://workers.cloudflare.com/"><img src="https://img.shields.io/badge/Cloudflare_Workers-Edge_API-F38020?style=for-the-badge&logo=cloudflareworkers&logoColor=white" alt="Cloudflare Workers"/></a>
-  <a href="https://github.com/tidbcloud/serverless-js"><img src="https://img.shields.io/badge/TiDB_Cloud-Serverless-4479A1?style=for-the-badge" alt="TiDB Cloud"/></a>
-  <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"><img src="https://img.shields.io/badge/JavaScript-ES6+-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript"/></a>
-</p>
-<p>
-  <a href="https://developer.mozilla.org/en-US/docs/Web/API/Push_API"><img src="https://img.shields.io/badge/Web_Push-VAPID-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Web Push"/></a>
-  <a href="https://groq.com/"><img src="https://img.shields.io/badge/Groq_AI-LLaMA-FF6B35?style=for-the-badge&logo=ai&logoColor=white" alt="Groq AI"/></a>
-  <a href="https://ai.google.dev/"><img src="https://img.shields.io/badge/Google_Gemini-Vision_OCR-4285F4?style=for-the-badge&logo=google&logoColor=white" alt="Gemini"/></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License"/></a>
-</p>
+### Medicine reminders, health tracking, and AI assistance
 
 <br/>
 
-**DoseBuddy** is a full-stack healthcare web application for medication schedules, dose tracking, adherence insights, prescription extraction, and AI-assisted health guidance.
+**DoseBuddy** helps people plan medicines, record doses, track water and vitals, and review their health routine in one website. It also offers optional caregiver sharing and AI-assisted guidance. It is a reminder tool, not a substitute for medical advice.
 
 <br/>
 
 </div>
+
+---
+
+## Get started
+
+1. Open the [DoseBuddy website](https://dosebuddy-frontend.dosebuddy-health.workers.dev/).
+2. Create an account with email and a verification code, or choose **Continue with Google**. Existing users can sign in with their account.
+3. Add a medicine, its dosage, and the times prescribed by your clinician. Review any details extracted from an uploaded prescription before saving them.
+4. On the dashboard, mark each dose when taken. You can also set an optional water goal and record water intake.
+5. To receive background reminders, allow browser notifications and enable them separately on every device you use. Use Notification Preferences to check delivery status and send a test push.
+
+You can invite a caregiver from **Care & Safety** and choose exactly which information they may see. Caregiver access is optional and can be revoked.
+
+The [screenshots](#screenshots) show these features without using anyone's private health information.
 
 ---
 
@@ -163,10 +165,13 @@ The server can verify a state transition and provider response. Browser receipt 
 
 ## Screenshots
 
-These are captures of the current frontend using synthetic demo content. No user account or health data is included.
+The app screenshots use synthetic demo content, not real account or health records. The Google button is a visual stand-in because its third-party script is disabled during documentation capture. The hospital listings and notification delivery status in those previews are illustrative. The final image is a real server push test displayed by Chrome; it contains no medicine or account information.
 
 ### Sign in
 ![Sign in](Screenshots/login.png)
+
+### Email verification
+![Email verification](Screenshots/email-verification.png)
 
 ### Dashboard
 ![Dashboard](Screenshots/dashboard.png)
@@ -198,8 +203,16 @@ These are captures of the current frontend using synthetic demo content. No user
 ### Streaks & Achievements
 ![Streaks and achievements](Screenshots/streaks.png)
 
-### Notification Preferences
+### Notification preferences and delivery status
 ![Notification preferences](Screenshots/notifications.png)
+
+### Real background push test
+This alert was sent by the live DoseBuddy Worker to a subscribed browser and appeared in Chrome's notification area. It verifies that particular test delivery, not future medicine or water delivery on every device.
+
+![Real DoseBuddy server push test in Chrome's notification area](Screenshots/real-push-test.png)
+
+### Caregiver support
+![Caregiver permissions and invitation](Screenshots/caregiver.png)
 
 ---
 
@@ -395,7 +408,7 @@ npm run verify
 
 <br/>
 
-[![GitHub](https://img.shields.io/badge/GitHub-SUDHEER--KANDURU-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/SUDHEER-KANDURU)
+[GitHub profile](https://github.com/SUDHEER-KANDURU)
 
 <br/>
 

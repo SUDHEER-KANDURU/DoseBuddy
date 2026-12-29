@@ -12,6 +12,7 @@ const output = join(root, 'Screenshots');
 const browser = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const screens = [
   ['login', 'login.png'],
+  ['email-verification', 'email-verification.png'],
   ['dashboard', 'dashboard.png'],
   ['add-medicine', 'add-medicine.png'],
   ['analytics', 'analytics.png'],
@@ -23,6 +24,7 @@ const screens = [
   ['water', 'water.png'],
   ['streaks', 'streaks.png'],
   ['notifications', 'notifications.png'],
+  ['caregiver', 'caregiver.png'],
 ];
 const selectedScreens = process.argv[2] ? screens.filter(([name]) => name === process.argv[2]) : screens;
 if (selectedScreens.length === 0) throw new Error('Unknown screenshot name');
@@ -33,7 +35,20 @@ const demo = String.raw`
   const $ = (id) => document.getElementById(id);
   const set = (id, value) => { const el = $(id); if (el) el.textContent = value; };
   document.body.classList.toggle('dark-mode', key !== 'login');
-  if (key === 'login') return;
+  if (key === 'login' || key === 'email-verification') {
+    if (key === 'login') {
+      const google = $('google-auth-area');
+      google?.removeAttribute('hidden');
+      const button = $('google-signin-button');
+      if (button) button.innerHTML = '<button type="button" aria-label="Continue with Google" style="display:flex;align-items:center;justify-content:center;gap:12px;width:min(360px,100%);height:42px;border:1px solid #dadce0;border-radius:22px;background:#fff;color:#202124;font:600 14px Arial,sans-serif"><span style="font-size:20px;font-weight:700;color:#4285f4">G</span>Continue with Google</button>';
+    } else {
+      $('login-header').style.display = 'none';
+      $('login-form').style.display = 'none';
+      $('otp-verify-form').style.display = 'block';
+      set('otp-subtitle', 'Check your email for a 6-digit verification code.');
+    }
+    return;
+  }
   $('auth-view')?.classList.remove('active');
   const shell = $('app-shell');
   if (shell) shell.style.display = '';
@@ -80,13 +95,35 @@ const demo = String.raw`
     const messages = $('ai-chat-messages');
     if (messages) messages.innerHTML = '<div style="display:flex;justify-content:flex-end;margin:20px 0"><div style="background:#008f91;color:white;border-radius:18px;padding:18px;max-width:72%">How can I keep track of my daily routine?</div></div><div style="display:flex;margin:20px 0"><div style="background:#242424;color:#eee;border-radius:18px;padding:18px;max-width:75%">Add your medicine schedule, mark doses when taken, and review your history and water intake on the dashboard.</div></div>';
   }
-  if (key === 'hospitals') set('hospital-status', 'Search for hospitals near a place or use your current location.');
+  if (key === 'bmi') {
+    $('bmi-height-view').value = '170'; $('bmi-weight-view').value = '65';
+    $('bmi-result-section-view').style.display = 'block';
+    set('bmi-value-display-view', '22.5');
+    $('bmi-status-badge-view').classList.add('status-normal');
+    set('bmi-status-text-view', 'Healthy Weight');
+    $('health-insights-content-view').innerHTML = '<div class="health-insights-results"><div class="insight-section"><h4 class="insight-section-title">About this result</h4><ul class="insight-list"><li>BMI is a screening measure based on height and weight.</li><li>Ask a qualified clinician how this fits your individual health context.</li></ul></div></div>';
+  }
+  if (key === 'hospitals') {
+    $('hospital-query').value = 'Example City';
+    set('hospital-status', '2 illustrative listings for this preview. No location request was made.');
+    $('hospital-results').innerHTML = '<div class="hospital-map hospital-interactive-map" role="img" aria-label="Illustrative map placeholder" style="height:180px;display:grid;place-items:center;background:linear-gradient(135deg,#d7e8df,#b9d7d4);color:#214b4b;font-weight:700">Map preview</div><p class="hospital-map-attribution">Illustrative results; no live places provider was contacted.</p><h3>Hospital listings (2)</h3><div class="hospital-results-list"><article class="hospital-result-card"><h4>Demo Medical Center</h4><p>Example City</p><p>Hospital</p><a href="#">Get Directions</a></article><article class="hospital-result-card"><h4>Sample Community Clinic</h4><p>Example City</p><p>Clinic</p><a href="#">Get Directions</a></article></div>';
+  }
   if (key === 'notifications') {
     $('modal-notif')?.classList.add('modal-open');
     document.querySelector('.modal-backdrop')?.classList.add('backdrop-visible');
     set('notif-perm-status-text', 'Demo preview — browser permission is not checked');
-    set('notif-health-badge', 'PREVIEW');
-    set('notif-health-copy', 'Delivery status requires a signed-in device.');
+    set('notif-health-badge', 'DEMO');
+    set('notif-health-copy', 'Example: push provider accepted a test (HTTP 201). Browser display must be checked on the device.');
+    $('notif-health-action-row').style.display = 'block';
+    set('notif-health-action-btn', 'Test server push on this device');
+  }
+  if (key === 'caregiver') {
+    $('modal-care-safety')?.classList.add('modal-open');
+    document.querySelector('.modal-backdrop')?.classList.add('backdrop-visible');
+    $('patient-caregiver-panel')?.removeAttribute('hidden');
+    set('caregiver-status', 'Demo preview — no invitation has been sent.');
+    document.querySelector('[name="cg-permission"][value="viewMedicationSchedule"]').checked = true;
+    document.querySelector('[name="cg-permission"][value="viewAdherenceHistory"]').checked = true;
   }
   if (key === 'water' || key === 'streaks') {
     if (key === 'streaks') {
