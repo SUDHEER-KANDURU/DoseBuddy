@@ -381,7 +381,7 @@ p  { color: var(--text-secondary); }
   display: flex; align-items: center; gap: var(--space-2); margin: 0;
 }
 
-.card-subtitle { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+.card-subtitle { font-size: 0.875rem; color: var(--text-muted); margin-top: 2px; line-height: 1.45; }
 
 .card-title-icon { width: 16px; height: 16px; flex-shrink: 0; stroke: currentColor; }
 
@@ -475,7 +475,7 @@ p  { color: var(--text-secondary); }
 }
 
 .form-group label {
-  font-size: 0.78rem; font-weight: 500; color: var(--text-secondary);
+  font-size: 0.875rem; font-weight: 500; color: var(--text-secondary);
 }
 
 .form-group input,
@@ -6164,7 +6164,7 @@ body.dark-mode .vitals-period-btn.active {
 
 .vitals-main-grid {
   display: grid;
-  grid-template-columns: 380px 1fr;
+  grid-template-columns: minmax(420px, 480px) minmax(0, 1fr);
   gap: var(--space-5);
   margin-bottom: var(--space-5);
 }
@@ -6179,7 +6179,7 @@ body.dark-mode .vitals-period-btn.active {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.75rem;
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -6188,12 +6188,13 @@ body.dark-mode .vitals-period-btn.active {
 }
 
 .vitals-bp-row {
-  display: flex;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
   gap: var(--space-2);
 }
 
-.vitals-bp-row .form-group { flex: 1; margin-bottom: 0; }
+.vitals-bp-row .form-group { min-width: 0; margin-bottom: 0; }
 
 .vitals-bp-slash {
   font-size: 1.4rem;
@@ -6205,20 +6206,23 @@ body.dark-mode .vitals-period-btn.active {
 
 .vitals-form-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
   margin-bottom: var(--space-4);
 }
 
+.vitals-form-row-2 .vitals-form-section { margin-bottom: 0; min-width: 0; }
+.vitals-form-card .form-group input { width: 100%; min-height: 44px; }
+
 .vitals-unit-hint {
-  font-size: 0.68rem;
+  font-size: 0.82rem;
   font-weight: 400;
   color: var(--text-muted);
   margin-left: 4px;
 }
 
 .vitals-optional {
-  font-size: 0.7rem;
+  font-size: 0.82rem;
   color: var(--text-muted);
   font-weight: 400;
 }
@@ -8803,9 +8807,11 @@ body.dark-mode .prx-btn-primary:hover:not(:disabled) {
 .prx-source-excerpt p { overflow-wrap: anywhere; white-space: pre-wrap; }
 .vitals-context-note {
     display: block;
-    margin-top: .4rem;
+    margin: 0 0 1.25rem;
     color: var(--text-secondary);
-    line-height: 1.45;
+    font-size: .88rem;
+    line-height: 1.55;
+    max-width: 65ch;
 }
 .prx-btn-primary:focus-visible, .prx-btn-secondary:focus-visible {
     outline: 2px solid var(--primary);

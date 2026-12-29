@@ -71,6 +71,10 @@ public class AuthController {
             role = "PATIENT";
         }
 
+        if (!"PATIENT".equalsIgnoreCase(role) && !"CAREGIVER".equalsIgnoreCase(role)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Invalid role"));
+        }
+
         String patientEmail = null;
         if ("CAREGIVER".equalsIgnoreCase(role)) {
             patientEmail = request.getPatientEmail();
@@ -184,7 +188,7 @@ public class AuthController {
             }
 
             String newAccessToken  = jwtService.generateAccessToken(principal);
-            String newRefreshToken = jwtService.generateRefreshToken(principal);
+            String newRefreshToken = jwtService.renewRefreshToken(principal, refreshToken);
 
             return ResponseEntity.ok(Map.of(
                     "accessToken",  newAccessToken,

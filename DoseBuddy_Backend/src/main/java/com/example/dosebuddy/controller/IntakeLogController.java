@@ -12,6 +12,7 @@ import com.example.dosebuddy.repository.MedicationRepository;
 import com.example.dosebuddy.repository.UserRepository;
 import com.example.dosebuddy.security.UserPrincipal;
 import com.example.dosebuddy.service.ActivityService;
+import com.example.dosebuddy.service.CaregiverAccessService;
 import com.example.dosebuddy.service.ScheduledDoseService;
 import com.example.dosebuddy.service.StreakService;
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -35,6 +37,7 @@ public class IntakeLogController {
     private final UserRepository userRepo;
     private final MedicationRepository medRepo;
     private final ActivityService activityService;
+    private final CaregiverAccessService caregiverAccess;
     private final ScheduledDoseService scheduledDoseService;
     private final StreakService streakService;
 
@@ -43,16 +46,19 @@ public class IntakeLogController {
                                MedicationRepository medRepo,
                                ActivityService activityService,
                                ScheduledDoseService scheduledDoseService,
-                               StreakService streakService) {
+                               StreakService streakService,
+                               CaregiverAccessService caregiverAccess) {
         this.logRepo = logRepo;
         this.userRepo = userRepo;
         this.medRepo = medRepo;
         this.activityService = activityService;
+        this.caregiverAccess = caregiverAccess;
         this.scheduledDoseService = scheduledDoseService;
         this.streakService = streakService;
     }
 
     @PostMapping("/mark")
+    @Transactional
     public ResponseEntity<?> markDose(@RequestBody MarkDoseRequest req,
                                       @AuthenticationPrincipal UserPrincipal principal) {
         if (req.getMedicationId() == null ||
@@ -60,12 +66,12 @@ public class IntakeLogController {
             return ResponseEntity.badRequest().body("Missing required fields");
         }
 
-        Medication med = medRepo.findById(req.getMedicationId()).orElse(null);
+        Medication med = medRepo.findByIdForUpdate(req.getMedicationId()).orElse(null);
         if (med == null) {
             return ResponseEntity.badRequest().body("Medication not found");
         }
         User marker = med.getUser();
-        if (marker == null || !canAccessUser(marker, principal)) {
+        if (marker == null || !marker.getId().equals(principal.getUserId())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied");
         }
 
@@ -78,19 +84,42 @@ public class IntakeLogController {
             return ResponseEntity.badRequest().body("Invalid date or time format");
         }
 
-        String status = req.getStatus();
-        if (status == null || status.isBlank()) {
-            status = "TAKEN";
+        final LocalTime scheduledTime = time.withSecond(0).withNano(0);
+        if (med.getStartDate() == null || med.getEndDate() == null ||
+                date.isBefore(med.getStartDate()) || date.isAfter(med.getEndDate()) ||
+                med.getTimes() == null || med.getTimes().stream().noneMatch(
+                        scheduled -> scheduled.getTimeOfDay() != null &&
+                                scheduled.getTimeOfDay().withSecond(0).withNano(0).equals(scheduledTime))) {
+            return ResponseEntity.badRequest().body("Dose is not on the current medication schedule");
         }
-
-        IntakeLog log = logRepo.findByMarkerAndMedicationAndDateAndTime(marker, med, date, time)
-                .orElseGet(IntakeLog::new);
+        String status = req.getStatus() == null || req.getStatus().isBlank()
+                ? "TAKEN" : req.getStatus().toUpperCase(Locale.ROOT);
+        if (!Set.of("TAKEN", "MISSED", "SKIPPED").contains(status)) {
+            return ResponseEntity.badRequest().body("Invalid dose status");
+        }
+        LocalDateTime scheduledAt = LocalDateTime.of(date, scheduledTime);
+        LocalDateTime now = LocalDateTime.now();
+        if ("TAKEN".equals(status) && scheduledAt.isAfter(now)) {
+            return ResponseEntity.badRequest().body("Dose is not yet due");
+        }
+        if (!"MISSED".equals(status) && !scheduledAt.plusHours(1).isAfter(now)) {
+            return ResponseEntity.badRequest().body("Dose deadline passed");
+        }
+        if ("MISSED".equals(status) && scheduledAt.plusHours(1).isAfter(now)) {
+            return ResponseEntity.badRequest().body("Dose deadline has not passed");
+        }
+        Optional<IntakeLog> existing = logRepo.findByMarkerAndMedicationAndDateAndTime(marker, med, date, scheduledTime);
+        if (existing.isPresent() && Set.of("TAKEN", "MISSED", "SKIPPED").contains(
+                String.valueOf(existing.get().getStatus()).toUpperCase(Locale.ROOT))) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body("Dose already final");
+        }
+        IntakeLog log = existing.orElseGet(IntakeLog::new);
         log.setMarker(marker);
         log.setMedication(med);
         log.setDate(date);
-        log.setTime(time);
-        log.setStatus(status.toUpperCase());
-        log.setScheduledTime(LocalDateTime.of(date, time));
+        log.setTime(scheduledTime);
+        log.setStatus(status);
+        log.setScheduledTime(scheduledAt);
         log.setTakenTime(null);
         log.setMissedTime(null);
 
@@ -244,6 +273,7 @@ public class IntakeLogController {
     }
 
     @PostMapping("/mark-missed-batch")
+    @Transactional
     public ResponseEntity<?> markMissedBatch(@RequestBody List<MarkDoseRequest> requests,
                                              @AuthenticationPrincipal UserPrincipal principal) {
         if (requests == null || requests.isEmpty()) {
@@ -273,7 +303,12 @@ public class IntakeLogController {
                     requestedIds.subList(start, Math.min(start + 200, requestedIds.size()))))
                 medicines.put(med.getId(), med);
         }
-        medicines.values().removeIf(med -> med.getUser() == null || !canAccessUser(med.getUser(), principal));
+        medicines.values().removeIf(med -> med.getUser() == null || !med.getUser().getId().equals(principal.getUserId()));
+        if (medicines.isEmpty()) return ResponseEntity.ok(Map.of("created", 0));
+        // Use the same per-medication lock as direct marking before reading logs.
+        for (Long medicationId : medicines.keySet().stream().sorted().toList()) {
+            if (medRepo.findByIdForUpdate(medicationId).isEmpty()) medicines.remove(medicationId);
+        }
         if (medicines.isEmpty()) return ResponseEntity.ok(Map.of("created", 0));
         Set<DoseKey> logged = new HashSet<>();
         List<Long> allowedIds = new ArrayList<>(medicines.keySet());
@@ -294,7 +329,7 @@ public class IntakeLogController {
             Medication med = medicines.get(req.getMedicationId());
             if (med == null) continue;
             User marker = med.getUser();
-            if (marker == null || !canAccessUser(marker, principal)) continue;
+            if (marker == null || !marker.getId().equals(principal.getUserId())) continue;
 
             LocalDate date;
             LocalTime time;
@@ -304,6 +339,15 @@ public class IntakeLogController {
             } catch (Exception e) {
                 continue;
             }
+
+            final LocalTime scheduledTime = time.withSecond(0).withNano(0);
+            if (med.getStartDate() == null || med.getEndDate() == null ||
+                    date.isBefore(med.getStartDate()) || date.isAfter(med.getEndDate()) ||
+                    med.getTimes() == null || med.getTimes().stream().noneMatch(
+                            slot -> slot.getTimeOfDay() != null &&
+                                    slot.getTimeOfDay().withSecond(0).withNano(0).equals(scheduledTime)) ||
+                    LocalDateTime.of(date, scheduledTime).plusHours(1).isAfter(LocalDateTime.now())) continue;
+            time = scheduledTime;
 
             if (!logged.add(new DoseKey(med.getId(), date, time))) continue;
 
@@ -358,6 +402,9 @@ public class IntakeLogController {
         // Determine the stats window.
         // days == 0  → "All Time"  (use a large but bounded window)
         // days > 0   → exactly that many calendar days back from today
+        if (days < 0 || days > 3650) {
+            return ResponseEntity.badRequest().body("days must be between 0 and 3650");
+        }
         LocalDate statsStart = (days > 0)
                 ? today.minusDays(days - 1)   // inclusive: e.g. days=7 → last 7 days
                 : scheduledDoseService.earliestScheduledDate(marker, today);
@@ -386,11 +433,6 @@ public class IntakeLogController {
     }
 
     private boolean canAccessUser(User target, UserPrincipal principal) {
-        if (target == null || principal == null) return false;
-        if (target.getId().equals(principal.getUserId())) return true;
-        User authUser = principal.getUser();
-        return "CAREGIVER".equalsIgnoreCase(authUser.getRole())
-                && authUser.getPatientEmail() != null
-                && authUser.getPatientEmail().equalsIgnoreCase(target.getEmail());
+        return caregiverAccess.canView(target, principal, CaregiverAccessService.Permission.ADHERENCE_HISTORY);
     }
 }

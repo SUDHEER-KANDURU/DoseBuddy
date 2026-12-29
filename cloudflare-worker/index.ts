@@ -57,7 +57,7 @@ interface ExecutionContext {
 type Json = Record<string, any>;
 type User = Json & { id: number; email: string; password_hash: string; role: string; patient_email?: string | null; time_zone?: string | null; auth_version?: number };
 
-const enc = new TextEncoder(), dec = new TextDecoder(), ACCESS = 900, REFRESH = 604800;
+const enc = new TextEncoder(), dec = new TextDecoder(), ACCESS = 900, REFRESH = 30 * 24 * 60 * 60;
 // Old database tokens must never authenticate a reused numeric ID in TiDB.
 const TOKEN_AUDIENCE = "dosebuddy:tidb:2026-12";
 const cors = {
@@ -135,6 +135,8 @@ async function claims(env: Env, token: string) {
     const header = JSON.parse(dec.decode(unb64(h))) as Json;
     const payload = JSON.parse(dec.decode(unb64(p))) as Json;
     const now = Math.floor(Date.now() / 1000);
+    // Tokens issued before this claim was added keep their original login time.
+    const sessionStartedAt = payload.sessionStartedAt ?? payload.iat;
     const lifetime = payload.type === "access" ? ACCESS : payload.type === "refresh" ? REFRESH : 0;
     if (header?.alg !== "HS256" || header?.typ !== "JWT" || payload?.aud !== TOKEN_AUDIENCE ||
         !Number.isSafeInteger(payload.userId) || payload.userId <= 0 ||
@@ -142,8 +144,11 @@ async function claims(env: Env, token: string) {
         typeof payload.sub !== "string" || normalizedEmail(payload.sub) !== payload.sub ||
         typeof payload.jti !== "string" || !/^[0-9a-f-]{36}$/i.test(payload.jti) ||
         !Number.isInteger(payload.iat) || !Number.isInteger(payload.exp) ||
+        !Number.isInteger(sessionStartedAt) || sessionStartedAt > payload.iat ||
+        sessionStartedAt > now + 60 || now >= sessionStartedAt + REFRESH ||
         payload.iat > now + 60 || payload.exp <= now || payload.exp <= payload.iat ||
-        !lifetime || payload.exp - payload.iat > lifetime + 1) return null;
+        !lifetime || payload.exp - payload.iat > lifetime + 1 ||
+        payload.exp > sessionStartedAt + REFRESH + 1) return null;
     return payload;
   } catch {
     return null;
@@ -227,14 +232,18 @@ async function accessible(
 // Archived dose actions survive medicine deletion and time-zone edits. Fetch
 // them with a fixed number of queries, prefer the latest occurrence snapshot for
 // a slot, and omit a snapshot when the live intake log owns that same slot.
-async function archivedAdherenceRows(env: Env, userId: number, from?: string, to?: string): Promise<Json[]> {
+async function archivedAdherenceRows(env: Env, userId: number, from?: string, to?: string, limit?: number, medicine?: string, status?: string): Promise<Json[]> {
   const range = `${from ? " AND h.local_date>=?" : ""}${to ? " AND h.local_date<=?" : ""}`;
   const values = [userId, ...(from ? [from] : []), ...(to ? [to] : [])];
+  const historyFilters = (stateColumn: string) =>
+    `${medicine ? " AND INSTR(LOWER(h.medication_name), LOWER(?))>0" : ""}${status ? ` AND h.${stateColumn}=?` : ""}`;
+  const historyValues = [...values, ...(medicine ? [medicine] : []), ...(status ? [status] : [])];
+  const historyLimit = limit === undefined ? "" : ` LIMIT ${Math.max(1, Math.min(limit, 2100))}`;
   const liveSlot = `NOT EXISTS (SELECT 1 FROM intake_logs live
     WHERE live.marker_user_id=h.user_id AND live.medication_id=h.medication_id
       AND live.date=h.local_date AND live.time=h.local_time)`;
   const read = async (table: "streak_dose_history" | "streak_legacy_evidence", sql: string) => {
-    try { const [rows] = await query<Json[]>(env, sql, values); return rows; }
+    try { const [rows] = await query<Json[]>(env, sql, limit === undefined ? values : historyValues); return rows; }
     catch (error) { if (optionalTableMissing(error, table)) return []; throw error; }
   };
   const [legacy, occurrence] = await Promise.all([
@@ -242,14 +251,14 @@ async function archivedAdherenceRows(env: Env, userId: number, from?: string, to
       NULL AS dosage,DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
       h.recorded_state AS status,h.archived_at AS archivedAt,'LEGACY' AS sourceType
       FROM streak_legacy_evidence h LEFT JOIN intake_logs source ON source.id=h.source_log_id
-      WHERE h.user_id=? AND source.id IS NULL${range} AND ${liveSlot}
-      ORDER BY h.archived_at,h.id`),
+      WHERE h.user_id=? AND source.id IS NULL${range} AND ${liveSlot}${limit === undefined ? "" : historyFilters("recorded_state")}
+      ORDER BY ${limit === undefined ? "h.archived_at,h.id" : "h.local_date DESC,h.local_time DESC,h.id DESC"}${historyLimit}`),
     read("streak_dose_history", `SELECT h.id,h.medication_id AS medicationId,h.medication_name AS medicineName,
       h.dosage,DATE_FORMAT(h.local_date,'%Y-%m-%d') AS date,TIME_FORMAT(h.local_time,'%H:%i') AS time,
       h.final_state AS status,h.archived_at AS archivedAt,'OCCURRENCE' AS sourceType
       FROM streak_dose_history h LEFT JOIN dose_occurrences source ON source.id=h.source_occurrence_id
-      WHERE h.user_id=? AND source.id IS NULL AND h.final_state<>'PENDING'${range} AND ${liveSlot}
-      ORDER BY h.archived_at,h.id`)
+      WHERE h.user_id=? AND source.id IS NULL AND h.final_state<>'PENDING'${range} AND ${liveSlot}${limit === undefined ? "" : historyFilters("final_state")}
+      ORDER BY ${limit === undefined ? "h.archived_at,h.id" : "h.local_date DESC,h.local_time DESC,h.id DESC"}${historyLimit}`)
   ]);
   const slots = new Map<string, Json>();
   for (const row of [...legacy, ...occurrence]) {
@@ -578,8 +587,11 @@ function logSignupFailure(phase: string, error: unknown) {
   );
 }
 
-async function loginBody(env: Env, user: User) {
-  const base = { userId: Number(user.id), sub: normalizedEmail(user.email), authVersion: Number(user.auth_version ?? 0), jti: crypto.randomUUID() };
+async function loginBody(env: Env, user: User, sessionStartedAt = Math.floor(Date.now() / 1000)) {
+  const now = Math.floor(Date.now() / 1000);
+  const sessionEndsAt = sessionStartedAt + REFRESH;
+  const accessExpiresAt = Math.min(now + ACCESS, sessionEndsAt);
+  const base = { userId: Number(user.id), sub: normalizedEmail(user.email), authVersion: Number(user.auth_version ?? 0), sessionStartedAt, jti: crypto.randomUUID() };
   const dobStr = safeIsoDate(user.dob);
   return {
     id: user.id,
@@ -593,9 +605,9 @@ async function loginBody(env: Env, user: User) {
     emergencyContact: user.emergency_contact,
     acceptedTerms: Boolean(user.accepted_terms),
     timeZone: user.time_zone ?? null,
-    accessToken: await jwt(env, { ...base, role: user.role, type: "access", exp: Math.floor(Date.now() / 1000) + ACCESS }),
-    refreshToken: await jwt(env, { ...base, type: "refresh", exp: Math.floor(Date.now() / 1000) + REFRESH }),
-    expiresIn: ACCESS
+    accessToken: await jwt(env, { ...base, role: user.role, type: "access", exp: accessExpiresAt }),
+    refreshToken: await jwt(env, { ...base, type: "refresh", exp: sessionEndsAt }),
+    expiresIn: accessExpiresAt - now
   };
 }
 
@@ -3342,7 +3354,7 @@ const worker = {
         const c = await claims(env, String(b.refreshToken ?? ""));
         if (!c || c.type !== "refresh") return json({ message: "Invalid or expired refresh token" }, 401);
         const user = await getUser(env, c.userId);
-        return tokenMatchesUser(c, user) ? json(await loginBody(env, user)) : json({ message: "Invalid or expired refresh token" }, 401);
+        return tokenMatchesUser(c, user) ? json(await loginBody(env, user, c.sessionStartedAt ?? c.iat)) : json({ message: "Invalid or expired refresh token" }, 401);
       }
 
       // ── Protected Route Guard ───────────────────────────────────────────
@@ -4074,7 +4086,7 @@ const worker = {
           from = candidates.sort()[0] || to;
         }
         const dayCount = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
-        if (to > today || (!allTime && dayCount > 366)) {
+        if (to > today || dayCount < 1 || dayCount > 366) {
           return json({ message: "Report dates cannot be in the future and the range cannot exceed 366 days." }, 400);
         }
 
@@ -6079,8 +6091,11 @@ const worker = {
         if (!target) return json({ message: "User not found" }, 400);
         if (!await accessible(env, actor, target, "viewAdherenceHistory")) return json({ message: "Access denied" }, 403);
 
-        const page = Math.min(10000, Math.max(0, parseInt(url.searchParams.get("page") || "0", 10) || 0));
-        const size = Math.min(500, Math.max(1, parseInt(url.searchParams.get("size") || "100", 10) || 100));
+        const page = Number(url.searchParams.get("page") ?? 0);
+        const size = Number(url.searchParams.get("size") ?? 100);
+        if (!Number.isInteger(page) || page < 0 || page > 20 ||
+            !Number.isInteger(size) || size < 1 || size > 100)
+          return json({ message: "History page must be 0 to 20 and size must be 1 to 100" }, 400);
         const offset = page * size;
         const from = url.searchParams.get("from") || "";
         const to = url.searchParams.get("to") || "";
@@ -6102,7 +6117,7 @@ const worker = {
           `SELECT l.id, DATE_FORMAT(l.date,'%Y-%m-%d') AS date, TIME_FORMAT(l.time,'%H:%i') AS time, l.medication_id AS medicationId, m.name AS medicineName, m.dosage, l.status FROM intake_logs l JOIN medications m ON m.id=l.medication_id WHERE ${filters.join(" AND ")} AND l.status IN ('TAKEN','MISSED','SKIPPED') ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ${offset + size}`,
           params
         );
-        const archived = (await archivedAdherenceRows(env, target.id, from || undefined, to || undefined))
+        const archived = (await archivedAdherenceRows(env, target.id, from || undefined, to || undefined, offset + size, medicine, status))
           .filter(row => row.status !== "PENDING" && (!medicine || String(row.medicineName || "").toLowerCase().includes(medicine.toLowerCase())) &&
             (!from || String(row.date) >= from) && (!to || String(row.date) <= to) && (!status || row.status === status));
         const combined = [...rows, ...archived].sort((a, b) =>

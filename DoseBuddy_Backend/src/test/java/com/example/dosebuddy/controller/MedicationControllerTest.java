@@ -1,5 +1,6 @@
 package com.example.dosebuddy.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.dosebuddy.model.Medication;
 import com.example.dosebuddy.model.User;
 import com.example.dosebuddy.repository.IntakeLogRepository;
@@ -8,6 +9,8 @@ import com.example.dosebuddy.repository.MedicationTimeRepository;
 import com.example.dosebuddy.repository.UserRepository;
 import com.example.dosebuddy.security.UserPrincipal;
 import com.example.dosebuddy.service.ActivityService;
+import com.example.dosebuddy.service.CaregiverAccessService;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -58,7 +61,13 @@ class MedicationControllerTest {
         // under test, and the Mockito inline mock-maker cannot instrument this
         // concrete class on newer JDKs, so pass a null collaborator instead.
         activityService = null;
-        controller = new MedicationController(userRepo, medRepo, timeRepo, logRepo, activityService);
+        controller = new MedicationController(userRepo, medRepo, timeRepo, logRepo, activityService,
+                new CaregiverAccessService(new JdbcTemplate() {
+                    @Override
+                    public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) {
+                        return requiredType.cast(1);
+                    }
+                }));
     }
 
     private User patient(Long id, String email) {
@@ -166,6 +175,38 @@ class MedicationControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat((List<Medication>) response.getBody()).containsExactly(med);
+    }
+
+    @Test
+    void getTodayByEmail_patientEmailWithoutConsentIsDenied() {
+        User patient = patient(1L, "patient@example.com");
+        when(userRepo.findByEmail("patient@example.com")).thenReturn(Optional.of(patient));
+        MedicationController withoutConsent = new MedicationController(userRepo, medRepo, timeRepo,
+                logRepo, activityService, new CaregiverAccessService(new JdbcTemplate() {
+                    @Override
+                    public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) {
+                        return requiredType.cast(0);
+                    }
+                }));
+
+        ResponseEntity<?> response = withoutConsent.getTodayByEmail("patient@example.com",
+                "2026-06-11", new UserPrincipal(caregiver(5L, "other@example.com", "patient@example.com")));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        verifyNoInteractions(medRepo);
+    }
+
+    @Test
+    void medicationJsonDoesNotIncludeUserOrPasswordHash() throws Exception {
+        User patient = patient(1L, "patient@example.com");
+        patient.setPasswordHash("secret-hash");
+        Medication medication = new Medication();
+        medication.setUser(patient);
+        medication.setName("Example");
+
+        String body = new ObjectMapper().writeValueAsString(medication);
+
+        assertThat(body).contains("Example").doesNotContain("secret-hash", "passwordHash", "user");
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.example.dosebuddy.model;
 
 import jakarta.persistence.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -31,6 +32,7 @@ public class Medication {
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
+    @JsonIgnore
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
 

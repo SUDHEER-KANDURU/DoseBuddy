@@ -4,14 +4,21 @@ import com.example.dosebuddy.model.Medication;
 import com.example.dosebuddy.model.User;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface MedicationRepository extends JpaRepository<Medication, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM Medication m WHERE m.id = :id")
+    Optional<Medication> findByIdForUpdate(@Param("id") Long id);
+
 
     List<Medication> findByUserAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
             User user,

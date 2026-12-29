@@ -26,7 +26,7 @@ public class JwtService {
     private long accessTokenExpiration;   // ms  (default 15 min)
 
     @Value("${jwt.refresh-token-expiration}")
-    private long refreshTokenExpiration;  // ms  (default 7 days)
+    private long refreshTokenExpiration;  // ms  (default 30 days)
 
     // ── Token generation ────────────────────────────────────────────────────
 
@@ -47,7 +47,33 @@ public class JwtService {
             claims.put("userId", up.getUserId());
             claims.put("type",   "refresh");
         }
+        claims.put("sessionStartedAt", System.currentTimeMillis());
         return buildToken(claims, userDetails.getUsername(), refreshTokenExpiration);
+    }
+
+    public String renewRefreshToken(UserDetails userDetails, String previousRefreshToken) {
+        Claims previous = extractAllClaims(previousRefreshToken);
+        Object storedStart = previous.get("sessionStartedAt");
+        long sessionStartedAt = storedStart instanceof Number number
+                ? number.longValue() : previous.getIssuedAt().getTime();
+        long now = System.currentTimeMillis();
+        long sessionEndsAt = sessionStartedAt + refreshTokenExpiration;
+        if (sessionStartedAt > now || sessionEndsAt <= now) {
+            throw new IllegalArgumentException("Refresh session expired");
+        }
+        Map<String, Object> claims = new HashMap<>();
+        if (userDetails instanceof UserPrincipal up) {
+            claims.put("userId", up.getUserId());
+            claims.put("type", "refresh");
+        }
+        claims.put("sessionStartedAt", sessionStartedAt);
+        return Jwts.builder()
+                .claims(claims)
+                .subject(userDetails.getUsername())
+                .issuedAt(new Date(now))
+                .expiration(new Date(sessionEndsAt))
+                .signWith(getSigningKey())
+                .compact();
     }
 
     private String buildToken(Map<String, Object> extraClaims, String subject, long expiration) {

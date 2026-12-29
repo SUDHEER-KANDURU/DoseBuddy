@@ -227,6 +227,7 @@ CREATE TABLE IF NOT EXISTS `intake_logs` (
   `occurrence_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_intake_logs_occurrence` (`occurrence_id`),
+  UNIQUE KEY `uq_intake_logs_slot` (`marker_user_id`,`medication_id`,`date`,`time`),
   KEY `idx_intake_logs_user_date` (`marker_user_id`,`date`),
   KEY `idx_intake_logs_med_date_time` (`medication_id`,`date`,`time`),
   CONSTRAINT `fk_intake_logs_occurrence` FOREIGN KEY (`occurrence_id`) REFERENCES `dose_occurrences` (`id`) ON DELETE SET NULL,

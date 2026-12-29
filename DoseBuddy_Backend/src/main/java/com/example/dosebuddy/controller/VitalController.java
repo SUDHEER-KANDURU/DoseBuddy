@@ -132,11 +132,6 @@ public class VitalController {
     }
 
     private boolean canAccessUser(User target, UserPrincipal principal) {
-        if (target == null || principal == null) return false;
-        if (target.getId().equals(principal.getUserId())) return true;
-        User authUser = principal.getUser();
-        return "CAREGIVER".equalsIgnoreCase(authUser.getRole())
-                && authUser.getPatientEmail() != null
-                && authUser.getPatientEmail().equalsIgnoreCase(target.getEmail());
+        return target != null && principal != null && target.getId().equals(principal.getUserId());
     }
 }

@@ -130,3 +130,29 @@ body.dark-mode :is(button, a, [role="button"]):focus-visible {
 .caregiver-shared-health > section { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color, #333); }
 .caregiver-shared-health ul { margin: 0.5rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
 .caregiver-shared-health li + li { margin-top: 0.5rem; }
+
+/* Keep secondary health and navigation text readable on narrow screens. */
+.small-text, .theme-text, .error-text, .success-text, .modal-subtitle,
+.addmed-form-card .form-group label, .rsc-label, .rsc-sub,
+.legend-label, .hist-legend-label, .hist-legend-note,
+.history-filters label, .history-table th, .history-table td,
+.vitals-card-label, .vitals-card-unit, .vitals-card-status,
+.pref-desc, .notif-item-desc {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.history-table th { white-space: normal; }
+
+@media (max-width: 600px) {
+  .page-subtitle, .card-subtitle, .stat-label, .rsc-label,
+  .vitals-card-label, .vitals-card-unit, .vitals-card-status,
+  .bmi-disclaimer, .pref-desc, .faq-answer,
+  .notif-item-desc, .history-table, .vitals-table {
+    font-size: max(0.875rem, 14px);
+    line-height: 1.45;
+  }
+  .stat-label, .rsc-label, .vitals-card-label { white-space: normal; overflow-wrap: anywhere; }
+  .vitals-form-row-2 { grid-template-columns: minmax(0, 1fr); }
+  .vitals-bp-row { gap: 8px; }
+  .vitals-bp-row .form-group label { overflow-wrap: anywhere; }
+}

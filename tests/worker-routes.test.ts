@@ -169,6 +169,27 @@ test("auth routes execute their existing response contracts", async () => {
   assert.ok((await refresh.json() as any).accessToken);
 });
 
+test("refresh keeps a fixed 30-day login window", async () => {
+  const db = new RouteDbAdapter();
+  const session = await login(db);
+  const payload = (token: string) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+  const initialRefresh = payload(session.refreshToken);
+  const initialAccess = payload(session.accessToken);
+  assert.equal(initialRefresh.exp - initialRefresh.sessionStartedAt, 30 * 24 * 60 * 60);
+  assert.equal(initialAccess.sessionStartedAt, initialRefresh.sessionStartedAt);
+
+  const response = await worker.fetch(new Request("https://dosebuddy.test/api/auth/refresh", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ refreshToken: session.refreshToken })
+  }), env(db));
+  assert.equal(response.status, 200);
+  const renewed = await response.json() as any;
+  assert.equal(payload(renewed.refreshToken).sessionStartedAt, initialRefresh.sessionStartedAt);
+  assert.equal(payload(renewed.refreshToken).exp, initialRefresh.exp);
+  assert.equal(payload(renewed.accessToken).sessionStartedAt, initialRefresh.sessionStartedAt);
+});
+
 test("medicine creation saves explicit stock and rejects fabricated or incompatible quantities", async () => {
   const db = new RouteDbAdapter();
   const { accessToken } = await login(db);
@@ -251,6 +272,15 @@ test("history route returns the medicineName field used by the UI", async () => 
     dosage: "5mg",
     status: "MISSED"
   }]);
+});
+
+test("history rejects requests that would require unbounded row reads", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  for (const query of ["page=10000&size=500", "page=-1&size=100", "page=0&size=101"]) {
+    const response = await worker.fetch(authorized(`/api/logs/history/1?${query}`, accessToken), env(db));
+    assert.equal(response.status, 400);
+  }
 });
 
 test("history filters are bound to the owning patient and reject unsupported states", async () => {
@@ -588,17 +618,13 @@ test("doctor report includes each of today's scheduled doses with real states an
   assert.deepEqual(db.calls.find(([sql]) => sql.includes("AS scheduled_time") && sql.includes("FROM medications m JOIN medication_times"))?.[1], [patient.id, "2026-12-15", "2026-12-15"]);
 });
 
-test("doctor report all-time period resolves first owned record and an empty current-day schedule", async () => {
+test("doctor report rejects an all-time span over 366 days", async () => {
   const db = new RouteDbAdapter();
-  db.reportTodayRows = [];
   const { accessToken } = await login(db);
   const to = dateOffsetInZone(0, "UTC");
   const response = await worker.fetch(authorized(`/api/health-reports?from=all&to=${to}`, accessToken), env(db));
-  assert.equal(response.status, 200);
-  const report = await response.json() as any;
-  assert.equal(report.from, "2020-01-01");
-  assert.deepEqual(report.todayMedicines, []);
-  assert.ok(db.calls.some(([sql, values]) => sql.includes("SELECT MIN(start_date)") && values[0] === patient.id));
+  assert.equal(response.status, 400);
+  assert.match((await response.json() as any).message, /366 days/);
 });
 
 test("today's report snapshot ignores past newly added slots and stale schedule versions", async (t) => {
