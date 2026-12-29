@@ -130,6 +130,29 @@ body.dark-mode #auth-view .auth-card {
 #auth-view .google-email-divider::before,
 #auth-view .google-email-divider::after { content: ""; height: 1px; flex: 1; background: #dce7e3; }
 
+#auth-view .google-complete-form { display: grid; gap: 10px; margin: 18px 0; color: var(--auth-ink); }
+#auth-view .google-complete-form[hidden] { display: none !important; }
+#auth-view .google-complete-form h2 { margin: 0; font-size: 1.35rem; }
+#auth-view .google-complete-form p { margin: 0; color: var(--auth-muted); font-size: 0.88rem; line-height: 1.5; }
+#auth-view .google-complete-form label, #auth-view .google-complete-form legend { font-size: 0.85rem; font-weight: 650; }
+#auth-view .google-complete-form label span { font-weight: 400; color: var(--auth-muted); }
+#auth-view .google-complete-form > input, #auth-view .google-complete-form select {
+  width: 100%; min-height: 42px; box-sizing: border-box; border: 1px solid var(--auth-line);
+  border-radius: 10px; padding: 8px 12px; background: #fff; color: var(--auth-ink); font: inherit;
+}
+#auth-view .google-complete-form fieldset { display: grid; gap: 10px; border: 1px solid var(--auth-line); border-radius: 12px; padding: 12px; }
+#auth-view .google-complete-form fieldset label { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; }
+#auth-view .google-complete-form input[type="checkbox"], #auth-view .google-complete-form input[type="radio"] { accent-color: var(--auth-teal); }
+#auth-view .google-complete-form .google-complete-terms { display: flex; align-items: flex-start; gap: 8px; }
+#auth-view .google-complete-form .google-complete-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+#auth-view .google-complete-form .google-complete-actions button { min-height: 42px; }
+#auth-view .google-complete-form .error-text:empty { display: none; }
+#auth-view .auth-page.google-setup-active #login-header,
+#auth-view .auth-page.google-setup-active #signup-header,
+#auth-view .auth-page.google-setup-active #login-form,
+#auth-view .auth-page.google-setup-active #signup-form,
+#auth-view .auth-page.google-setup-active #signup-switch-text { display: none !important; }
+
 #auth-view .auth-page.auth-mode-signup #login-form,
 #auth-view .auth-page:not(.auth-mode-signup) #signup-form { display: none !important; }
 

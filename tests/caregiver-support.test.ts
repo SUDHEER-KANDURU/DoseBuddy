@@ -8,6 +8,8 @@ test("caregiver permissions reject unknown values and default every omitted gran
   assert.deepEqual(validateCaregiverPermissions({ viewMedicationSchedule: true }), {
     viewMedicationSchedule: true,
     viewAdherenceHistory: false,
+    viewSymptoms: false,
+    viewWaterIntake: false,
     missedDoseAlerts: false,
     patientApprovedChatAlerts: false
   });

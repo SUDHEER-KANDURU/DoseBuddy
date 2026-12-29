@@ -588,6 +588,32 @@
                 <p id="google-auth-error" class="error-text" role="alert"></p>
             </div>
 
+            <form id="google-complete-form" class="google-complete-form" hidden>
+                <h2>Finish setting up your account</h2>
+                <p>Google verified your email. Choose how you will use DoseBuddy before we create your account.</p>
+                <p id="google-complete-email" class="google-complete-email"></p>
+                <label for="google-complete-name">Full name <span aria-hidden="true">*</span></label>
+                <input id="google-complete-name" name="name" type="text" maxlength="100" autocomplete="name" required>
+                <fieldset>
+                    <legend>Account role <span aria-hidden="true">*</span></legend>
+                    <label><input type="radio" name="google-role" value="PATIENT" required> Patient — manage my own medicines and health records</label>
+                    <label><input type="radio" name="google-role" value="CAREGIVER" required> Caregiver — view a patient only after they invite me</label>
+                </fieldset>
+                <p class="google-complete-note">These details are optional. You can add or edit them later in Profile Settings.</p>
+                <label for="google-complete-phone">Phone number <span>(optional, for contact details)</span></label>
+                <input id="google-complete-phone" name="phone" type="tel" maxlength="255" autocomplete="tel">
+                <label for="google-complete-dob">Date of birth <span>(optional, for age-related health context)</span></label>
+                <input id="google-complete-dob" name="dob" type="date" autocomplete="bday">
+                <label for="google-complete-gender">Gender <span>(optional, for your profile)</span></label>
+                <select id="google-complete-gender" name="gender"><option value="">Prefer to add later</option><option>Male</option><option>Female</option><option>Other</option><option>Prefer not to say</option></select>
+                <label for="google-complete-emergency">Emergency contact <span>(optional, used only for care and safety features you enable)</span></label>
+                <input id="google-complete-emergency" name="emergencyContact" type="tel" maxlength="255">
+                <label class="google-complete-terms"><input id="google-complete-terms" type="checkbox" required> I accept the Terms &amp; Conditions and Privacy Policy.</label>
+                <button type="button" class="auth-link-btn" id="google-complete-read-terms">Read Terms &amp; Conditions</button>
+                <p id="google-complete-error" class="error-text" role="alert"></p>
+                <div class="google-complete-actions"><button type="button" class="secondary-btn" id="google-complete-cancel">Cancel</button><button type="submit" class="primary-btn" id="google-complete-submit">Create account</button></div>
+            </form>
+
             <div class="auth-disclaimer">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="16" height="16" style="flex-shrink:0;"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
                 <span>DoseBuddy is a reminder tool only. Always follow your doctor's advice.</span>
@@ -1005,6 +1031,7 @@
                 <details id="water-history" class="water-history"><summary>Last 7 days</summary><div id="water-history-content">Open to load history.</div></details>
             </section>
 
+            <section id="caregiver-shared-health" class="card caregiver-shared-health" aria-label="Shared patient health records" hidden></section>
             <div class="streak-gamification-row" id="streak-panel">
 
                 <div class="card streak-card" id="streak-main-card">
@@ -1413,7 +1440,7 @@
                 <div class="card-header">
                     <div>
                         <h3 class="card-title">Activity Log</h3>
-                        <p class="card-subtitle">Recorded dose actions; load older entries below. Open today counts scheduled doses without a recorded outcome.</p>
+                        <p class="card-subtitle">Recorded dose actions; load older entries below. Open today counts only current scheduled doses. An unfinished dose from a deleted medicine may remain in this log as archived evidence but does not count as open today.</p>
                     </div>
                 </div>
 
@@ -2699,6 +2726,8 @@
                             <fieldset><legend>Choose permissions</legend><div class="caregiver-permission-grid">
                                 <label><input type="checkbox" name="cg-permission" value="viewMedicationSchedule"><span>View medication schedule</span></label>
                                 <label><input type="checkbox" name="cg-permission" value="viewAdherenceHistory"><span>View adherence history</span></label>
+                                <label><input type="checkbox" name="cg-permission" value="viewSymptoms"><span>View symptom records</span></label>
+                                <label><input type="checkbox" name="cg-permission" value="viewWaterIntake"><span>View water intake and daily goal</span></label>
                                 <label><input type="checkbox" name="cg-permission" value="missedDoseAlerts"><span>Generic missed-dose alerts after 30 minutes</span></label>
                                 <label><input type="checkbox" name="cg-permission" value="patientApprovedChatAlerts"><span>Updates I send manually</span></label>
                             </div></fieldset>

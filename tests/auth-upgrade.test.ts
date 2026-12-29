@@ -51,7 +51,10 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   assert.ok(start >= 0 && end > start);
   const elements = new Map<string, any>();
   const element = (id: string) => {
-    if (!elements.has(id)) elements.set(id, { id, hidden: true, dataset: {}, style: {}, textContent: "", value: "" });
+    if (!elements.has(id)) elements.set(id, { id, hidden: true, dataset: {}, style: {}, textContent: "", value: "",
+      listeners: new Map(), addEventListener(name: string, listener: any) { this.listeners.set(name, listener); },
+      reset() {},
+      querySelector(selector: string) { return selector.includes("google-role") ? { value: "CAREGIVER" } : null; } });
     return elements.get(id);
   };
   element("google-link-password").value = "local-test-password";
@@ -69,7 +72,7 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
     document: {
       getElementById: element,
       querySelector: (selector: string) => selector === ".auth-page"
-        ? { classList: { add: (name: string) => pageClasses.add(name) } } : null,
+        ? { classList: { add: (name: string) => pageClasses.add(name), remove: (name: string) => pageClasses.delete(name) } } : null,
       createElement: () => ({ onload: null as null | (() => void), onerror: null as null | (() => void) }),
       head: { appendChild: (script: { onload?: () => void }) => queueMicrotask(() => script.onload?.()) }
     },
@@ -82,6 +85,8 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
       requests.push({ url, body: JSON.parse(options!.body), authorized: false });
       if (googleServerError) return { ok: false, json: async () => ({ message: "Internal server error" }) };
       if (missingTerms) return { ok: false, status: 400, json: async () => ({ message: "Accept the Terms & Conditions before creating an account" }) };
+      if (requests.at(-1)?.body.credential === "mock-new-identity" && !requests.at(-1)?.body.completeRegistration)
+        return { ok: false, status: 428, json: async () => ({ registrationRequired: true, email: "new@example.test", suggestedName: "New User" }) };
       return { ok: true, json: async () => ({ id: 7, accessToken: "mock-token" }) };
     },
     authFetch: async (url: string, options: { body: string }) => {
@@ -117,6 +122,17 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   assert.ok(pageClasses.has("google-consent-needed"), "new Google accounts can see the consent control");
   assert.match(element("google-auth-error").textContent, /accept the Terms below/);
   assert.equal(completed.length, 1, "missing consent does not create a browser session");
+  missingTerms = false;
+  await callback!({ credential: "mock-new-identity", state: "signin" });
+  assert.equal(element("google-complete-form").hidden, false);
+  assert.equal(element("google-complete-name").value, "New User");
+  assert.equal(element("google-complete-email").textContent, "new@example.test");
+  element("google-complete-terms").checked = true;
+  const submit = element("google-complete-form").listeners.get("submit");
+  await submit({ preventDefault() {} });
+  assert.equal(requests.at(-1)?.body.completeRegistration, true);
+  assert.equal(requests.at(-1)?.body.role, "CAREGIVER");
+  assert.equal(completed.length, 2, "new Google account completes only after role and profile review");
 });
 
 test("browser CORS allows only configured exact frontend origins", async () => {
@@ -186,6 +202,52 @@ test("Google sign-in reports a missing auth migration without exposing identity 
     assert.match(logs.join(" "), /"category":"schema_unavailable"/);
     assert.doesNotMatch(logs.join(" "), /private-patient|private-google-token|private-subject|doesn't exist/);
   } finally { console.error = original; }
+});
+
+test("fresh Google identity must choose a role and linked sign-ins cannot change it", async () => {
+  const statements: string[] = [];
+  let user: any = null;
+  let linked = false;
+  const db = {
+    async beginTransaction() {}, async commit() {}, async rollback() {}, async end() {},
+    async query(sql: string, values: any[] = []) {
+      statements.push(sql);
+      if (sql.includes("FROM auth_external_identities")) return [linked ? [{ user_id: 61 }] : [], undefined];
+      if (sql.startsWith("UPDATE auth_external_identities")) return [{ affectedRows: 1 }, undefined];
+      if (sql.includes("FROM users WHERE email=")) return [[], undefined];
+      if (sql.startsWith("INSERT INTO users")) {
+        user = { id: 61, email: "fresh@example.test", name: values[0], role: values[3],
+          phone: values[4], dob: values[5], gender: values[6], emergency_contact: values[7],
+          time_zone: values[8], auth_version: 0, accepted_terms: 1, patient_email: null };
+        return [{ insertId: 61 }, undefined];
+      }
+      if (sql.startsWith("INSERT INTO auth_external_identities")) { linked = true; return [{ insertId: 1 }, undefined]; }
+      if (sql.includes("FROM users WHERE id=")) return [[user], undefined];
+      throw new Error(`Unexpected test query: ${sql}`);
+    }
+  };
+  const env = { JWT_SECRET: "synthetic-google-role-test-secret", TEST_GOOGLE_VERIFIER: async () =>
+    ({ sub: "fresh-google-subject", email: "fresh@example.test", name: "Suggested Name" }),
+    TEST_DB_FACTORY: async () => db } as any;
+  const post = (body: object) => worker.fetch(new Request("https://dosebuddy.test/api/auth/google", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ credential: "synthetic", ...body })
+  }), env);
+  const setup = await post({});
+  assert.equal(setup.status, 428);
+  assert.equal((await setup.json() as any).registrationRequired, true);
+  assert.equal(user, null, "role preview cannot create a patient account");
+  assert.equal((await post({ completeRegistration: true, name: "Caregiver", acceptedTerms: true })).status, 400);
+  assert.equal(user, null, "missing role cannot create an account");
+  const created = await post({ completeRegistration: true, role: "CAREGIVER", name: "Caregiver",
+    acceptedTerms: true, dob: "1990-01-02", phone: "5550100" });
+  assert.equal(created.status, 200);
+  assert.equal((await created.json() as any).role, "CAREGIVER");
+  assert.equal(user.phone, "5550100");
+  const signedIn = await post({ completeRegistration: true, role: "PATIENT", name: "Changed", acceptedTerms: true });
+  assert.equal(signedIn.status, 200);
+  assert.equal((await signedIn.json() as any).role, "CAREGIVER");
+  assert.equal(user.role, "CAREGIVER");
+  assert.equal(statements.filter(sql => sql.startsWith("INSERT INTO users")).length, 1);
 });
 
 test("unexpected Google database failure keeps a generic 500 with a safe correlation ID", async () => {

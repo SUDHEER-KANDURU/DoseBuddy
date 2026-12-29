@@ -67,12 +67,24 @@ test("authentication migration and account flows on disposable MySQL", { skip: !
     const [newRows]: any = await db.query("SELECT email_verified_at FROM users WHERE email='new@example.test'");
     assert.ok(newRows[0].email_verified_at);
 
-    assert.equal((await post("google", { credential: "test:google@example.test", acceptedTerms: false })).status, 400);
-    const google = await post("google", { credential: "test:google@example.test", acceptedTerms: true });
+    const setup = await post("google", { credential: "test:google@example.test" });
+    assert.equal(setup.status, 428);
+    assert.equal((await setup.json() as any).registrationRequired, true);
+    const [beforeSetup]: any = await db.query("SELECT id FROM users WHERE email='google@example.test'");
+    assert.equal(beforeSetup.length, 0, "Google lookup does not create an account");
+    assert.equal((await post("google", { credential: "test:google@example.test", completeRegistration: true,
+      name: "Google Test", role: "CAREGIVER", acceptedTerms: false })).status, 400);
+    const google = await post("google", { credential: "test:google@example.test", completeRegistration: true,
+      name: "Google Test", role: "CAREGIVER", acceptedTerms: true, dob: "1990-01-02", phone: "5550100" });
     assert.equal(google.status, 200);
     const googleUser: any = await google.json();
+    assert.equal(googleUser.role, "CAREGIVER");
+    const [savedGoogle]: any = await db.query("SELECT role,phone,dob FROM users WHERE id=?", [googleUser.id]);
+    assert.equal(savedGoogle[0].role, "CAREGIVER");
+    assert.equal(savedGoogle[0].phone, "5550100");
     const again: any = await (await post("google", { credential: "test:google@example.test" })).json();
     assert.equal(again.id, googleUser.id);
+    assert.equal(again.role, "CAREGIVER", "existing Google sign-in keeps the original role");
     assert.equal((await post("google", { credential: "test:legacy@example.test" })).status, 409);
     assert.equal((await post("google/link", { credential: "test:legacy@example.test", currentPassword: "wrong" }, legacyTokens.accessToken)).status, 403);
     assert.equal((await post("google/link", { credential: "test:legacy@example.test", currentPassword: "legacy-password" }, legacyTokens.accessToken)).status, 200);

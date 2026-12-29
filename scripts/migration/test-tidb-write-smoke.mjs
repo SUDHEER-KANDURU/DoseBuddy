@@ -11,7 +11,7 @@ const user = '2bXkmDryt4wPNNP.root';
 const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
 const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
 const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
-const schemaHash = 'E3C3941A84068C45BFF4DCFC231075F0591C3CE474615676EC58ECE08D42915F';
+const schemaHash = 'A2035952969D8BE3B33DA946140237CB0A0E54B3F07E98F1D79B0AD209B1C1B4';
 let stage = 'preflight';
 let step = 'start';
 let native;
@@ -185,6 +185,30 @@ try {
   assert.ok(savedNotification.read_at && savedNotification.dismissed_at);
   console.log('TIDB_IN_APP_NOTIFICATION_MIGRATION_PASS legacy_rows=preserved unique_event=pass read_dismiss=pass');
 
+  stage = 'caregiver_health_sharing_migration';
+  step = 'legacy_shape';
+  for (const table of ['caregiver_invitations', 'caregiver_relationships']) {
+    await native.query(`ALTER TABLE ${table} DROP COLUMN can_view_symptoms`);
+    await native.query(`ALTER TABLE ${table} DROP COLUMN can_view_water_intake`);
+  }
+  step = 'apply';
+  const caregiverMigration = readFileSync(new URL('./caregiver-health-sharing.sql', import.meta.url), 'utf8')
+    .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+  assert.equal(caregiverMigration.length, 4);
+  for (const statement of caregiverMigration) await native.query(statement);
+  step = 'verify';
+  const [caregiverColumns] = await native.query(`SELECT table_name,column_name,column_type,is_nullable,column_default
+    FROM information_schema.columns WHERE table_schema=DATABASE()
+      AND table_name IN ('caregiver_invitations','caregiver_relationships')
+      AND column_name IN ('can_view_symptoms','can_view_water_intake')`);
+  assert.equal(caregiverColumns.length, 4);
+  for (const column of caregiverColumns) {
+    assert.equal(column.column_type, 'tinyint(1)');
+    assert.equal(column.is_nullable, 'NO');
+    assert.equal(Number(column.column_default), 0);
+  }
+  console.log('TIDB_CAREGIVER_HEALTH_MIGRATION_PASS columns=4 default=off');
+
   const url = new URL(`mysql://${host}:4000/${schema}`);
   url.username = user;
   // The password remains only in process memory, never in logs or a file.
@@ -326,7 +350,13 @@ try {
   await assertStatus(await post('auth/login', { email, password: 'smoke-password-1' }), 200, 'password login');
   await assertStatus(await post('auth/google/link', { credential: `smoke:${email}`, currentPassword: 'smoke-password-1' }, registered.accessToken), 200, 'Google link');
   await assertStatus(await post('auth/google', { credential: `smoke:${email}` }), 200, 'linked Google sign-in');
-  await assertStatus(await post('auth/google', { credential: `smoke:${googleEmail}`, acceptedTerms: true }), 200, 'new Google sign-in');
+  const googleSetup = await assertStatus(await post('auth/google', { credential: `smoke:${googleEmail}` }), 428, 'new Google setup required');
+  assert.equal((await googleSetup.json()).registrationRequired, true);
+  const googleCaregiver = await assertStatus(await post('auth/google', {
+    credential: `smoke:${googleEmail}`, completeRegistration: true, role: 'CAREGIVER', name: 'Smoke Caregiver',
+    acceptedTerms: true, timeZone: 'UTC'
+  }), 200, 'new Google caregiver signup');
+  assert.equal((await googleCaregiver.json()).role, 'CAREGIVER');
   await assertStatus(await post('auth/forgot-password', { email }), 200, 'reset OTP');
   const resetCode = sent.findLast(item => item.purpose === 'RESET' && item.address === email)?.code;
   assert.match(resetCode ?? '', /^\d{6}$/);
@@ -401,17 +431,23 @@ try {
   const invite = await inviteResponse.json();
   await assertStatus(await post(`caregiver/invitations/${invite.invitationId}/accept`, undefined, accessToken), 403, 'patient cannot accept');
   await assertStatus(await post(`caregiver/invitations/${invite.invitationId}/accept`, undefined, caregiver.accessToken), 200, 'caregiver accept');
-  const [links] = await adapter().query('SELECT id,status,can_view_medication_schedule,can_view_adherence_history,receive_missed_dose_alerts FROM caregiver_relationships WHERE patient_id=? AND caregiver_user_id=?', [registered.id, caregiver.id]);
+  const [links] = await adapter().query('SELECT id,status,can_view_medication_schedule,can_view_adherence_history,can_view_symptoms,can_view_water_intake,receive_missed_dose_alerts FROM caregiver_relationships WHERE patient_id=? AND caregiver_user_id=?', [registered.id, caregiver.id]);
   assert.equal(links.length, 1);
   assert.equal(links[0].status, 'ACTIVE');
   assert.equal(Number(links[0].can_view_medication_schedule), 1);
+  assert.equal(Number(links[0].can_view_symptoms), 0);
+  assert.equal(Number(links[0].can_view_water_intake), 0);
+  await assertStatus(await request(`caregiver/patients/${registered.id}/symptoms`, 'GET', undefined, caregiver.accessToken), 403, 'symptoms require patient consent');
+  await assertStatus(await request(`caregiver/patients/${registered.id}/water`, 'GET', undefined, caregiver.accessToken), 403, 'water requires patient consent');
   await assertStatus(await request(`medications/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 200, 'allowed medicine access');
   await assertStatus(await request(`logs/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 403, 'denied adherence access');
   step = 'permission_update';
   await assertStatus(await request(`caregiver/relationships/${links[0].id}`, 'PATCH', {
-    permissions: { viewMedicationSchedule: true, viewAdherenceHistory: true, missedDoseAlerts: true }, consentGiven: true
+    permissions: { viewMedicationSchedule: true, viewAdherenceHistory: true, viewSymptoms: true, viewWaterIntake: true, missedDoseAlerts: true }, consentGiven: true
   }, accessToken), 200, 'permission update');
   await assertStatus(await request(`logs/today/${registered.id}`, 'GET', undefined, caregiver.accessToken), 200, 'allowed adherence access');
+  await assertStatus(await request(`caregiver/patients/${registered.id}/symptoms`, 'GET', undefined, caregiver.accessToken), 200, 'patient-shared symptoms');
+  await assertStatus(await request(`caregiver/patients/${registered.id}/water`, 'GET', undefined, caregiver.accessToken), 200, 'patient-shared water');
   console.log('TIDB_CAREGIVER_PASS invitation=pass linking=pass access_before=denied permission_update=pass');
 
   stage = 'water';

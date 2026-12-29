@@ -1795,7 +1795,9 @@ test("patient caregiver invitation requires explicit consent and binds ownership
   assert.deepEqual(await created.json(), { invitationId: 55, email: caregiver.email, status: "PENDING", expiresInDays: 7 });
   assert.equal(db.insertedValues?.[0], patient.id, "patient ownership comes from the authenticated token");
   assert.equal(db.insertedValues?.[2], true);
-  assert.equal(db.insertedValues?.[4], true);
+  assert.equal(db.insertedValues?.[4], false, "symptom sharing defaults off");
+  assert.equal(db.insertedValues?.[5], false, "water sharing defaults off");
+  assert.equal(db.insertedValues?.[6], true);
 });
 
 test("caregiver backend reports a missing migration as an unavailable prerequisite, not a UI success", async () => {
@@ -1868,6 +1870,47 @@ test("caregiver invitation, acceptance, permission update, patient listing, and 
   assert.equal(revoked.status, 200);
   const empty = await worker.fetch(authorized("/api/caregiver/patients", caregiverSession.accessToken), env(db));
   assert.deepEqual(await empty.json(), []);
+});
+
+test("caregiver symptom and water reads require their own active patient grants", async () => {
+  class SharedHealthAdapter extends RouteDbAdapter {
+    active = false;
+    symptoms = false;
+    water = false;
+    async query(statement: string, values: unknown[] = []): Promise<any> {
+      if (statement.includes("FROM users WHERE id=?") && Number(values[0]) === 999) return [[], undefined];
+      if (statement.includes("FROM caregiver_relationships WHERE caregiver_user_id=")) {
+        const permitted = statement.includes("can_view_symptoms=1") ? this.symptoms : this.water;
+        return [this.active && permitted && Number(values[0]) === caregiver.id && Number(values[1]) === patient.id ? [{ id: 73 }] : [], undefined];
+      }
+      if (statement.startsWith("SELECT * FROM water_intake_preferences")) return [[{ daily_goal_ml: 1800 }], undefined];
+      if (statement.startsWith("SELECT COALESCE(SUM(amount_ml),0) AS totalMl")) return [[{ totalMl: 250 }], undefined];
+      if (statement.includes("FROM water_intake_entries WHERE user_id=? AND local_date BETWEEN")) return [[{ localDate: utcDateOffset(0), totalMl: 250 }], undefined];
+      if (statement.includes("FROM symptom_entries se") && statement.includes("LIMIT 30")) return [[{
+        id: 44, symptom: "Synthetic headache", severity: 2, onsetAt: "2026-01-01T10:00:00.000Z", notes: "test only"
+      }], undefined];
+      return super.query(statement, values);
+    }
+  }
+  const db = new SharedHealthAdapter();
+  const session = await login(db, caregiver.email);
+  const get = (section: string, id = patient.id) => worker.fetch(authorized(`/api/caregiver/patients/${id}/${section}`, session.accessToken), env(db));
+  assert.equal((await get("symptoms")).status, 403);
+  assert.equal((await get("water")).status, 403);
+  db.active = true;
+  db.symptoms = true;
+  assert.equal((await get("water")).status, 403, "symptom consent does not expose water");
+  const symptoms = await get("symptoms");
+  assert.equal(symptoms.status, 200);
+  assert.equal((await symptoms.json() as any).records[0].symptom, "Synthetic headache");
+  db.water = true;
+  const water = await get("water");
+  assert.equal(water.status, 200);
+  assert.equal((await water.json() as any).totalMl, 250);
+  assert.equal((await get("symptoms", 999)).status, 404);
+  db.active = false;
+  assert.equal((await get("symptoms")).status, 403, "revocation blocks symptoms");
+  assert.equal((await get("water")).status, 403, "revocation blocks water");
 });
 
 test("hospital route returns map-ready OpenStreetMap results when Google Places is not configured", async () => {

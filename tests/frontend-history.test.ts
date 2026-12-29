@@ -44,7 +44,7 @@ function historyHarness() {
     document: { getElementById: (id: string) => fields.get(id), createElement: fakeElement },
     API_BASE: "/api", currentUser: { id: 1 }, URLSearchParams,
     resolveDashboardPatient: async () => ({ id: 1, viewAdherenceHistory: true }),
-    authFetch: () => history.promise, fetchJsonCached: () => stats.promise,
+    authFetch: () => history.promise, fetchJsonCached: () => stats.promise, fetchJsonFresh: () => stats.promise,
     console: { error() {}, warn() {} },
   };
   runInNewContext(`let _historyRenderId = 0; ${historySource} globalThis.renderHistory = renderHistory;`, context);
@@ -90,6 +90,7 @@ test("caregiver history reads only the selected patient's shared records", async
   h.context.resolveDashboardPatient = async () => ({ id: 42, viewAdherenceHistory: true });
   h.context.authFetch = async (url: string) => { urls.push(url); return { ok: true, json: async () => [] }; };
   h.context.fetchJsonCached = async (url: string) => { urls.push(url); return {}; };
+  h.context.fetchJsonFresh = async (url: string) => { urls.push(url); return {}; };
   await h.context.renderHistory();
   assert.ok(urls.some(url => url.includes("/logs/history/42?")));
   assert.ok(urls.some(url => url.includes("/logs/adherence/stats/42?")));

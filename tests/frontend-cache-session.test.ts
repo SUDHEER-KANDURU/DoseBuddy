@@ -29,3 +29,20 @@ test('an old account response cannot repopulate the next account cache', async (
   assert.equal((await context.cached('/api/health-reports')).account, 'new');
   assert.equal(requests, 2);
 });
+
+test('caregiver fresh reads see a patient deletion on the next visit', async () => {
+  const source = await readFile(new URL('../DoseBuddy_frontend/app.js', import.meta.url), 'utf8');
+  const start = source.indexOf('const _jsonCache = new Map()');
+  const end = source.indexOf('/** Called when refresh token is expired', start);
+  let medicineRows = [{ id: 7, name: 'Synthetic medicine' }];
+  let reads = 0;
+  const context: any = { authFetch: async () => {
+    reads++;
+    return { ok: true, json: async () => medicineRows.slice() };
+  } };
+  runInNewContext(`${source.slice(start, end)} globalThis.fresh = fetchJsonFresh;`, context);
+  assert.equal((await context.fresh('/api/medications/today/42')).length, 1);
+  medicineRows = [];
+  assert.equal((await context.fresh('/api/medications/today/42')).length, 0);
+  assert.equal(reads, 2, 'returning to the caregiver dashboard reads current patient state');
+});

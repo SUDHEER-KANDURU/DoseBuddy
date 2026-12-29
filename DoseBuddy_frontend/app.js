@@ -207,6 +207,14 @@ async function fetchJsonCached(url, ttlMs = 15000) {
     return request;
 }
 
+// A caregiver may revisit an already-open page after the patient changes a
+// medicine on another device. Read shared state from the server on each visit.
+async function fetchJsonFresh(url) {
+    const response = await authFetch(url);
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    return response.json();
+}
+
 function invalidateDataCache(...fragments) {
     const keys = new Set([..._jsonCache.keys(), ..._jsonInflight.keys()]);
     for (const key of keys) {
@@ -426,7 +434,8 @@ async function resolveDashboardPatient() {
         id: Number(selected.patientId), name: String(selected.patientName || "Patient"),
         timeZone: String(selected.patientTimeZone || reminderZone()),
         viewMedicationSchedule: Boolean(selected.viewMedicationSchedule),
-        viewAdherenceHistory: Boolean(selected.viewAdherenceHistory)
+        viewAdherenceHistory: Boolean(selected.viewAdherenceHistory),
+        viewSymptoms: Boolean(selected.viewSymptoms), viewWaterIntake: Boolean(selected.viewWaterIntake)
     } : null;
     const note = document.getElementById("caregiver-patient-note");
     if (note) {
@@ -452,6 +461,75 @@ async function resolveDashboardPatient() {
             pendingCaregiverInvitations ? "Patient invitation awaiting acceptance" : "No patient linked";
     }
     return dashboardPatientContext;
+}
+
+async function renderCaregiverSharedHealth(root, selected, symptomLimit = 5) {
+    if (!root) return;
+    root.replaceChildren();
+    if (!selected || (!selected.viewSymptoms && !selected.viewWaterIntake)) {
+        root.hidden = root.id === "caregiver-shared-health";
+        if (!root.hidden) root.textContent = "This patient has not shared symptom records or water intake. They can choose either permission in Care & Safety.";
+        return;
+    }
+    root.hidden = false;
+    const accountId = currentUser?.id;
+    const patientId = selected.id;
+    const heading = document.createElement("h2");
+    heading.className = "card-title";
+    heading.textContent = `Shared health records for ${selected.name || "patient"}`;
+    const status = document.createElement("p");
+    status.className = "card-subtitle";
+    status.textContent = "Loading the latest shared records…";
+    root.append(heading, status);
+    const sections = [selected.viewWaterIntake ? "water" : null, selected.viewSymptoms ? "symptoms" : null].filter(Boolean);
+    const results = await Promise.allSettled(sections.map(async section => {
+        const response = await authFetch(`${API_BASE}/caregiver/patients/${patientId}/${section}`);
+        if (!response.ok) throw new Error("Shared records are unavailable. Refresh to try again.");
+        return response.json();
+    }));
+    if (currentUser?.id !== accountId || dashboardPatientContext?.id !== patientId || !root.isConnected) return;
+    status.remove();
+    for (let i = 0; i < sections.length; i++) {
+        const section = document.createElement("section");
+        const title = document.createElement("h3");
+        title.className = "card-title";
+        title.textContent = sections[i] === "water" ? "Water intake" : "Symptom records";
+        section.append(title);
+        const paragraph = document.createElement("p");
+        if (results[i].status === "rejected") {
+            paragraph.textContent = "Could not load this shared section. Refresh to try again.";
+            section.append(paragraph);
+        } else if (sections[i] === "water") {
+            const water = results[i].value;
+            paragraph.textContent = `Today: ${Number(water.totalMl || 0)} ml of ${Number(water.dailyGoalMl || 0)} ml goal`;
+            section.append(paragraph);
+            const history = document.createElement("p");
+            history.textContent = (water.history || []).length
+                ? `Last recorded days: ${water.history.map(day => `${day.localDate}: ${Number(day.totalMl)} ml`).join(" · ")}`
+                : "No water recorded in the last seven days.";
+            section.append(history);
+        } else {
+            const records = results[i].value.records || [];
+            if (!records.length) {
+                paragraph.textContent = "No symptom records shared yet.";
+                section.append(paragraph);
+            } else {
+                const list = document.createElement("ul");
+                for (const record of records.slice(0, symptomLimit)) {
+                    const item = document.createElement("li");
+                    item.textContent = `${record.symptom} · Severity ${record.severity}/10 · ${new Date(record.onsetAt).toLocaleString()}${record.medicationName ? ` · ${record.medicationName}` : ""}${record.notes ? ` · ${record.notes}` : ""}`;
+                    list.append(item);
+                }
+                section.append(list);
+                if (records.length > symptomLimit) {
+                    const remaining = document.createElement("p");
+                    remaining.textContent = `Showing ${symptomLimit} of ${records.length} recent records.`;
+                    section.append(remaining);
+                }
+            }
+        }
+        root.append(section);
+    }
 }
 
 const ACTIVITY_TYPES = {
@@ -874,8 +952,8 @@ function renderPatientCaregiverAccess(data) {
         const heading = document.createElement("h3"); heading.textContent = `${row.caregiverName} · ${row.caregiverEmail}`; item.append(heading);
         if (row.status === "ACTIVE") {
             const form = document.createElement("div"); form.className = "caregiver-permission-editor";
-            const permissionNames = ["viewMedicationSchedule", "viewAdherenceHistory", "missedDoseAlerts", "patientApprovedChatAlerts"];
-            const labels = ["View medication schedule", "View adherence history", "Missed-dose alerts", "Patient-approved updates"];
+            const permissionNames = ["viewMedicationSchedule", "viewAdherenceHistory", "viewSymptoms", "viewWaterIntake", "missedDoseAlerts", "patientApprovedChatAlerts"];
+            const labels = ["View medication schedule", "View adherence history", "View symptom records", "View water intake and daily goal", "Missed-dose alerts", "Patient-approved updates"];
             for (let i = 0; i < permissionNames.length; i++) {
                 const label = document.createElement("label"), input = document.createElement("input");
                 input.type = "checkbox"; input.dataset.permission = permissionNames[i]; input.checked = Boolean(row[permissionNames[i]]);
@@ -1011,7 +1089,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("caregiver-invite-form")?.addEventListener("submit", async event => {
         event.preventDefault(); const status = document.getElementById("caregiver-status"); status.textContent = "Sending invitation…";
         const invitedEmail = document.getElementById("caregiver-invite-email").value.trim();
-        const permissions = Object.fromEntries(["viewMedicationSchedule", "viewAdherenceHistory", "missedDoseAlerts", "patientApprovedChatAlerts"].map(key => [key, Boolean(document.querySelector(`[name='cg-permission'][value='${key}']`)?.checked)]));
+        const permissions = Object.fromEntries(["viewMedicationSchedule", "viewAdherenceHistory", "viewSymptoms", "viewWaterIntake", "missedDoseAlerts", "patientApprovedChatAlerts"].map(key => [key, Boolean(document.querySelector(`[name='cg-permission'][value='${key}']`)?.checked)]));
         try { const response = await authFetch(`${API_BASE}/caregiver/invitations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: invitedEmail, permissions, consentGiven: document.getElementById("caregiver-link-consent").checked, chatbotConsentGiven: document.getElementById("caregiver-chat-consent").checked }) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "Invitation could not be sent."); clearPendingCaregiverEmail(currentUser?.email, invitedEmail); status.textContent = "Invitation sent and pending acceptance."; event.target.reset(); await loadCaregiverSupport(); }
         catch (error) { status.textContent = error.message || "Invitation could not be sent. Your entries are still available."; }
     });
@@ -1316,7 +1394,8 @@ function setupAuthView() {
 function switchToLoginMode() {
     const page = document.querySelector(".auth-page");
     page?.classList.add("auth-mode-login");
-    page?.classList.remove("auth-mode-signup", "google-consent-needed");
+    page?.classList.remove("auth-mode-signup", "google-consent-needed", "google-setup-active");
+    document.getElementById("google-complete-form").hidden = true;
     const googleArea = document.getElementById("google-auth-area");
     if (googleArea?.dataset.ready) googleArea.hidden = false;
     document.getElementById("google-flow-label").textContent = "Sign in with Google";
@@ -1335,7 +1414,8 @@ function switchToLoginMode() {
 function switchToSignupMode() {
     const page = document.querySelector(".auth-page");
     page?.classList.add("auth-mode-signup");
-    page?.classList.remove("auth-mode-login", "google-consent-needed");
+    page?.classList.remove("auth-mode-login", "google-consent-needed", "google-setup-active");
+    document.getElementById("google-complete-form").hidden = true;
     const googleArea = document.getElementById("google-auth-area");
     if (googleArea?.dataset.ready) googleArea.hidden = false;
     document.getElementById("google-flow-label").textContent = "Sign up with Google";
@@ -2117,6 +2197,45 @@ async function setupGoogleSignIn() {
     if (!area) return;
     if (area.dataset.ready === "true" || area.dataset.ready === "loading") return;
     area.dataset.ready = "loading";
+    let pendingGoogleCredential = null;
+    const setupForm = document.getElementById("google-complete-form");
+    const closeSetup = () => {
+        pendingGoogleCredential = null;
+        setupForm?.reset();
+        setupForm.hidden = true;
+        document.querySelector(".auth-page")?.classList.remove("google-setup-active");
+        area.hidden = false;
+    };
+    document.getElementById("google-complete-cancel")?.addEventListener?.("click", closeSetup);
+    document.getElementById("google-complete-read-terms")?.addEventListener?.("click", () => document.getElementById("google-open-terms-btn")?.click());
+    setupForm?.addEventListener?.("submit", async event => {
+        event.preventDefault();
+        const status = document.getElementById("google-complete-error");
+        if (!pendingGoogleCredential) { status.textContent = "Choose Continue with Google again to finish setup."; return; }
+        const role = setupForm.querySelector('input[name="google-role"]:checked')?.value;
+        const name = document.getElementById("google-complete-name").value.trim();
+        if (!role || !name || !document.getElementById("google-complete-terms").checked) {
+            status.textContent = "Enter your name, choose a role, and accept the terms."; return;
+        }
+        const submit = document.getElementById("google-complete-submit");
+        submit.disabled = true;
+        status.textContent = "Creating your account…";
+        try {
+            const response = await fetch(`${API_BASE}/auth/google`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+                credential: pendingGoogleCredential, completeRegistration: true, acceptedTerms: true, role, name,
+                phone: document.getElementById("google-complete-phone").value.trim(),
+                dob: document.getElementById("google-complete-dob").value,
+                gender: document.getElementById("google-complete-gender").value,
+                emergencyContact: document.getElementById("google-complete-emergency").value.trim(),
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+            }) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || "Account setup failed. Try Continue with Google again.");
+            pendingGoogleCredential = null;
+            completeLoginFromResponse(data);
+        } catch (error) { status.textContent = error.message || "Account setup failed."; }
+        finally { submit.disabled = false; }
+    });
     try {
         const configuration = await fetch(`${API_BASE}/auth/config`).then(response => response.json());
         if (!configuration.googleClientId) throw new Error("Google sign-in is not configured.");
@@ -2139,6 +2258,19 @@ async function setupGoogleSignIn() {
                     ? await authFetch(`${API_BASE}/auth/google/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, currentPassword: document.getElementById("google-link-password").value }) })
                     : await fetch(`${API_BASE}/auth/google`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential, acceptedTerms: document.getElementById("google-terms").checked, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
                 const data = await response.json().catch(() => ({}));
+                if (!link && response.status === 428 && data.registrationRequired) {
+                    pendingGoogleCredential = credential;
+                    setupForm?.reset();
+                    document.getElementById("google-complete-email").textContent = data.email || "";
+                    document.getElementById("google-complete-name").value = data.suggestedName || "";
+                    document.getElementById("google-complete-error").textContent = "";
+                    setupForm.hidden = false;
+                    area.hidden = true;
+                    document.querySelector(".auth-page")?.classList.add("google-setup-active");
+                    setupForm.scrollIntoView?.({ block: "start" });
+                    document.getElementById("google-complete-name")?.focus?.({ preventScroll: true });
+                    return;
+                }
                 if (!response.ok) {
                     if (!link && response.status === 400 && /Accept the Terms/.test(data.message || "")) {
                         document.querySelector(".auth-page")?.classList.add("google-consent-needed");
@@ -3204,6 +3336,8 @@ async function renderDashboard() {
     if (!currentUser) return;
     const accountId = currentUser.id;
     const caregiver = currentUser.role?.toUpperCase() === "CAREGIVER";
+    const sharedHealthPanel = document.getElementById("caregiver-shared-health");
+    if (sharedHealthPanel && !caregiver) sharedHealthPanel.hidden = true;
     for (const id of ["water-card", "streak-main-card", "quick-symptom-recent"]) {
         const card = document.getElementById(id);
         if (card) card.hidden = caregiver;
@@ -3240,6 +3374,7 @@ async function renderDashboard() {
         return false;
     }
     if (renderId !== _dashboardRenderId || currentUser?.id !== accountId) return null;
+    if (caregiver) void renderCaregiverSharedHealth(sharedHealthPanel, context).catch(error => console.warn("Shared health view failed:", error));
     if (caregiver && (!context || !context.viewMedicationSchedule)) {
         tbody.replaceChildren(); scheduleTable.style.display = "none"; noMedsMsg.style.display = "block";
         noMedsMsg.textContent = context
@@ -3284,9 +3419,15 @@ async function renderDashboard() {
             tbody.innerHTML = [1,2,3].map(() => `<tr class="schedule-skeleton"><td><span style="width:70%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:40%"></span></td><td><span style="width:30%"></span></td></tr>`).join("");
             noMedsMsg.style.display = "none";
         }
+        if (caregiver) {
+            if (statsElem) statsElem.textContent = "Refreshing the patient's schedule…";
+            for (const id of ["totalDoses", "takenDoses", "pendingDoses", "adherence"]) {
+                const item = document.getElementById(id); if (item) item.textContent = "—";
+            }
+        }
         const [logsRes, medsRes] = await Promise.allSettled([
-            context.viewAdherenceHistory ? fetchJsonCached(`${API_BASE}/logs/today/${dashboardOwnerId}?date=${encodeURIComponent(todayStr)}`, 10000) : Promise.resolve([]),
-            fetchJsonCached(`${medsUrl}?date=${encodeURIComponent(todayStr)}`, 30000)
+            context.viewAdherenceHistory ? (caregiver ? fetchJsonFresh : fetchJsonCached)(`${API_BASE}/logs/today/${dashboardOwnerId}?date=${encodeURIComponent(todayStr)}`, 10000) : Promise.resolve([]),
+            (caregiver ? fetchJsonFresh : fetchJsonCached)(`${medsUrl}?date=${encodeURIComponent(todayStr)}`, 30000)
         ]);
         if (renderId !== _dashboardRenderId || currentUser?.id !== accountId) return;
 
@@ -3779,7 +3920,7 @@ async function renderHistory() {
         const userId = context.id;
         // Counts are supplementary. A slow or failed stats request must not
         // keep the activity log in its loading state.
-        void fetchJsonCached(`${API_BASE}/logs/adherence/stats/${userId}?days=0`, 10000)
+        void (currentUser.role?.toUpperCase() === "CAREGIVER" ? fetchJsonFresh : fetchJsonCached)(`${API_BASE}/logs/adherence/stats/${userId}?days=0`, 10000)
             .then((historyStats) => {
                 if (renderId !== _historyRenderId || currentUser?.id !== accountId) return;
                 const takenCountEl = document.getElementById("hist-taken-count");
@@ -4221,8 +4362,8 @@ async function renderReports(preloadedHistory, preloadedContext) {
         // report (symptoms, water, vitals and every dose row). Load that only
         // for its own health-record section after the primary view is painted.
         const [dailySummary, stats] = await Promise.all([
-            fetchJsonCached(`${API_BASE}/logs/summary/${reportOwnerId}?days=${chartDays}`, 10000),
-            fetchJsonCached(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=${statsApiDays}`, 10000)
+            (currentUser.role?.toUpperCase() === "CAREGIVER" ? fetchJsonFresh : fetchJsonCached)(`${API_BASE}/logs/summary/${reportOwnerId}?days=${chartDays}`, 10000),
+            (currentUser.role?.toUpperCase() === "CAREGIVER" ? fetchJsonFresh : fetchJsonCached)(`${API_BASE}/logs/adherence/stats/${reportOwnerId}?days=${statsApiDays}`, 10000)
         ]);
         if (renderId !== _reportsRenderId || currentUser?.id !== accountId) return;
         _rptStats = stats;
@@ -4549,7 +4690,7 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     // overwrites.  For the remaining four endpoints fire them in parallel as before.
     const parallelFetches = [
         needMeds && context.viewMedicationSchedule ? authFetch(_analyticsMedsUrl) : Promise.resolve(null),
-        needTodayLogs ? fetchJsonCached(`${API_BASE}/logs/today/${uid}?date=${encodeURIComponent(_analyticsTodayStr)}`, 10000).catch(() => null) : Promise.resolve(null),
+        needTodayLogs ? (caregiver ? fetchJsonFresh : fetchJsonCached)(`${API_BASE}/logs/today/${uid}?date=${encodeURIComponent(_analyticsTodayStr)}`, 10000).catch(() => null) : Promise.resolve(null),
         caregiver ? Promise.resolve(null) : fetchJsonCached(`${API_BASE}/bmi/recent/${uid}?limit=100`, 10000).catch(() => null),
         caregiver ? Promise.resolve(null) : fetchJsonCached(`${API_BASE}/vitals/recent/${uid}?limit=100`, 10000).catch(() => null)
     ];
@@ -4669,7 +4810,10 @@ function renderAnalyticsHealthRecords(report, caregiver) {
     if (!root) return;
     root.replaceChildren();
     if (caregiver) {
-        root.textContent = "Symptoms and water intake remain private to the patient. The patient can share a doctor report directly.";
+        root.textContent = "Loading patient-approved health records…";
+        void resolveDashboardPatient()
+            .then(selected => renderCaregiverSharedHealth(root, selected, 30))
+            .catch(() => { root.textContent = "Could not load shared health records. Try again."; });
         return;
     }
     if (!report) {

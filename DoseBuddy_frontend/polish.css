@@ -125,3 +125,8 @@ body.dark-mode :is(button, a, [role="button"]):focus-visible {
     background: var(--surface);
     color: var(--text-primary);
 }
+.caregiver-shared-health { margin-block: 1.25rem; padding: 1.25rem; }
+.caregiver-shared-health[hidden] { display: none !important; }
+.caregiver-shared-health > section { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color, #333); }
+.caregiver-shared-health ul { margin: 0.5rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+.caregiver-shared-health li + li { margin-top: 0.5rem; }

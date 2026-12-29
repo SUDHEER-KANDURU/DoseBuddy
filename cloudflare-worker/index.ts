@@ -211,7 +211,7 @@ async function accessible(
   envOrDb: Env | any,
   actor: User,
   target: User,
-  permission?: "viewMedicationSchedule" | "viewAdherenceHistory" | "missedDoseAlerts"
+  permission?: "viewMedicationSchedule" | "viewAdherenceHistory" | "viewSymptoms" | "viewWaterIntake" | "missedDoseAlerts"
 ): Promise<boolean> {
   if (actor.id === target.id) return true;
   if (!permission || actor.role?.toUpperCase() !== "CAREGIVER" || target.role?.toUpperCase() !== "PATIENT") return false;
@@ -3175,14 +3175,36 @@ const worker = {
           stage = "user_lookup";
           const [existing] = await query<User[]>(db, "SELECT id FROM users WHERE email=? LIMIT 1 FOR UPDATE", [identity.email]);
           if (existing.length) { await db.commit(); return json({ message: "An account already uses this email. Sign in with your password, then link Google in Profile Settings." }, 409); }
+          // Never infer a new account's role from the Google identity. Existing
+          // linked users return above and cannot change role through this route.
+          if (b.completeRegistration !== true) {
+            await db.commit();
+            return json({ registrationRequired: true, email: identity.email, suggestedName: identity.name || "" }, 428);
+          }
+          const role = String(b.role || "").toUpperCase();
+          const name = String(b.name || "").trim();
+          const phone = String(b.phone || "").trim();
+          const dob = String(b.dob || "").trim();
+          const gender = String(b.gender || "").trim();
+          const emergencyContact = String(b.emergencyContact || "").trim();
+          if (!name || name.length > 100 || !["PATIENT", "CAREGIVER"].includes(role)) {
+            await db.commit(); return json({ message: "Enter your name and choose Patient or Caregiver" }, 400);
+          }
+          const parsedDob = dob ? new Date(`${dob}T00:00:00Z`) : null;
+          if (phone.length > 255 || emergencyContact.length > 255 ||
+              (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || !parsedDob || Number.isNaN(parsedDob.getTime()) ||
+                parsedDob.toISOString().slice(0, 10) !== dob)) ||
+              (gender && !["Male", "Female", "Other", "Prefer not to say"].includes(gender))) {
+            await db.commit(); return json({ message: "Review the optional profile details" }, 400);
+          }
           if (b.acceptedTerms !== true) { await db.commit(); return json({ message: "Accept the Terms & Conditions before creating an account" }, 400); }
           const unavailablePassword = await bcrypt.hash(crypto.randomUUID() + crypto.randomUUID(), 10);
           const signupZone = canonicalTimeZone(b.timeZone) ?? "UTC";
           stage = "user_create";
           const [created] = await query<Json>(db, `INSERT INTO users
-            (name,email,password_hash,role,patient_email,accepted_terms,time_zone,accepted_terms_timestamp,email_verified_at,created_at,updated_at)
-            VALUES (?,?,?,'PATIENT',NULL,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
-            [identity.name, identity.email, unavailablePassword, signupZone]);
+            (name,email,password_hash,role,patient_email,phone,dob,gender,emergency_contact,accepted_terms,time_zone,accepted_terms_timestamp,email_verified_at,created_at,updated_at)
+            VALUES (?,?,?,?,NULL,?,?,?,?,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
+            [name, identity.email, unavailablePassword, role, phone || null, dob || null, gender || null, emergencyContact || null, signupZone]);
           stage = "identity_create";
           await query(db, "INSERT INTO auth_external_identities(user_id,provider,provider_subject,provider_email) VALUES (?,'GOOGLE',?,?)", [created.insertId, identity.sub, identity.email]);
           const user = await getUser(db, Number(created.insertId));
@@ -3601,9 +3623,10 @@ const worker = {
           if (existingRows.length) return json({ message: "An invitation is already pending for this email" }, 409);
           const [insert] = await query<Json>(env,
             `INSERT INTO caregiver_invitations
-             (patient_id,caregiver_email,status,can_view_medication_schedule,can_view_adherence_history,receive_missed_dose_alerts,receive_chatbot_alerts,patient_consent_at,chatbot_consent_at,expires_at,created_at)
-             VALUES (?,?,'PENDING',?,?,?,?,NOW(3),IF(?=1,NOW(3),NULL),DATE_ADD(NOW(3),INTERVAL 7 DAY),NOW(3))`,
-            [actor.id, email, permissions.viewMedicationSchedule, permissions.viewAdherenceHistory, permissions.missedDoseAlerts,
+             (patient_id,caregiver_email,status,can_view_medication_schedule,can_view_adherence_history,can_view_symptoms,can_view_water_intake,receive_missed_dose_alerts,receive_chatbot_alerts,patient_consent_at,chatbot_consent_at,expires_at,created_at)
+             VALUES (?,?,'PENDING',?,?,?,?,?,?,NOW(3),IF(?=1,NOW(3),NULL),DATE_ADD(NOW(3),INTERVAL 7 DAY),NOW(3))`,
+            [actor.id, email, permissions.viewMedicationSchedule, permissions.viewAdherenceHistory,
+              permissions.viewSymptoms, permissions.viewWaterIntake, permissions.missedDoseAlerts,
               permissions.patientApprovedChatAlerts, permissions.patientApprovedChatAlerts]);
           return json({ invitationId: Number(insert.insertId), email, status: "PENDING", expiresInDays: 7 }, 201);
         } catch (err) {
@@ -3619,7 +3642,8 @@ const worker = {
           await query(env, "UPDATE caregiver_invitations SET status='EXPIRED' WHERE caregiver_email=? AND status='PENDING' AND expires_at<=NOW()", [actor.email.toLowerCase()]);
           const [rows] = await query<Json[]>(env,
             `SELECT i.id AS invitationId,u.name AS patientName,i.can_view_medication_schedule AS viewMedicationSchedule,
-              i.can_view_adherence_history AS viewAdherenceHistory,i.receive_missed_dose_alerts AS missedDoseAlerts,
+              i.can_view_adherence_history AS viewAdherenceHistory,i.can_view_symptoms AS viewSymptoms,
+              i.can_view_water_intake AS viewWaterIntake,i.receive_missed_dose_alerts AS missedDoseAlerts,
               i.receive_chatbot_alerts AS patientApprovedChatAlerts,i.expires_at AS expiresAt
              FROM caregiver_invitations i JOIN users u ON u.id=i.patient_id
              WHERE i.caregiver_email=? AND i.status='PENDING' AND i.expires_at>NOW() ORDER BY i.created_at DESC`, [actor.email.toLowerCase()]);
@@ -3646,13 +3670,15 @@ const worker = {
             if (Number(updated.affectedRows) !== 1) return null;
             await query(db,
               `INSERT INTO caregiver_relationships
-               (patient_id,caregiver_user_id,status,can_view_medication_schedule,can_view_adherence_history,receive_missed_dose_alerts,receive_chatbot_alerts,patient_consent_at,chatbot_consent_at,created_at,updated_at)
-               VALUES (?,?,'ACTIVE',?,?,?,?,?, ?,NOW(),NOW())
+               (patient_id,caregiver_user_id,status,can_view_medication_schedule,can_view_adherence_history,can_view_symptoms,can_view_water_intake,receive_missed_dose_alerts,receive_chatbot_alerts,patient_consent_at,chatbot_consent_at,created_at,updated_at)
+               VALUES (?,?,'ACTIVE',?,?,?,?,?,?,?, ?,NOW(),NOW())
                ON DUPLICATE KEY UPDATE status='ACTIVE',can_view_medication_schedule=VALUES(can_view_medication_schedule),
-               can_view_adherence_history=VALUES(can_view_adherence_history),receive_missed_dose_alerts=VALUES(receive_missed_dose_alerts),
+               can_view_adherence_history=VALUES(can_view_adherence_history),can_view_symptoms=VALUES(can_view_symptoms),
+               can_view_water_intake=VALUES(can_view_water_intake),receive_missed_dose_alerts=VALUES(receive_missed_dose_alerts),
                receive_chatbot_alerts=VALUES(receive_chatbot_alerts),patient_consent_at=VALUES(patient_consent_at),
                chatbot_consent_at=VALUES(chatbot_consent_at),revoked_at=NULL,updated_at=NOW()`,
               [invite.patient_id, actor.id, invite.can_view_medication_schedule, invite.can_view_adherence_history,
+                invite.can_view_symptoms, invite.can_view_water_intake,
                 invite.receive_missed_dose_alerts, invite.receive_chatbot_alerts, invite.patient_consent_at,
                 invite.receive_chatbot_alerts ? invite.chatbot_consent_at : null]);
             return { patientId: Number(invite.patient_id), status: "ACTIVE" };
@@ -3670,6 +3696,7 @@ const worker = {
           const [rows] = await query<Json[]>(env,
             `SELECT r.id AS relationshipId,u.name AS caregiverName,u.email AS caregiverEmail,r.status,
               r.can_view_medication_schedule AS viewMedicationSchedule,r.can_view_adherence_history AS viewAdherenceHistory,
+              r.can_view_symptoms AS viewSymptoms,r.can_view_water_intake AS viewWaterIntake,
               r.receive_missed_dose_alerts AS missedDoseAlerts,r.receive_chatbot_alerts AS patientApprovedChatAlerts
              FROM caregiver_relationships r JOIN users u ON u.id=r.caregiver_user_id WHERE r.patient_id=? ORDER BY r.updated_at DESC`, [actor.id]);
           const [invitations] = await query<Json[]>(env,
@@ -3688,6 +3715,7 @@ const worker = {
           const [rows] = await query<Json[]>(env,
             `SELECT r.id AS relationshipId,u.id AS patientId,u.name AS patientName,u.time_zone AS patientTimeZone,
               r.can_view_medication_schedule AS viewMedicationSchedule,r.can_view_adherence_history AS viewAdherenceHistory,
+              r.can_view_symptoms AS viewSymptoms,r.can_view_water_intake AS viewWaterIntake,
               r.receive_missed_dose_alerts AS missedDoseAlerts,r.receive_chatbot_alerts AS patientApprovedChatAlerts
              FROM caregiver_relationships r JOIN users u ON u.id=r.patient_id
              WHERE r.caregiver_user_id=? AND r.status='ACTIVE' ORDER BY r.created_at DESC`, [actor.id]);
@@ -3698,6 +3726,36 @@ const worker = {
         }
       }
 
+      // Health sharing is read-only and requires separate, explicit patient
+      // permissions. The caregiver's own records are never substituted.
+      const sharedHealth = path.match(/^\/api\/caregiver\/patients\/(\d+)\/(water|symptoms)$/);
+      if (sharedHealth && request.method === "GET") {
+        if (actor.role?.toUpperCase() !== "CAREGIVER") return json({ message: "Caregiver account required" }, 403);
+        const patient = await getUser(env, Number(sharedHealth[1]));
+        if (!patient || patient.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient not found" }, 404);
+        const section = sharedHealth[2];
+        if (!await accessible(env, actor, patient, section === "water" ? "viewWaterIntake" : "viewSymptoms")) {
+          return json({ message: "Patient has not shared this information" }, 403);
+        }
+        if (section === "water") {
+          const zone = canonicalTimeZone(patient.time_zone) || "UTC";
+          const today = waterLocalDate(new Date(), zone)!;
+          const state = await waterSnapshot(env, patient.id, today, zone);
+          const [history] = await query<Json[]>(env,
+            `SELECT DATE_FORMAT(local_date,'%Y-%m-%d') AS localDate,SUM(amount_ml) AS totalMl
+             FROM water_intake_entries WHERE user_id=? AND local_date BETWEEN DATE_SUB(?,INTERVAL 6 DAY) AND ?
+             GROUP BY local_date ORDER BY local_date DESC`, [patient.id, today, today]);
+          return json({ localDate: today, totalMl: state.totalMl, dailyGoalMl: state.preferences.dailyGoalMl,
+            history: history.map(row => ({ localDate: row.localDate, totalMl: Number(row.totalMl) })) });
+        }
+        const [rows] = await query<Json[]>(env,
+          `SELECT se.id,se.symptom,se.severity,DATE_FORMAT(se.onset_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS onsetAt,
+             se.notes,m.name AS medicationName FROM symptom_entries se
+             LEFT JOIN medications m ON m.id=se.medication_id AND m.user_id=se.user_id
+           WHERE se.user_id=? ORDER BY se.onset_at DESC,se.id DESC LIMIT 30`, [patient.id]);
+        return json({ records: rows });
+      }
+
       const relationshipAction = path.match(/^\/api\/caregiver\/relationships\/(\d+)$/);
       if (relationshipAction && (request.method === "PATCH" || request.method === "DELETE")) {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
@@ -3705,7 +3763,7 @@ const worker = {
           if (request.method === "DELETE") {
             const [result] = await query<Json>(env,
               `UPDATE caregiver_relationships SET status='REVOKED',can_view_medication_schedule=0,can_view_adherence_history=0,
-               receive_missed_dose_alerts=0,receive_chatbot_alerts=0,chatbot_consent_at=NULL,revoked_at=NOW(),updated_at=NOW()
+               can_view_symptoms=0,can_view_water_intake=0,receive_missed_dose_alerts=0,receive_chatbot_alerts=0,chatbot_consent_at=NULL,revoked_at=NOW(),updated_at=NOW()
                WHERE id=? AND patient_id=? AND status='ACTIVE'`, [Number(relationshipAction[1]), actor.id]);
             return Number(result.affectedRows) ? json({ status: "REVOKED" }) : json({ message: "Relationship not found" }, 404);
           }
@@ -3714,10 +3772,10 @@ const worker = {
           const permissions = validateCaregiverPermissions(b.permissions);
           if (!permissions || b.consentGiven !== true || (permissions.patientApprovedChatAlerts && b.chatbotConsentGiven !== true)) return json({ message: "Invalid permissions or missing consent" }, 400);
           const [result] = await query<Json>(env,
-            `UPDATE caregiver_relationships SET can_view_medication_schedule=?,can_view_adherence_history=?,receive_missed_dose_alerts=?,
+            `UPDATE caregiver_relationships SET can_view_medication_schedule=?,can_view_adherence_history=?,can_view_symptoms=?,can_view_water_intake=?,receive_missed_dose_alerts=?,
              receive_chatbot_alerts=?,chatbot_consent_at=IF(?=1,NOW(),NULL),updated_at=NOW()
              WHERE id=? AND patient_id=? AND status='ACTIVE'`,
-            [permissions.viewMedicationSchedule, permissions.viewAdherenceHistory, permissions.missedDoseAlerts,
+            [permissions.viewMedicationSchedule, permissions.viewAdherenceHistory, permissions.viewSymptoms, permissions.viewWaterIntake, permissions.missedDoseAlerts,
               permissions.patientApprovedChatAlerts, permissions.patientApprovedChatAlerts, Number(relationshipAction[1]), actor.id]);
           return Number(result.affectedRows) ? json({ status: "ACTIVE", permissions }) : json({ message: "Relationship not found" }, 404);
         } catch (err) {

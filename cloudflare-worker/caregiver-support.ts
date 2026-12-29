@@ -1,6 +1,8 @@
 export const CAREGIVER_PERMISSION_COLUMNS = {
   viewMedicationSchedule: "can_view_medication_schedule",
   viewAdherenceHistory: "can_view_adherence_history",
+  viewSymptoms: "can_view_symptoms",
+  viewWaterIntake: "can_view_water_intake",
   missedDoseAlerts: "receive_missed_dose_alerts",
   patientApprovedChatAlerts: "receive_chatbot_alerts"
 } as const;
@@ -11,6 +13,8 @@ type QueryDb = { query(sql: string, values?: unknown[]): Promise<[any[], unknown
 const FALSE_PERMISSIONS: CaregiverPermissions = {
   viewMedicationSchedule: false,
   viewAdherenceHistory: false,
+  viewSymptoms: false,
+  viewWaterIntake: false,
   missedDoseAlerts: false,
   patientApprovedChatAlerts: false
 };
