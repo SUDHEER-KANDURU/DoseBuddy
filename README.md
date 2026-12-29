@@ -1,415 +1,194 @@
-<div align="center">
-
-<br/>
-
 # DoseBuddy
 
-### Medicine reminders, health tracking, and AI assistance
+DoseBuddy is a website for managing medicine schedules and keeping a record of what you have taken. It also brings water tracking, health measurements, reports, and optional caregiver support into one place.
 
-<br/>
+**[Open DoseBuddy](https://dosebuddy-frontend.dosebuddy-health.workers.dev/)**
 
-**DoseBuddy** helps people plan medicines, record doses, track water and vitals, and review their health routine in one website. It also offers optional caregiver sharing and AI-assisted guidance. It is a reminder tool, not a substitute for medical advice.
+DoseBuddy helps with reminders and record keeping. It does not provide a diagnosis, replace a clinician, or guarantee that every device will display every notification. Keep another reminder method for time-critical medicines.
 
-<br/>
+## Start using DoseBuddy
 
-</div>
+1. Create an account with your email and a verification code, or choose **Continue with Google**. You can also reset a forgotten password.
+2. Add a medicine with its dosage, instructions, start and end dates, and daily times. If you upload a prescription, check every extracted detail before saving.
+3. Open the dashboard to see today's doses. Mark a dose when you take it and review your recorded actions in History.
+4. If you want background alerts, allow notifications and enable them on **each** phone or computer you use. Notification Preferences includes a test for that device.
+5. Use the other tools only if they help you: water intake, BMI, vitals, reports, AI assistance, and caregiver sharing are optional.
 
----
+## What the app can do
 
-## Get started
+### Accounts and personal settings
 
-1. Open the [DoseBuddy website](https://dosebuddy-frontend.dosebuddy-health.workers.dev/).
-2. Create an account with email and a verification code, or choose **Continue with Google**. Existing users can sign in with their account.
-3. Add a medicine, its dosage, and the times prescribed by your clinician. Review any details extracted from an uploaded prescription before saving them.
-4. On the dashboard, mark each dose when taken. You can also set an optional water goal and record water intake.
-5. To receive background reminders, allow browser notifications and enable them separately on every device you use. Use Notification Preferences to check delivery status and send a test push.
+- Sign up with email verification or Google, sign in, and reset a forgotten password.
+- Manage your profile, password, email verification, Google sign-in link, and privacy settings from the profile menu.
+- Use a patient account for your own routine or a caregiver account for access a patient has approved.
+- Switch between light and dark themes. The layout works on desktop and mobile screens.
 
-You can invite a caregiver from **Care & Safety** and choose exactly which information they may see. Caregiver access is optional and can be revoked.
+### Medicines and doses
 
-The [screenshots](#screenshots) show these features without using anyone's private health information.
+- Add, edit, and remove medicines with more than one reminder time per day.
+- Enter a prescription manually or upload one for AI-assisted extraction. The review screen flags uncertain or missing details; check the original document, including every page, before adding a medicine.
+- See today's scheduled doses and whether each is upcoming, due, taken, missed, or otherwise resolved.
+- Record dose actions and browse History. History has date, medicine, and status filters and can load older recorded actions. Past recorded actions can remain visible after a medicine is removed.
+- Optionally track medicine stock and use refill reminders.
 
----
+### Reminders and notifications
 
-## About the Project
+- Receive eligible medicine, missed-dose, stock, and optional water reminders. The app uses your local time zone for schedules.
+- See in-app notifications and mark or dismiss them. Browser push can also show alerts while the page is closed when the browser and device permit it.
+- Set notification preferences, choose whether to play sound, and test a browser alert or a server push to the current device.
+- Enable push separately on each device. A push service accepting a message does not prove the device displayed it; browser, network, battery, and operating-system settings can affect delivery.
 
-DoseBuddy helps people maintain medication routines while keeping each dose traceable. The current application uses a static browser client, a Cloudflare Worker API, TiDB Cloud through `@tidbcloud/serverless`, and a scheduled Worker reconciliation job for dose occurrences.
+### Health tracking and reports
 
-### What DoseBuddy Provides
+- Record water intake with quick amounts or a custom amount, choose a daily goal, and optionally set water reminder times.
+- Calculate BMI from height and weight, and review saved measurements. BMI is a screening measure, not a diagnosis.
+- Log vitals and review recent readings and trends.
+- View adherence charts, medicine activity, streaks, and achievements. A perfect streak day requires every scheduled dose to be taken.
+- Preview and download a doctor-ready PDF report. Choose its date range and which sections to include, such as medicines, dose history, water, vitals, and BMI.
 
-| Challenge | DoseBuddy's Solution |
-|---|---|
-| Forgetting a scheduled dose | User-local schedules, foreground reminders, and eligible Web Push delivery |
-| Tracking whether a dose was taken | Authoritative dose occurrences and intake history |
-| Time-zone and DST errors | IANA time-zone storage and server-side occurrence resolution |
-| Duplicate reminder delivery | Stable event identities, delivery claims, and a retry ledger |
-| Prescription data entry | Gemini Vision OCR and structured medicine extraction |
-| Health questions and trends | Unified AI assistant, vitals, BMI, adherence, and reports |
+### Caregiver and safety tools
 
-> **Reminder delivery:** browser notifications require permission, a valid Push subscription, configured VAPID credentials, and supported device settings. Provider acceptance does not prove that a device displayed or played a notification.
+- A patient can invite a caregiver by email. The caregiver signs in with that address using a caregiver account and accepts the invitation.
+- The patient chooses what the caregiver may view, can change those permissions, and can revoke access.
+- Patient updates are sent only when the patient chooses to send them. Emergency caregiver alerts and location sharing require separate choices and consent. DoseBuddy is not an emergency service.
 
----
+### Assistance and nearby care
 
-## Key Highlights
+- Ask the AI assistant questions about medicines, symptoms, and your schedule. Its answers are informational and should be checked with a qualified clinician.
+- Search for nearby hospitals by place or location and open a result in a map. Listings depend on the external places service and may sometimes be unavailable.
 
-<div align="center">
+## Screenshots and what they show
 
-|  JWT Auth |  Dose Ledger |  Web Push |  Time Zones |
-|:---:|:---:|:---:|:---:|
-| Access and refresh tokens | Pending, taken, and missed states | Service Worker notification rendering | IANA zones and DST-aware scheduling |
-
-|  AI Assistant |  Prescription OCR |  Health Analytics |  Themes |
-|:---:|:---:|:---:|:---:|
-| Health and medicine guidance | Extract medicine details from uploads | Adherence, history, BMI, and vitals | Responsive light and dark modes |
-
-</div>
-
----
-
-## Features
-
-<details>
-<summary><b> Medication & Adherence</b></summary>
-<br/>
-
-- **Medication Management** — Create, update, and delete medications with multiple daily times
-- **Dose Occurrences** — Stable per-dose identities for pending, taken, and missed transitions
-- **Mark as Taken** — Authorized, idempotent intake updates with legacy-schema compatibility
-- **Missed-dose Reconciliation** — Scheduled Worker processing with a one-minute grace boundary
-- **Adherence Insights** — History, trends, streaks, and dashboard summaries
-
-</details>
-
-<details>
-<summary><b> Notifications</b></summary>
-<br/>
-
-- **Foreground Alerts** — Browser notifications and optional sound when a page is active and browser policy permits
-- **Background Web Push** — Service Worker push handling and notification-click navigation
-- **Subscription Lifecycle** — VAPID public-key retrieval, authenticated subscribe/unsubscribe, expiration handling, and diagnostics
-- **Duplicate Prevention** — Stable notification event IDs and delivery-attempt claim records
-- **Time-zone-aware Scheduling** — User-local time, date boundaries, and daylight-saving transitions handled server-side
-
-</details>
-
-<details>
-<summary><b> AI & Health Features</b></summary>
-<br/>
-
-- **Unified AI Assistant** — Conversational medicine, symptom, and health guidance
-- **Prescription OCR** — Image and document extraction for medication details
-- **Vitals & BMI** — Record and review health measurements
-- **Caregiver Access** — Authorized patient/caregiver views where configured
-
-</details>
-
----
-
-## Tech Stack
-
-### Current Runtime
-
-| Technology | Role |
-|---|---|
-| Cloudflare Workers | TypeScript API and scheduled reconciliation |
-| TiDB Cloud Starter | Users, medications, intake ledger, occurrences, subscriptions, and delivery attempts |
-| `@tidbcloud/serverless` | Database access from the Worker over HTTPS |
-| Cloudflare Workers Static Assets | Frontend hosting |
-| Vanilla JavaScript | SPA rendering, authenticated API client, Service Worker registration |
-| Service Worker + Push API | Background notification display on supported browsers |
-| VAPID | Web Push application-server authentication |
-
-### Supporting Services
-
-| Provider | Purpose |
-|---|---|
-| Groq | Optional AI-assisted medicine and health guidance |
-| Google Gemini | Optional prescription-image extraction |
-| Legacy Spring Boot project | Retained under DoseBuddy_Backend; the Cloudflare Worker is the current API runtime |
-
----
-
-## System Architecture
-
-~~~
-┌──────────────────────────────────────────────────────────────────┐
-│                           USER BROWSER                            │
-│  Static SPA · Service Worker · Push Subscription · Optional Audio │
-└──────────────────────────────┬───────────────────────────────────┘
-                               │ HTTPS / JSON
-                               ▼
-┌──────────────────────────────────────────────────────────────────┐
-│                     CLOUDFLARE WORKERS                           │
-│ Auth · Medication API · Intake API · AI routes · Scheduled Cron  │
-└───────────────────────┬───────────────────────────────┬──────────┘
-                        │ TiDB serverless                │ Web Push
-                        ▼                                ▼
-┌───────────────────────────────┐          ┌────────────────────────┐
-│          TIDB CLOUD           │          │   Browser Push Service  │
-│ users · medications · times   │          │ Service Worker displays │
-│ dose_occurrences · logs       │          │ system notification     │
-│ subscriptions · delivery log  │          └────────────────────────┘
-└───────────────────────────────┘
-~~~
-
-### Reminder Lifecycle
-
-1. A medication schedule is stored with the user's IANA time zone.
-2. The scheduled Worker reconciles due occurrences and writes authoritative state.
-3. After a committed reminder or missed-dose transition, eligible subscriptions are claimed.
-4. The Worker records each delivery attempt and sends a VAPID-signed Web Push request.
-5. When the browser receives the push, the Service Worker displays a system notification.
-
-The server can verify a state transition and provider response. Browser receipt and operating-system display remain device-dependent.
-
----
-
-## Screenshots
-
-The app screenshots use synthetic demo content, not real account or health records. The Google button is a visual stand-in because its third-party script is disabled during documentation capture. The hospital listings and notification delivery status in those previews are illustrative. The final image is a real server push test displayed by Chrome; it contains no medicine or account information.
+The app screenshots below use synthetic demo content, not a real person's account or health records. The Google button is a visual stand-in because the documentation capture disables its third-party script. Hospital listings and the delivery status in the settings preview are illustrative. The **background push test** image is different: it is a real test alert displayed in Chrome's notification area.
 
 ### Sign in
-![Sign in](Screenshots/login.png)
+
+Use email and password or continue with Google. New users can sign up from this page.
+
+![DoseBuddy sign-in page](Screenshots/login.png)
 
 ### Email verification
-![Email verification](Screenshots/email-verification.png)
+
+Enter the code sent to your email address to finish the email verification step.
+
+![Email verification form](Screenshots/email-verification.png)
 
 ### Dashboard
-![Dashboard](Screenshots/dashboard.png)
+
+See today's medicines, dose counts, recent activity, water intake, and streak progress in one place.
+
+![Patient dashboard with demo data](Screenshots/dashboard.png)
 
 ### Add Medicine
-![Add Medicine](Screenshots/add-medicine.png)
 
-### Analytics & Reports
-![Analytics and reports](Screenshots/analytics.png)
+Enter medicine details and a schedule manually, or upload a prescription for review before saving.
+
+![Add Medicine form](Screenshots/add-medicine.png)
+
+### Analytics and Reports
+
+Review adherence and health trends, then prepare a PDF report for a clinician.
+
+![Analytics and reports page](Screenshots/analytics.png)
 
 ### Dose History
-![Dose history](Screenshots/history.png)
+
+Review recorded dose actions, filter them, and load older entries.
+
+![Dose History page](Screenshots/history.png)
 
 ### BMI Calculator
-![BMI calculator](Screenshots/bmi.png)
+
+Enter height and weight to calculate BMI and see a general explanation of the result.
+
+![BMI calculator with demo measurements](Screenshots/bmi.png)
 
 ### Vitals Log
-![Vitals log](Screenshots/vitals.png)
+
+Save health measurements and review their recent records and charts.
+
+![Vitals Log page](Screenshots/vitals.png)
 
 ### Nearby Hospitals
-![Nearby hospitals](Screenshots/hospitals.png)
+
+Search a place or use your location to find care locations. The listings shown here are examples, not live search results.
+
+![Nearby Hospitals preview with illustrative listings](Screenshots/hospitals.png)
 
 ### AI Assistant
-![AI assistant](Screenshots/assistant.png)
+
+Ask a health or medicine question and review the response with the app's medical disclaimer in mind.
+
+![AI Assistant preview](Screenshots/assistant.png)
 
 ### Water Intake
-![Water intake](Screenshots/water.png)
 
-### Streaks & Achievements
-![Streaks and achievements](Screenshots/streaks.png)
+Log water, view progress toward an optional goal, and open settings for reminders.
 
-### Notification preferences and delivery status
-![Notification preferences](Screenshots/notifications.png)
+![Water Intake card](Screenshots/water.png)
+
+### Streaks and Achievements
+
+See consecutive perfect medicine days, weekly progress, and earned milestones.
+
+![Streaks and achievements cards](Screenshots/streaks.png)
+
+### Notification Preferences
+
+Control reminder types and sounds, check this device's subscription, and send a test push.
+
+![Notification preferences preview](Screenshots/notifications.png)
 
 ### Real background push test
-This alert was sent by the live DoseBuddy Worker to a subscribed browser and appeared in Chrome's notification area. It verifies that particular test delivery, not future medicine or water delivery on every device.
+
+This alert was sent by the live DoseBuddy Worker to a subscribed browser and appeared in Chrome's notification area. It confirms this one test delivery, not future medicine or water delivery on every device.
 
 ![Real DoseBuddy server push test in Chrome's notification area](Screenshots/real-push-test.png)
 
 ### Caregiver support
-![Caregiver permissions and invitation](Screenshots/caregiver.png)
 
----
+A patient can invite a caregiver and select permissions. This preview did not send an invitation.
 
-## Project Structure
+![Caregiver invitation and permissions preview](Screenshots/caregiver.png)
 
-~~~
-DoseBuddy/
-├── cloudflare-worker/              # Current TypeScript Worker API
-│   ├── index.ts                    # Routes, auth, Cron entry point
-│   ├── scheduling.ts               # IANA zone and DST occurrence resolution
-│   ├── dose-occurrences.ts         # Authoritative dose-state transitions
-│   ├── notification-delivery.ts    # Delivery claim and retry ledger
-│   └── web-push.ts                 # VAPID Web Push requests
-├── DoseBuddy_frontend/             # Static SPA and Service Worker
-│   ├── app.js                      # UI, API client, foreground reminders
-│   ├── sw.js                       # Background push and notification clicks
-│   ├── index.html                  # Application shell
-│   └── wrangler.jsonc              # Static asset Worker configuration
-├── DoseBuddy_Backend/              # Legacy Spring Boot implementation
-├── tests/                          # Unit, Worker-runtime, and MySQL integration tests
-├── database-migrations.sql         # Canonical additive MySQL migration
-├── wrangler.jsonc                  # API Worker and Cron configuration
-└── README.md
-~~~
+### Other features without a screenshot
 
----
+The gallery does not show every dialog and state. DoseBuddy also has password reset, profile and privacy settings, medicine editing, stock and refill controls, History filters, report preview and PDF download, caregiver invitation acceptance and revocation, emergency settings, notification read and dismiss actions, and light mode.
 
-## API Overview
+## For developers
 
-### Authentication
+### How it works
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | /api/auth/signup | Create an account |
-| POST | /api/auth/login | Sign in and receive tokens |
-| POST | /api/auth/refresh | Refresh an access token |
+The frontend is a JavaScript app served as Cloudflare Worker static assets. A TypeScript Cloudflare Worker handles authentication, medicines, health records, and scheduled reminder processing. It connects to TiDB Cloud with `@tidbcloud/serverless`. A browser Service Worker receives Web Push and displays system notifications when the device allows it. `DoseBuddy_Backend/` contains an older Spring Boot implementation; the Cloudflare Worker is the current API.
 
-### Medication & Intake
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | /api/medications/add | Add medication and schedule |
-| GET | /api/medications/today/{userId} | Get today's medicines |
-| POST | /api/logs/mark | Mark an authorized dose taken or missed |
-| POST | /api/logs/mark-missed-batch | Reconcile eligible missed doses |
-| GET | /api/logs/today/{userId} | Read today's intake state |
-
-### Time Zone & Push
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET / PUT | /api/user/time-zone | Read or save the user's IANA time zone |
-| GET | /api/push/vapid-key | Get the public VAPID key |
-| POST | /api/push/subscribe | Save a browser Push subscription |
-| POST | /api/push/unsubscribe | Disable a saved subscription |
-| POST | /api/push/test | Send a controlled test push to the authenticated user |
-
----
-
-## Installation & Setup
-
-### Prerequisites
-
-| Tool | Version |
+| Area | Main files |
 |---|---|
-| Node.js | Current LTS recommended |
-| npm | Bundled with Node.js |
-| MySQL | 8.0+ |
-| Wrangler | Installed through project dependencies |
-| Browser | Current Chrome, Edge, Firefox, or another Push-capable browser |
+| Frontend and Service Worker | `DoseBuddy_frontend/index.html`, `app.js`, `sw.js` |
+| Worker API and scheduled jobs | `cloudflare-worker/` |
+| Worker configuration | `wrangler.jsonc`, `DoseBuddy_frontend/wrangler.jsonc` |
+| Schema and guarded migrations | `scripts/migration/` |
+| Tests | `tests/` |
+| Documentation screenshots | `Screenshots/`, `scripts/docs/capture-readme-screenshots.mjs` |
 
-### Step 1 — Install dependencies
+### Run checks locally
 
-~~~
+Use a current Node.js LTS release. Clone the repository, install dependencies, and run the non-production checks:
+
+```sh
 git clone https://github.com/SUDHEER-KANDURU/DoseBuddy.git
 cd DoseBuddy
 npm install
-~~~
-
-### Step 2 — Configure local secrets
-
-Keep secrets outside Git. The API Worker expects these secret names:
-
-| Secret | Required | Purpose |
-|---|---:|---|
-| JWT_SECRET | Yes | Signs access and refresh tokens |
-| DATABASE_URL | Yes | TiDB Cloud Starter connection URL; configure only as a Worker secret |
-| VAPID_PUBLIC_KEY | For Web Push | Browser subscription public key |
-| VAPID_PRIVATE_KEY | For Web Push | Server-side VAPID signing key |
-| VAPID_EMAIL | For Web Push | VAPID contact subject |
-| GROQ_API_KEY | Optional | AI assistant |
-| GEMINI_API_KEY | Optional | Prescription OCR |
-
-Never place private keys, connection strings, or API keys in frontend files, source control, or screenshots.
-
-### Step 3 — Prepare a local database
-
-Use a dedicated disposable MySQL schema for local integration testing. The production TiDB schema is already installed; [TIDB-FRESH-SETUP.md](scripts/migration/TIDB-FRESH-SETUP.md) documents its 32-table structure and disposable validation. Do not run either schema file against the populated production database.
-
-### Step 4 — Run checks
-
-~~~
-npm run test:unit
-npm run build
-npm run test:workerd
-npx wrangler deploy --dry-run
-~~~
-
-MySQL integration tests require a loopback-only disposable database URL supplied at runtime:
-
-~~~
-npm run test:integration
-~~~
-
-On Windows, the guarded local runner prompts for the MySQL password without echoing it, creates a separate disposable schema for each integration check, and removes each schema after its check:
-
-~~~powershell
-& '.\scripts\migration\test-all-local.ps1'
-~~~
-
-It requires local MySQL 8 on `127.0.0.1:3306` and verifies the server identity before creating or removing a schema. It does not target the production database.
-
-### Step 5 — Run locally
-
-~~~
-npx wrangler dev
-~~~
-
-The Worker requires an ignored local `DATABASE_URL` pointing to a disposable TiDB test database. Do not point local write-capable commands at production.
-
----
-
-## Deployment
-
-The repository contains two Cloudflare Worker configurations:
-
-| Component | Configuration | Purpose |
-|---|---|---|
-| API Worker | [wrangler.jsonc](wrangler.jsonc) | API, Cron reconciliation, required secret names |
-| Frontend | [DoseBuddy_frontend/wrangler.jsonc](DoseBuddy_frontend/wrangler.jsonc) | Static application assets and Service Worker |
-
-Before deploying:
-
-1. Run the validation commands above.
-2. Confirm the intended Worker name and environment.
-3. Confirm `DATABASE_URL` and `JWT_SECRET` are present as Worker secrets and the TiDB target is correct without printing their values.
-4. Confirm the TiDB schema and recovery snapshot before any database change.
-5. Verify login, medication creation, timezone persistence, and a controlled push test.
-
-Do not treat a successful API response or a Web Push provider acceptance as proof of on-device notification display.
-
----
-
-## Testing
-
-The test suite covers:
-
-- JWT-protected Worker routes and authorization
-- Medication creation, deletion, and intake transitions
-- Time-zone validation, UTC boundaries, and DST scheduling
-- Dose occurrence concurrency and duplicate prevention
-- Push subscription, delivery claims, expiry, retries, and Service Worker payload handling
-- Migration convergence and local MySQL rollback recovery
-- AI-assistant and frontend regression behavior
-
-Run all non-MySQL checks with:
-
-~~~
 npm run verify
-~~~
+```
 
----
+`npm run verify` runs unit tests, the TypeScript build, Worker runtime checks, and a Wrangler dry run. Local MySQL integration checks need a separate disposable database. On Windows, `scripts/migration/test-all-local.ps1` prompts for a **local** MySQL password and removes its test schemas afterward.
 
-## Future Scope
+### Secrets and deployment
 
-- [ ] Installed-PWA and mobile notification experience validation
-- [ ] Native mobile clients for platform-specific sound and delivery guarantees
-- [ ] Caregiver escalation workflows
-- [ ] Expanded medication-interaction review
-- [ ] Multi-language accessibility support
+The API Worker requires `DATABASE_URL` and `JWT_SECRET` as secrets. Web Push needs `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_EMAIL`. AI and email features require their corresponding provider configuration. Never place credentials in source files, frontend assets, screenshots, or Git.
 
----
+The TiDB schema must be prepared before connecting a Worker to a fresh database. The files under [scripts/migration](scripts/migration) contain the schema, migrations, and guarded checks; do not run fresh-schema or disposable-test commands against a populated production database. Check the target Worker, database, secrets, and recovery options before deploying. A successful push-provider response alone is not proof of device display.
 
 ## Author
 
-<div align="center">
-
-<br/>
-
-**Sudheer Kanduru**
-
-*Full-Stack Developer · B.Tech CSE (AI & ML) · SRMIST*
-
-<br/>
-
-[GitHub profile](https://github.com/SUDHEER-KANDURU)
-
-<br/>
-
-</div>
+Sudheer Kanduru · [GitHub profile](https://github.com/SUDHEER-KANDURU)
