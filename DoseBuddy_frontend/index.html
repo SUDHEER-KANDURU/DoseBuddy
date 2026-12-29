@@ -1014,6 +1014,7 @@
                         <div class="water-progress" role="progressbar" aria-label="Daily water goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="water-progress-fill"></span></div>
                         <p id="water-progress-text" class="water-progress-text">Loading daily progress…</p>
                         <p id="water-remaining" class="water-remaining"></p>
+                        <p id="water-next-reminder" class="water-next-reminder" aria-live="polite"></p>
                         <div class="water-actions" aria-label="Log water">
                             <button type="button" data-water-add="150">+150 ml</button>
                             <button type="button" data-water-add="250">+250 ml</button>
@@ -2627,14 +2628,19 @@
                 <label class="water-check"><input id="water-clinician-limit" type="checkbox"><span>I have a clinician-provided fluid limit. Keep water reminders off.</span></label>
                 <div class="modal-section-label">Reminders</div>
                 <label class="water-check"><input id="water-reminders-enabled" type="checkbox"><span>Enable water reminders</span></label>
+                <p class="water-guidance">DoseBuddy plans reminders about every three hours during your waking window. A reminder appears only when your goal is still open.</p>
                 <div class="water-settings-grid">
-                    <label for="water-interval">Remind every<select id="water-interval"><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option></select></label>
                     <label for="water-wake-start">Wake from<input id="water-wake-start" type="time" required></label>
                     <label for="water-wake-end">Wake until<input id="water-wake-end" type="time" required></label>
+                </div>
+                <details id="water-advanced-settings" class="water-advanced-settings"><summary>Advanced reminder timing</summary><div class="water-settings-grid">
+                    <label for="water-interval">Remind every<select id="water-interval"><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option></select></label>
                     <label for="water-quiet-start">Quiet from<input id="water-quiet-start" type="time" required></label>
                     <label for="water-quiet-end">Quiet until<input id="water-quiet-end" type="time" required></label>
-                </div>
+                </div></details>
                 <label class="water-check"><input id="water-pause-today" type="checkbox"><span>Pause reminders for today</span></label>
+                <button type="button" id="water-snooze" class="water-snooze">Snooze reminders for 1 hour</button>
+                <p class="water-guidance">Background alerts need browser permission and a saved push subscription. Delivery can be delayed or unavailable when the device is offline.</p>
                 <p id="water-settings-status" class="water-status" role="status" aria-live="polite"></p>
             </div>
             <div class="modal-footer"><button type="button" class="modal-btn-secondary" data-modal="water-settings-modal">Cancel</button><button type="submit" class="modal-btn-primary water-save">Save settings</button></div>
@@ -2802,7 +2808,7 @@
                 <div class="pref-row"><div class="pref-info"><p class="pref-title">Medicine Reminders</p><p class="pref-desc">Get notified when it is time to take your medicine</p></div><button class="toggle-switch active" data-pref="medicine-reminders" role="switch" aria-checked="true"><span class="toggle-knob"></span></button></div>
                 <div class="pref-row"><div class="pref-info"><p class="pref-title">Missed Dose Alerts</p><p class="pref-desc">Alert when a scheduled dose is missed</p></div><button class="toggle-switch active" data-pref="missed-alerts" role="switch" aria-checked="true"><span class="toggle-knob"></span></button></div>
                 <div class="pref-row"><div class="pref-info"><p class="pref-title">Daily Summary</p><p class="pref-desc">Receive a daily adherence summary</p></div><button class="toggle-switch" data-pref="daily-summary" role="switch" aria-checked="false"><span class="toggle-knob"></span></button></div>
-                <div id="notif-water-row" class="pref-row"><div class="pref-info"><p class="pref-title">Water Reminders</p><p class="pref-desc">Optional reminders with separate timing and quiet hours</p></div><button id="notif-water-settings-btn" class="modal-btn-secondary" type="button">Configure</button></div>
+                <div id="notif-water-row" class="pref-row"><div class="pref-info"><p class="pref-title">Water Reminders</p><p class="pref-desc">Choose a daily goal and waking hours; advanced timing is optional</p></div><button id="notif-water-settings-btn" class="modal-btn-secondary" type="button">Configure</button></div>
             </div>
             <div class="modal-section-label">Channels</div>
             <div class="pref-list">

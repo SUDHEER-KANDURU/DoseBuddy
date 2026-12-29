@@ -253,6 +253,32 @@ test("expired water reminder reads its nested expiry and is not displayed", asyn
   assert.equal(h.getCount(), 0);
 });
 
+test("an unexpired water push displays without an open tab", async () => {
+  const handlers = new Map<string, (event: any) => void>();
+  let shown = 0;
+  const self = {
+    location: { origin: "https://dosebuddy.example" },
+    addEventListener: (name: string, handler: (event: any) => void) => handlers.set(name, handler),
+    registration: { showNotification: async (title: string, options: any) => {
+      assert.equal(title, "Water break");
+      assert.equal(options.body, "A gentle reminder to drink water. Log it in DoseBuddy when you can.");
+      shown++;
+    } },
+    clients: { claim: async () => {}, matchAll: async () => { throw new Error("An open tab is not required"); }, openWindow: async () => {} },
+    skipWaiting: async () => {}
+  };
+  const source = await readFile(new URL("../DoseBuddy_frontend/sw.js", import.meta.url), "utf8");
+  runInNewContext(source, { self, console });
+  let completion: Promise<unknown> | undefined;
+  handlers.get("push")!({
+    data: { json: () => ({ title: "Water break", body: "A gentle reminder to drink water. Log it in DoseBuddy when you can.",
+      tag: "water-test", data: { type: "water-reminder", notificationId: "water-closed-tab-test", expiresAt: Date.now() + 60_000 } }) },
+    waitUntil: (promise: Promise<unknown>) => { completion = promise; }
+  });
+  await completion;
+  assert.equal(shown, 1);
+});
+
 
 test("push receipt persists across worker restarts and failed display remains retryable", async () => {
   const source = await readFile(new URL("../DoseBuddy_frontend/sw.js", import.meta.url), "utf8");

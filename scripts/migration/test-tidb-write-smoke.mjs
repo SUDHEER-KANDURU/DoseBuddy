@@ -11,7 +11,7 @@ const user = '2bXkmDryt4wPNNP.root';
 const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
 const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
 const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
-const schemaHash = 'A2035952969D8BE3B33DA946140237CB0A0E54B3F07E98F1D79B0AD209B1C1B4';
+const schemaHash = '75CD65944E9864F7EFFAA575B840B09BF55C7897222C57F076BEC3C893FE5ADE';
 let stage = 'preflight';
 let step = 'start';
 let native;
@@ -208,6 +208,30 @@ try {
     assert.equal(Number(column.column_default), 0);
   }
   console.log('TIDB_CAREGIVER_HEALTH_MIGRATION_PASS columns=4 default=off');
+
+  stage = 'water_simple_reminders_migration';
+  step = 'legacy_shape';
+  await native.query('ALTER TABLE water_intake_preferences DROP COLUMN snoozed_until');
+  await native.query(`INSERT INTO water_intake_preferences(user_id,daily_goal_ml,reminders_enabled)
+    VALUES (?,1750,0)`, [waterUserId]);
+  step = 'apply';
+  const waterSimpleMigration = readFileSync(new URL('./water-simple-reminders.sql', import.meta.url), 'utf8')
+    .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+  assert.equal(waterSimpleMigration.length, 1);
+  await native.query(waterSimpleMigration[0]);
+  step = 'verify';
+  const [[snoozeColumn]] = await native.query(`SELECT data_type,datetime_precision,is_nullable
+    FROM information_schema.columns WHERE table_schema=DATABASE()
+      AND table_name='water_intake_preferences' AND column_name='snoozed_until'`);
+  const [[legacyWaterPreference]] = await native.query(`SELECT daily_goal_ml,reminders_enabled,snoozed_until
+    FROM water_intake_preferences WHERE user_id=?`, [waterUserId]);
+  assert.equal(snoozeColumn.data_type, 'datetime');
+  assert.equal(Number(snoozeColumn.datetime_precision), 3);
+  assert.equal(snoozeColumn.is_nullable, 'YES');
+  assert.equal(Number(legacyWaterPreference.daily_goal_ml), 1750);
+  assert.equal(Number(legacyWaterPreference.reminders_enabled), 0);
+  assert.equal(legacyWaterPreference.snoozed_until, null);
+  console.log('TIDB_WATER_SIMPLE_MIGRATION_PASS column=snoozed_until legacy_preference=preserved');
 
   const url = new URL(`mysql://${host}:4000/${schema}`);
   url.username = user;
@@ -538,8 +562,10 @@ try {
     intervalMinutes: 60, wakeStart: '00:00', wakeEnd: '23:59', quietStart: '23:00', quietEnd: '23:30' };
   const initialWaterSlot = waterReminderSlot(waterNow, 'UTC', waterPrefs);
   const delayedWaterNow = new Date(waterNow.getTime() + 25 * 60_000);
-  assert.deepEqual(waterReminderSlot(delayedWaterNow, 'UTC', waterPrefs), initialWaterSlot,
-    'delayed scheduled run must retain the original dispatch identity');
+  assert.equal(waterReminderSlot(delayedWaterNow, 'UTC', waterPrefs), null,
+    'a delayed scheduled run must not create a catch-up reminder');
+  assert.deepEqual(waterReminderSlot(delayedWaterNow, 'UTC', waterPrefs, 30 * 60_000), initialWaterSlot,
+    'an existing retry must retain the original dispatch identity');
   failNextWaterPush = true;
   await worker.processWaterReminders(env, waterNow);
   const [failedWaterDispatch] = await adapter().query(`SELECT outcome,attempt_count,provider_status,next_attempt_at

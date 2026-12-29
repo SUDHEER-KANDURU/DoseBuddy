@@ -26,6 +26,7 @@
 .water-progress { height: 10px; overflow: hidden; border-radius: 999px; background: var(--bg-tertiary); }
 .water-progress span { display: block; width: 0%; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#19bad0,#48ded2); transition: width .7s ease; }
 .water-progress-text,.water-remaining { margin: .45rem 0 0; color: var(--text-secondary); font-size: .84rem; }
+.water-next-reminder { margin: .55rem 0 0; color: var(--text-secondary); font-size: .78rem; }
 .water-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1rem; }
 .water-actions button,.water-secondary-actions button,.water-settings-grid button,.water-custom-form button { min-height: 38px; padding: .4rem .75rem; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: .78rem; font-weight: 650; cursor: pointer; }
 .water-actions button:hover,.water-secondary-actions button:hover,.water-settings-grid button:hover,.water-custom-form button:hover { border-color: #18bdd0; }
@@ -51,6 +52,10 @@
 .water-settings-form .modal-section-label { margin-top: 1.1rem; }
 .water-settings-form .modal-footer button { min-height: 42px; }
 .water-guidance { max-width: 65ch; font-size: .8rem; }
+.water-advanced-settings { margin: .65rem 0; color: var(--text-secondary); font-size: .82rem; }
+.water-advanced-settings summary { cursor: pointer; font-weight: 650; }
+.water-snooze { min-height: 38px; padding: .45rem .8rem; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: .8rem; cursor: pointer; }
+.water-snooze:focus-visible { outline: 3px solid #08b9c8; outline-offset: 2px; }
 .water-settings-grid { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; margin: .8rem 0; }
 .water-settings-grid label { display: grid; gap: .35rem; min-width: 110px; color: var(--text-secondary); font-size: .78rem; }
 .water-settings input:not([type="checkbox"]),.water-settings select,.water-custom-form input { min-height: 40px; padding: .4rem .75rem; border: 1px solid var(--border); border-radius: 999px; color: var(--text-primary); background: var(--bg-secondary); color-scheme: light dark; font: inherit; }

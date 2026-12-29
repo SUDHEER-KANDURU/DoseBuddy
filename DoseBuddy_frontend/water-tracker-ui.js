@@ -21,6 +21,7 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
                 el("water-progress-fill").style.width = "0%";
                 el("water-progress-text").textContent = "Loading daily progress…";
                 el("water-remaining").textContent = "";
+                el("water-next-reminder").textContent = "";
                 el("water-history-content").textContent = "Open to load history.";
                 el("water-undo").disabled = true;
                 el("water-settings-open").disabled = true;
@@ -79,6 +80,15 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
         card().querySelector(".water-visual").setAttribute("aria-label", `Water glass, ${percent} percent of ${isLimit ? "recorded limit" : "daily goal"}`);
         const p = state.preferences;
         el("water-reminder-badge").textContent = p.clinicianLimit ? "Clinician limit" : p.remindersEnabled ? p.pausedLocalDate === state.localDate ? "Paused today" : "Reminders on" : "Reminders off";
+        const snoozed = p.snoozedUntil && Date.parse(p.snoozedUntil) > Date.now();
+        const next = state.nextReminderAt ? new Date(state.nextReminderAt) : null;
+        el("water-next-reminder").textContent = p.clinicianLimit ? "Reminders stay off for a clinician-provided fluid limit." :
+            !p.remindersEnabled ? "Water reminders are off." : total >= goal ? "Goal reached; no more reminders today." :
+            p.pausedLocalDate === state.localDate ? "Reminders paused for today." :
+            snoozed ? `Snoozed until ${new Date(p.snoozedUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` :
+            next && !Number.isNaN(next.getTime()) ? `Next planned reminder: ${next.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}.` : "No reminder is scheduled in this waking window.";
+        el("water-snooze").disabled = busy || !p.remindersEnabled || p.clinicianLimit;
+        el("water-snooze").textContent = snoozed ? "Resume reminders" : "Snooze reminders for 1 hour";
         if (!el("water-settings-modal")?.classList.contains("modal-open")) {
             el("water-goal-input").value = String(goal);
             el("water-goal-input").min = p.clinicianLimit ? "50" : "250";
@@ -89,6 +99,7 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
             el("water-wake-end").value = p.wakeEnd;
             el("water-quiet-start").value = p.quietStart;
             el("water-quiet-end").value = p.quietEnd;
+            el("water-advanced-settings").open = p.intervalMinutes !== 180 || p.quietStart !== p.quietEnd;
             el("water-pause-today").checked = p.pausedLocalDate === state.localDate;
         }
         el("water-undo").disabled = busy || !state.entries.length;
@@ -177,14 +188,17 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
             dailyGoalMl: Number(el("water-goal-input").value),
             clinicianLimit: el("water-clinician-limit").checked,
             remindersEnabled: el("water-reminders-enabled").checked,
-            intervalMinutes: Number(el("water-interval").value),
             wakeStart: el("water-wake-start").value, wakeEnd: el("water-wake-end").value,
-            quietStart: el("water-quiet-start").value, quietEnd: el("water-quiet-end").value,
             pauseToday: el("water-pause-today").checked
         };
+        if (el("water-advanced-settings").open) {
+            body.intervalMinutes = Number(el("water-interval").value);
+            body.quietStart = el("water-quiet-start").value;
+            body.quietEnd = el("water-quiet-end").value;
+        }
         if (!Number.isInteger(body.dailyGoalMl) || body.dailyGoalMl < (body.clinicianLimit ? 50 : 250) || body.dailyGoalMl > 6000) { setStatus("Choose a valid daily goal or clinician limit.", "error"); return; }
         if (body.clinicianLimit && body.remindersEnabled) { setStatus("Turn off water reminders when using a clinician fluid limit.", "error"); return; }
-        if (body.wakeStart >= body.wakeEnd) { setStatus("Wake start must be before wake end.", "error"); return; }
+        if (body.wakeStart === body.wakeEnd) { setStatus("Wake from and wake until must differ.", "error"); return; }
         setBusy(true);
         try {
             if (body.remindersEnabled && !state.preferences.remindersEnabled) await enablePush();
@@ -193,6 +207,18 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
             if (!sameUser(userId)) return;
             state = result.state; render(); closeModal?.("water-settings-modal"); setStatus("Water settings saved.", "success");
         } catch (error) { if (sameUser(userId)) setStatus(error.message || "Could not save water settings.", "error"); }
+        finally { if (sameUser(userId)) setBusy(false); }
+    };
+    const snooze = async () => {
+        const userId = syncUser();
+        if (busy || !state || !userId) return;
+        setBusy(true);
+        try {
+            const minutes = state.preferences.snoozedUntil && Date.parse(state.preferences.snoozedUntil) > Date.now() ? 0 : 60;
+            const result = await request("/water/reminders/snooze", jsonOptions("POST", { minutes }));
+            if (!sameUser(userId)) return;
+            state = result.state; render(); setStatus(minutes ? "Water reminders snoozed for one hour." : "Water reminders resumed.", "success");
+        } catch (error) { if (sameUser(userId)) setStatus(error.message || "Could not change water snooze.", "error"); }
         finally { if (sameUser(userId)) setBusy(false); }
     };
     const loadHistory = async () => {
@@ -238,6 +264,7 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
             if (limited) el("water-reminders-enabled").checked = false;
         });
         el("water-settings-form").addEventListener("submit", saveSettings);
+        el("water-snooze").addEventListener("click", snooze);
         el("water-history").addEventListener("toggle", () => { if (el("water-history").open) loadHistory(); });
     };
     const openSettings = async () => {

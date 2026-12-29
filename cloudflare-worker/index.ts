@@ -10,14 +10,14 @@ import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
 import { detectEmergencyRisk } from "./emergency-risk.ts";
 import { dispatchEmergency, emergencySettings, saveEmergencySettings, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
 import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insertTracking, parseTrackingInput, STOCK_UNITS } from "./medicine-stock.ts";
-import { waterReminderExpiresAt } from "./water-tracker.ts";
+import { WATER_REMINDER_DELIVERY_WINDOW_MS, waterReminderExpiresAt } from "./water-tracker.ts";
 import { prescriptionCourse } from "./prescription-course.ts";
 import { calculateStreak, type DayCounts } from "./streaks.ts";
 import { archiveMedicationDoses, archiveUserMedicationDoses } from "./streak-history.ts";
 import { consumeOtp, createRegistrationTicket, issueOtp, normalizedEmail, recordOtpProbe, validRegistrationTicket, verifyGoogle, type AuthConfig } from "./auth-upgrade.ts";
 import { emailProviderReady, selectedEmailProvider } from "./email-provider.ts";
 import { MailDeliveryError } from "./gmail-smtp.ts";
-import { DEFAULT_WATER_GOAL_ML, waterAmount, waterGoal, waterLocalDate, waterReminderSlot, validWaterTime } from "./water-tracker.ts";
+import { DEFAULT_WATER_GOAL_ML, WATER_DEFAULT_CADENCE_MINUTES, WATER_NEW_SEND_GRACE_MS, waterAmount, waterGoal, waterLocalDate, waterNextReminderAt, waterReminderSlot, validWaterTime } from "./water-tracker.ts";
 
 export interface Env extends AuthConfig {
   DATABASE_URL: string;
@@ -356,12 +356,13 @@ function waterPreferences(row: Json | undefined, env: Env) {
     dailyGoalMl: row ? Number(row.daily_goal_ml) : waterStartingGoal(env),
     clinicianLimit: Boolean(row?.clinician_limit),
     remindersEnabled: Boolean(row?.reminders_enabled),
-    intervalMinutes: row ? Number(row.interval_minutes) : 180,
+    intervalMinutes: row ? Number(row.interval_minutes) : WATER_DEFAULT_CADENCE_MINUTES,
     wakeStart: String(row?.wake_start ?? "07:00").slice(0, 5),
     wakeEnd: String(row?.wake_end ?? "21:00").slice(0, 5),
-    quietStart: String(row?.quiet_start ?? "21:00").slice(0, 5),
-    quietEnd: String(row?.quiet_end ?? "07:00").slice(0, 5),
-    pausedLocalDate: row?.paused_local_date ? safeIsoDate(row.paused_local_date) : null
+    quietStart: String(row?.quiet_start ?? "00:00").slice(0, 5),
+    quietEnd: String(row?.quiet_end ?? "00:00").slice(0, 5),
+    pausedLocalDate: row?.paused_local_date ? safeIsoDate(row.paused_local_date) : null,
+    snoozedUntil: safeIsoDateTime(row?.snoozed_until)
   };
 }
 
@@ -374,7 +375,9 @@ async function waterSnapshot(env: Env, userId: number, localDate: string, zone: 
     query<Json[]>(env, "SELECT COALESCE(SUM(amount_ml),0) AS totalMl FROM water_intake_entries WHERE user_id=? AND local_date=?", [userId, localDate])
   ]);
   const totalMl = Number(totals[0]?.totalMl || 0);
-  return { localDate, timeZone: zone, totalMl, entries, preferences: waterPreferences(preferences[0], env),
+  const savedPreferences = waterPreferences(preferences[0], env);
+  return { localDate, timeZone: zone, totalMl, entries, preferences: savedPreferences,
+    nextReminderAt: waterNextReminderAt(new Date(), zone, savedPreferences, totalMl, savedPreferences.dailyGoalMl),
     suggestedGoalMl: waterStartingGoal(env), goalCustomized: Boolean(preferences[0]) };
 }
 
@@ -3480,10 +3483,11 @@ const worker = {
             const goal = waterGoal(body.dailyGoalMl, body.clinicianLimit);
             if (!goal) return json({ message: body.clinicianLimit ? "Enter a clinician limit from 50 to 6000 ml" : "Choose a goal from 250 to 6000 ml" }, 400);
             if (body.clinicianLimit && body.remindersEnabled) return json({ message: "Water reminders stay off with a clinician fluid limit" }, 400);
-            const interval = body.intervalMinutes;
+            const interval = body.intervalMinutes ?? WATER_DEFAULT_CADENCE_MINUTES;
             if (![60, 120, 180, 240].includes(interval)) return json({ message: "Choose a valid reminder interval" }, 400);
-            const times = [body.wakeStart, body.wakeEnd, body.quietStart, body.quietEnd];
-            if (!times.every(validWaterTime) || body.wakeStart >= body.wakeEnd)
+            const quietStart = body.quietStart ?? "00:00", quietEnd = body.quietEnd ?? "00:00";
+            const times = [body.wakeStart, body.wakeEnd, quietStart, quietEnd];
+            if (!times.every(validWaterTime) || body.wakeStart === body.wakeEnd)
               return json({ message: "Choose valid waking and quiet hours" }, 400);
             if (typeof body.pauseToday !== "boolean") return json({ message: "Invalid pause setting" }, 400);
             await query(env,
@@ -3493,7 +3497,16 @@ const worker = {
                 reminders_enabled=VALUES(reminders_enabled),interval_minutes=VALUES(interval_minutes),wake_start=VALUES(wake_start),
                 wake_end=VALUES(wake_end),quiet_start=VALUES(quiet_start),quiet_end=VALUES(quiet_end),paused_local_date=VALUES(paused_local_date)`,
               [actor.id, goal, body.clinicianLimit ? 1 : 0, body.remindersEnabled ? 1 : 0, interval,
-                body.wakeStart, body.wakeEnd, body.quietStart, body.quietEnd, body.pauseToday ? localDate : null]);
+                body.wakeStart, body.wakeEnd, quietStart, quietEnd, body.pauseToday ? localDate : null]);
+            return json({ state: await waterSnapshot(env, actor.id, localDate, zone) });
+          }
+          if (path === "/api/water/reminders/snooze" && request.method === "POST") {
+            const { body, error } = await requestBody(request);
+            if (error || ![0, 60].includes(body.minutes)) return json({ message: "Choose a one-hour snooze or resume reminders" }, 400);
+            const [updated] = await query<Json>(env,
+              `UPDATE water_intake_preferences SET snoozed_until=${body.minutes === 60 ? "DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 HOUR)" : "NULL"}
+               WHERE user_id=? AND reminders_enabled=1 AND clinician_limit=0`, [actor.id]);
+            if (Number(updated.affectedRows) !== 1) return json({ message: "Enable water reminders before snoozing" }, 409);
             return json({ state: await waterSnapshot(env, actor.id, localDate, zone) });
           }
         } catch (error) {
@@ -6637,7 +6650,8 @@ const worker = {
         `SELECT p.user_id,p.daily_goal_ml,p.clinician_limit,p.reminders_enabled,p.interval_minutes,
            TIME_FORMAT(p.wake_start,'%H:%i') AS wake_start,TIME_FORMAT(p.wake_end,'%H:%i') AS wake_end,
            TIME_FORMAT(p.quiet_start,'%H:%i') AS quiet_start,TIME_FORMAT(p.quiet_end,'%H:%i') AS quiet_end,
-           DATE_FORMAT(p.paused_local_date,'%Y-%m-%d') AS paused_local_date,u.time_zone
+           DATE_FORMAT(p.paused_local_date,'%Y-%m-%d') AS paused_local_date,
+           DATE_FORMAT(p.snoozed_until,'%Y-%m-%dT%H:%i:%s.%fZ') AS snoozed_until,u.time_zone
          FROM water_intake_preferences p JOIN users u ON u.id=p.user_id
          WHERE p.reminders_enabled=1 AND p.clinician_limit=0 AND u.time_zone IS NOT NULL
            ${queued ? "AND p.user_id=?" : ""}
@@ -6648,8 +6662,9 @@ const worker = {
       const due = waterReminderSlot(now, row.time_zone, {
         remindersEnabled: Boolean(row.reminders_enabled), clinicianLimit: Boolean(row.clinician_limit),
         pausedLocalDate: row.paused_local_date, intervalMinutes: Number(row.interval_minutes),
-        wakeStart: row.wake_start, wakeEnd: row.wake_end, quietStart: row.quiet_start, quietEnd: row.quiet_end
-      });
+        wakeStart: row.wake_start, wakeEnd: row.wake_end, quietStart: row.quiet_start, quietEnd: row.quiet_end,
+        snoozedUntil: row.snoozed_until
+      }, WATER_REMINDER_DELIVERY_WINDOW_MS);
       if (due && (!queued || (due.localDate === queued.localDate && due.slot === queued.slot)))
         dueCandidates.push({ row, due });
     }
@@ -6680,13 +6695,16 @@ const worker = {
       try {
         if ((totals.get(`${row.user_id}:${due.localDate}`) || 0) >= Number(row.daily_goal_ml)) continue;
         const expiresAt = waterReminderExpiresAt(due.localDate, due.slot, String(row.time_zone));
+        const newSendAllowed = now.getTime() - (expiresAt - WATER_REMINDER_DELIVERY_WINDOW_MS) <= WATER_NEW_SEND_GRACE_MS;
         const expiresAtSql = mysqlDateTime(new Date(expiresAt));
         for (const subscription of subscriptionsByUser.get(Number(row.user_id)) || []) {
           if (Math.floor((expiresAt - Date.now()) / 1000) <= 0) break;
-          const [claim] = queued ? [{ affectedRows: 1 }] : await query<Json>(env,
+          const [claim] = queued ? [{ affectedRows: 1 }] : !newSendAllowed ? [{ affectedRows: 0 }] : await query<Json>(env,
             `INSERT IGNORE INTO water_reminder_dispatches (user_id,subscription_id,local_date,local_time,lease_expires_at)
              SELECT p.user_id,?,?,?,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) FROM water_intake_preferences p
-             WHERE p.user_id=? AND p.reminders_enabled=1 AND p.clinician_limit=0 AND (p.paused_local_date IS NULL OR p.paused_local_date<>?)`,
+             WHERE p.user_id=? AND p.reminders_enabled=1 AND p.clinician_limit=0
+               AND (p.snoozed_until IS NULL OR p.snoozed_until<=UTC_TIMESTAMP(3))
+               AND (p.paused_local_date IS NULL OR p.paused_local_date<>?)`,
             [subscription.id, due.localDate, due.slot, row.user_id, due.localDate]);
           let claimed = Number(claim.affectedRows) === 1;
           if (!claimed && !queued) {
@@ -6723,7 +6741,10 @@ const worker = {
                WHERE d.user_id=? AND d.subscription_id=? AND d.local_date=? AND d.local_time=?
                  AND d.outcome='CLAIMED' AND d.dispatch_started_at IS NULL AND d.lease_expires_at>UTC_TIMESTAMP(3)
                  AND p.reminders_enabled=1 AND p.clinician_limit=0
+                 AND (p.snoozed_until IS NULL OR p.snoozed_until<=UTC_TIMESTAMP(3))
                  AND (p.paused_local_date IS NULL OR p.paused_local_date<>d.local_date)
+                 AND (SELECT COALESCE(SUM(w.amount_ml),0) FROM \`water_intake_entries\` w
+                      WHERE w.user_id=d.user_id AND w.local_date=d.local_date)<p.daily_goal_ml
                  AND s.active=1`, identity);
             if (Number(started.affectedRows) !== 1) continue;
             const ttl = Math.min(1800, Math.floor((expiresAt - Date.now()) / 1000));
@@ -6733,7 +6754,7 @@ const worker = {
               continue;
             }
             const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(pushSubscription,
-              { title: "Water reminder", body: "Log water if it fits your personal hydration plan.",
+              { title: "Water break", body: "A gentle reminder to drink water. Log it in DoseBuddy when you can.",
                 tag: `dosebuddy-water-${due.localDate}-${due.slot}`,
                 data: { type: "water-reminder", notificationId: `water-${row.user_id}-${subscription.id}-${due.localDate}-${due.slot}`, url: "/", expiresAt } },
               pushConfig, undefined, { ttl, urgency: "high" });
