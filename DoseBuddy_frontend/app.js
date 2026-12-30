@@ -1289,6 +1289,7 @@ function switchView(viewId) {
 function showAuthView() {
     const authView = document.getElementById("auth-view");
     const appShell = document.getElementById("app-shell");
+    document.querySelector(".skip-link")?.setAttribute("href", "#auth-view");
 
     if (authView) authView.classList.add("active");
     if (appShell) appShell.style.display = "none";
@@ -1311,6 +1312,7 @@ function showAuthView() {
 function showAppViews() {
     const authView = document.getElementById("auth-view");
     const appShell = document.getElementById("app-shell");
+    document.querySelector(".skip-link")?.setAttribute("href", "#main-content");
 
     if (authView) authView.classList.remove("active");
     if (appShell) appShell.style.display = "";  // let CSS grid handle it
@@ -14133,15 +14135,17 @@ document.addEventListener('DOMContentLoaded', () => {
  */
 document.addEventListener('DOMContentLoaded', () => {
     const skipLink = document.querySelector('.skip-link');
+    const authView = document.getElementById('auth-view');
     const mainContent = document.getElementById('main-content');
 
-    if (skipLink && mainContent) {
+    if (skipLink && authView && mainContent) {
         skipLink.addEventListener('click', (e) => {
             e.preventDefault();
-            mainContent.setAttribute('tabindex', '-1');
-            mainContent.focus();
-            mainContent.addEventListener('blur', () => {
-                mainContent.removeAttribute('tabindex');
+            const target = authView.classList.contains('active') ? authView : mainContent;
+            target.setAttribute('tabindex', '-1');
+            target.focus();
+            target.addEventListener('blur', () => {
+                target.removeAttribute('tabindex');
             }, { once: true });
         });
     }

@@ -2073,7 +2073,7 @@ body.dark-mode #auth-view .auth-brand-desc {
 body.dark-mode #auth-view .auth-brand-footer,
 #auth-view .auth-brand-footer span,
 body.dark-mode #auth-view .auth-brand-footer span {
-  color: rgba(255, 255, 255, 0.85) !important;
+  color: rgba(255, 255, 255, 0.9) !important;
 }
 
 #auth-view .auth-card,

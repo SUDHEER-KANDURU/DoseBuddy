@@ -238,7 +238,7 @@ body.dark-mode #auth-view .auth-card {
 #auth-view #go-login-btn { color: var(--auth-teal) !important; }
 #auth-view .auth-link-btn:hover { color: var(--auth-teal-dark) !important; }
 #auth-view .auth-switch-text { margin-top: 22px; font-size: 0.84rem; }
-#auth-view .auth-disclaimer { max-width: 440px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #e4efeb; font-size: 0.74rem; }
+#auth-view .auth-disclaimer { max-width: 440px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #e4efeb; font-size: 0.74rem; color: var(--auth-muted); }
 #auth-view .auth-disclaimer svg { color: var(--auth-muted); }
 
 #auth-view .signup-header-row { margin-bottom: 20px; }
