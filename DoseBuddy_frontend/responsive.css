@@ -1811,6 +1811,7 @@ body.dark-mode .doctor-report-controls input { color:var(--text-primary); backgr
    the dose-history table on the History page.
 */
 @media (max-width: 767px) {
+  .history-table { min-width: 0; width: 100%; table-layout: auto; }
   .history-table,
   .history-table thead,
   .history-table tbody,

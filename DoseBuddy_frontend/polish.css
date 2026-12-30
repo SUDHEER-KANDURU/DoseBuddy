@@ -116,7 +116,9 @@ body.dark-mode :is(button, a, [role="button"]):focus-visible {
     margin: 1rem 0;
 }
 .adash-health-record-card { min-width: 0; }
-.adash-health-record-card ul { margin: 1rem 0 0; padding-left: 1.25rem; line-height: 1.6; }
+.adash-health-record-card ul { margin: 1rem 0 0; padding: 0; list-style: none; line-height: 1.5; }
+.adash-health-record-card li { padding: .5rem 0; font-size: .875rem; overflow-wrap: anywhere; }
+.adash-health-record-card li + li { border-top: 1px solid var(--border); }
 .caregiver-patient-note select {
     max-width: min(65vw, 16rem);
     padding: .35rem .75rem;
@@ -142,6 +144,15 @@ body.dark-mode :is(button, a, [role="button"]):focus-visible {
   line-height: 1.45;
 }
 .history-table th { white-space: normal; }
+
+@media (max-width: 767px) {
+  .history-table tbody td, .history-table tbody td::before { font-size: 0.875rem; }
+}
+
+@media (max-width: 540px) {
+  .history-filters { grid-template-columns: minmax(0, 1fr); }
+  .history-filters #history-clear-filters { width: 100%; }
+}
 
 @media (max-width: 600px) {
   .page-subtitle, .card-subtitle, .stat-label, .rsc-label,

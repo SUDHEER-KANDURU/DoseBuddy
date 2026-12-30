@@ -6,8 +6,8 @@ import { runInNewContext } from "node:vm";
 const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
 const responsive = readFileSync(new URL("../DoseBuddy_frontend/responsive.css", import.meta.url), "utf8");
 const mobileHistoryLabels = Object.fromEntries([...responsive.matchAll(/\.history-table tbody td:nth-child\((\d)\)::before \{ content: "([^"]+)"; \}/g)].map(([, index, label]) => [Number(index), label]));
-const historySource = app.slice(app.indexOf("async function renderHistory()"), app.indexOf("function getDoseStatus(") );
-assert.ok(historySource.startsWith("async function renderHistory()"));
+const historySource = app.slice(app.indexOf("function formatDisplayDate("), app.indexOf("function getDoseStatus(") );
+assert.ok(historySource.startsWith("function formatDisplayDate("));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -35,6 +35,7 @@ function historyHarness() {
   const subtitle = fakeElement();
   const empty = { ...fakeElement(), querySelector: (selector: string) => selector === ".history-empty-title" ? title : subtitle };
   const fields = new Map<string, any>([["history-body", tbody], ["history-empty", empty]]);
+  fields.set("history-filter-error", { ...fakeElement(), hidden: true });
   fields.set("history-load-more", { ...fakeElement(), hidden: true, disabled: false, onclick: null });
   for (const id of ["history-from", "history-to", "history-medicine", "history-status"]) fields.set(id, { value: "" });
   for (const id of ["hist-taken-count", "hist-missed-count", "hist-skipped-count", "hist-pending-count", "hist-adherence-pct"]) fields.set(id, fakeElement());
@@ -59,12 +60,30 @@ test("history replaces skeletons with real rows without waiting for stats", asyn
   await rendering;
   assert.equal(h.tbody.innerHTML, "");
   assert.equal(h.tbody.children.length, 1);
+  assert.equal(h.tbody.children[0].children[0].textContent, "11/12/2026");
   assert.equal(h.tbody.children[0].children[4].children[0].textContent, "TAKEN");
   assert.equal(h.empty.style.display, "none");
   h.stats.resolve({ takenDoses: 1, skipped: 2, adherencePercentage: 33.3 });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.fields.get("hist-taken-count").textContent, 1);
   assert.equal(h.fields.get("hist-skipped-count").textContent, 2);
+});
+
+test("history date filters validate DD/MM/YYYY and send ISO dates to the API", async () => {
+  const h = historyHarness();
+  const urls: string[] = [];
+  h.context.authFetch = async (url: string) => { urls.push(url); return { ok: true, json: async () => [] }; };
+  h.context.fetchJsonCached = async () => ({});
+  h.fields.get("history-from").value = "31/02/2026";
+  await h.context.renderHistory();
+  assert.match(h.fields.get("history-filter-error").textContent, /DD\/MM\/YYYY/);
+  assert.equal(urls.length, 0);
+
+  h.fields.get("history-from").value = "09/01/2026";
+  h.fields.get("history-to").value = "12/01/2026";
+  await h.context.renderHistory();
+  assert.equal(h.fields.get("history-filter-error").hidden, true);
+  assert.ok(urls.some(url => url.includes("from=2026-01-09") && url.includes("to=2026-01-12")));
 });
 
 test("history clears skeletons on empty response and failure, then restores empty copy", async () => {
@@ -118,7 +137,7 @@ test("history loads older recorded actions without discarding the first page", a
 test("history applies the same filters when loading older pages", async () => {
   const h = historyHarness();
   const urls: string[] = [];
-  h.fields.get("history-from").value = "2026-12-01";
+  h.fields.get("history-from").value = "01/12/2026";
   h.fields.get("history-medicine").value = "Sample";
   h.fields.get("history-status").value = "TAKEN";
   h.context.authFetch = async (url: string) => {

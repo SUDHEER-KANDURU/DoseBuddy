@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
-    <link rel="stylesheet" href="app.min.css?v=e4307ccef1a2">
+    <link rel="stylesheet" href="app.min.css?v=ead1adf6b462">
 </head>
 <body>
 
@@ -1435,20 +1435,26 @@
                 <div class="card-header">
                     <div>
                         <h3 class="card-title">Activity Log</h3>
-                        <p class="card-subtitle">Recorded dose actions; load older entries below. Open today counts only current scheduled doses. An unfinished dose from a deleted medicine may remain in this log as archived evidence but does not count as open today.</p>
+                        <p class="card-subtitle">Find recorded dose actions by date, medicine, or status.</p>
                     </div>
                 </div>
 
+                <details class="history-explainer">
+                    <summary>How these records are counted</summary>
+                    <p>Open today includes only current scheduled doses. Unfinished doses from deleted medicines may remain here as archived records.</p>
+                </details>
+
                 <div class="history-filters" aria-label="Filter recorded dose actions">
-                    <label>From <input id="history-from" type="date"></label>
-                    <label>To <input id="history-to" type="date"></label>
+                    <label>From <input id="history-from" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" aria-describedby="history-filter-error"></label>
+                    <label>To <input id="history-to" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" aria-describedby="history-filter-error"></label>
                     <label>Medicine <input id="history-medicine" type="search" maxlength="100" placeholder="Medicine name"></label>
                     <label>Status <select id="history-status"><option value="">All recorded</option><option value="TAKEN">Taken</option><option value="MISSED">Missed</option><option value="SKIPPED">Skipped</option></select></label>
                     <button class="secondary-btn" id="history-clear-filters" type="button">Clear filters</button>
                 </div>
+                <p id="history-filter-error" class="history-filter-error" role="alert" hidden></p>
 
                 <div class="table-wrapper">
-                    <table class="schedule-table history-table" aria-label="Medication intake history">
+                    <table class="history-table" aria-label="Medication intake history">
                         <thead>
                             <tr>
                                 <th scope="col">Date</th>
@@ -1592,8 +1598,6 @@
                     </div>
                 </div>
             </div>
-
-            <div id="adash-health-records" class="adash-health-records" aria-live="polite"></div>
 
             <!-- Health Score + Adherence Donut Row -->
             <div class="adash-score-adherence-row">
@@ -1787,6 +1791,8 @@
                     </div>
                 </div>
             </div>
+
+            <div id="adash-health-records" class="adash-health-records" aria-live="polite"></div>
 
             <!-- BMI & Vitals Analytics Row -->
             <div class="adash-bmi-vitals-row">
@@ -2943,7 +2949,7 @@
         apiBase: `${dosebuddyApiOrigin}/api`
     };
 </script>
-<script type="module" src="app.min.js?v=36c6ff30f666"></script>
+<script type="module" src="app.min.js?v=2715e838b03e"></script>
 
 <!-- ═══════════════════════════════════════════════════════
      PRESCRIPTION REVIEW MODAL

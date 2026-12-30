@@ -3884,6 +3884,20 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 });
 
+function formatDisplayDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").slice(0, 10));
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : (value || "—");
+}
+
+function parseHistoryFilterDate(value) {
+    if (!value) return "";
+    const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+    if (!match) return null;
+    const iso = `${match[3]}-${match[2]}-${match[1]}`;
+    const date = new Date(`${iso}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
 async function renderHistory() {
     if (!currentUser) return;
     const renderId = ++_historyRenderId;
@@ -3892,8 +3906,18 @@ async function renderHistory() {
     const tbody = document.getElementById("history-body");
     const empty = document.getElementById("history-empty");
     const moreButton = document.getElementById("history-load-more");
+    const filterError = document.getElementById("history-filter-error");
+    const from = parseHistoryFilterDate(document.getElementById("history-from")?.value.trim() || "");
+    const to = parseHistoryFilterDate(document.getElementById("history-to")?.value.trim() || "");
+    const dateError = from === null || to === null
+        ? "Enter dates as DD/MM/YYYY, for example 09/01/2026."
+        : from && to && from > to ? "The From date must be on or before the To date." : "";
+    if (filterError) { filterError.textContent = dateError; filterError.hidden = !dateError; }
+    if (dateError) return;
     const historyParams = new URLSearchParams({ size: "100" });
-    for (const [field, parameter] of [["history-from", "from"], ["history-to", "to"], ["history-medicine", "medicine"], ["history-status", "status"]]) {
+    if (from) historyParams.set("from", from);
+    if (to) historyParams.set("to", to);
+    for (const [field, parameter] of [["history-medicine", "medicine"], ["history-status", "status"]]) {
         const value = document.getElementById(field)?.value.trim();
         if (value) historyParams.set(parameter, value);
     }
@@ -3970,7 +3994,7 @@ async function renderHistory() {
             if (statusLower === "pending") tr.classList.add("hist-row-pending");
 
             const dateTd = document.createElement("td");
-            dateTd.textContent = log.date;
+            dateTd.textContent = formatDisplayDate(log.date);
 
             const timeTd = document.createElement("td");
             const timeChip = document.createElement("span");
@@ -4859,7 +4883,7 @@ function renderAnalyticsHealthRecords(report, caregiver) {
     const water = report.water || { totalMl: 0, daily: [], entries: [] };
     createCard("Water intake", `${water.totalMl || 0} ml in this period · current daily goal ${water.goalMl == null ? "not set" : `${water.goalMl} ml`}` +
         (water.daysGoalReached == null ? "" : ` · Goal reached on ${water.daysGoalReached} day${water.daysGoalReached === 1 ? "" : "s"}`),
-        (water.daily || []).map(day => `${day.date} · ${day.amountMl} ml${day.goalPercentage == null ? "" : ` · ${day.goalPercentage}% of goal`}`),
+        (water.daily || []).map(day => `${formatDisplayDate(day.date)} · ${day.amountMl} ml${day.goalPercentage == null ? "" : ` · ${day.goalPercentage}% of goal`}`),
         "No water intake recorded in this period.");
 }
 
