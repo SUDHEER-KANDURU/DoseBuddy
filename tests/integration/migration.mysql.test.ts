@@ -22,9 +22,10 @@ function dateOffset(days: number): string {
 }
 
 test("notification migration converges twice from the legacy ledger", { skip: !url }, async () => {
-  const db = await createConnection({ ...mysqlConfig!, multipleStatements: true });
+  const db = await createConnection({ ...mysqlConfig!, timezone: "Z", multipleStatements: true });
   const migration = await readFile(new URL("../../database-migrations.sql", import.meta.url), "utf8");
   const missedMigration = await readFile(new URL("../../scripts/migration/missed-dose-notifications.sql", import.meta.url), "utf8");
+  const inAppMigration = await readFile(new URL("../../scripts/migration/in-app-notification-reliability.sql", import.meta.url), "utf8");
   const streakMigration = await readFile(new URL("../../scripts/migration/streak-history.sql", import.meta.url), "utf8");
   try {
     // This fixture drops its own tables in finally. Never let an integration
@@ -82,7 +83,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
 
     const workerEnv = {
       JWT_SECRET: "legacy-fixture-secret",
-      TEST_DB_FACTORY: () => createConnection(mysqlConfig!)
+      TEST_DB_FACTORY: () => createConnection({ ...mysqlConfig!, timezone: "Z" })
     };
     const login = await worker.fetch(new Request("https://dosebuddy.test/api/auth/login", {
       method: "POST",
@@ -160,6 +161,12 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     await db.query(migration);
     await db.query(missedMigration);
     await db.query(missedMigration);
+    const partialHistory = await worker.fetch(new Request("https://dosebuddy.test/api/notifications/missed", {
+      headers: { authorization: `Bearer ${accessToken}` }
+    }), workerEnv as any);
+    assert.equal(partialHistory.status, 503, "a missing newer notification column is a migration prerequisite, not a generic server error");
+    assert.equal((await partialHistory.json() as any).message, "Missed notification migration is required.");
+    await db.query(inAppMigration);
     const emptyHistory = await worker.fetch(new Request("https://dosebuddy.test/api/notifications/missed", {
       headers: { authorization: `Bearer ${accessToken}` }
     }), workerEnv as any);
@@ -314,6 +321,9 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
       "INSERT INTO dose_occurrences (medication_id,user_id,schedule_version,local_date,local_time,scheduled_at_utc,state) VALUES (1,1,1,?,?,?,'PENDING')",
       [localSlot.date, `${localSlot.time}:00`, scheduledAt.toISOString().slice(0, 23).replace("T", " ")]
     );
+    const [[storedOccurrence]]: any = await db.query("SELECT scheduled_at_utc FROM dose_occurrences WHERE id=?", [scheduledOccurrence.insertId]);
+    assert.ok(Math.abs(storedOccurrence.scheduled_at_utc.getTime() - scheduledAt.getTime()) < 1_000,
+      "test connection must decode UTC dose timestamps the same way as the TiDB driver");
     const schedulerEnv = { ...workerEnv, ...push.env } as any;
     const originalFetch = globalThis.fetch;
     const mutableWorker: any = worker;
@@ -332,7 +342,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
         // recovery is valid, but must not count as a retry of this test dose.
         return new Response(null, { status: 201 });
       }
-      const checkDb = await createConnection(mysqlConfig!);
+      const checkDb = await createConnection({ ...mysqlConfig!, timezone: "Z" });
       try {
         const [committed]: any = await checkDb.query("SELECT state FROM dose_occurrences WHERE id=?", [scheduledOccurrence.insertId]);
         assert.equal(committed[0]?.state, "MISSED", "provider dispatch must occur after the MISSED commit");
@@ -344,6 +354,12 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     try {
       await worker.processMissedDoses(schedulerEnv, schedulerNow);
       const [firstAttempt]: any = await db.query("SELECT outcome,provider_status,retry_count FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='MISSED'", [scheduledOccurrence.insertId]);
+      if (firstAttempt.length !== 1) {
+        const [[occurrence]]: any = await db.query("SELECT state FROM dose_occurrences WHERE id=?", [scheduledOccurrence.insertId]);
+        const [[history]]: any = await db.query("SELECT COUNT(*) AS rows_created,MAX(push_outcome) AS outcome FROM missed_notifications WHERE occurrence_id=?", [scheduledOccurrence.insertId]);
+        const [[subscription]]: any = await db.query("SELECT active FROM push_subscriptions WHERE id=1");
+        console.log(`LOCAL_MISSED_DIAGNOSTIC state=${occurrence?.state || 'none'} history=${Number(history?.rows_created || 0)} history_outcome=${history?.outcome || 'none'} subscription_active=${Number(subscription?.active || 0)} provider_calls=${targetProviderCalls}`);
+      }
       assert.deepEqual(firstAttempt, [{ outcome: "RETRY", provider_status: 503, retry_count: 1 }]);
       await db.query("UPDATE push_delivery_attempts SET next_attempt_at=DATE_SUB(NOW(3),INTERVAL 1 SECOND) WHERE occurrence_id=? AND event_type='MISSED'", [scheduledOccurrence.insertId]);
       await db.query("UPDATE missed_notifications SET push_next_attempt_at=DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 SECOND) WHERE occurrence_id=?", [scheduledOccurrence.insertId]);
@@ -371,14 +387,25 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
       const [afterRead]: any = await db.query("SELECT read_at FROM missed_notifications WHERE occurrence_id=?", [scheduledOccurrence.insertId]);
       assert.ok(afterRead[0].read_at, "read state is persisted for the next login/device");
       assert.equal(targetProviderCalls, 2, "fetching and reading history never dispatch a push");
-      await db.query("INSERT INTO push_subscriptions (user_id,endpoint,subscription_data,active) VALUES (1,?,?,1)",
-        [`${push.subscription.endpoint}-second-device`, JSON.stringify(push.subscription)]);
-      await worker.sendDoseNotification(schedulerEnv, db, {
+      const secondSubscription = { ...push.subscription, endpoint: `${push.subscription.endpoint}-second-device` };
+      const [secondDevice]: any = await db.query("INSERT INTO push_subscriptions (user_id,endpoint,subscription_data,active) VALUES (1,?,?,1)",
+        [secondSubscription.endpoint, JSON.stringify(secondSubscription)]);
+      const sendAfterNewDevice = () => worker.sendDoseNotification(schedulerEnv, db, {
         occurrence_id: scheduledOccurrence.insertId,medication_id:1,user_id:1,schedule_version:1,
         local_date:localSlot.date,time_str:localSlot.time,event_type:"MISSED",scheduled_at_utc:scheduledAt.toISOString().slice(0,23).replace("T"," "),
         medication_name:"Existing",dosage:"1mg"
       });
-      assert.equal(targetProviderCalls, 2, "a later device and a history read cannot replay a SENT event");
+      await sendAfterNewDevice();
+      assert.equal(targetProviderCalls, 3, "a device added within the delivery window receives its own alert");
+      const [deviceAttempts]: any = await db.query(
+        "SELECT subscription_id,outcome,provider_status FROM push_delivery_attempts WHERE occurrence_id=? AND event_type='MISSED' ORDER BY subscription_id",
+        [scheduledOccurrence.insertId]);
+      assert.deepEqual(deviceAttempts, [
+        { subscription_id: 1, outcome: "SENT", provider_status: 201 },
+        { subscription_id: secondDevice.insertId, outcome: "SENT", provider_status: 201 }
+      ], "each device has one independent delivery record");
+      await sendAfterNewDevice();
+      assert.equal(targetProviderCalls, 3, "repeated processing cannot replay either device's SENT alert");
     } finally {
       globalThis.fetch = originalFetch;
       mutableWorker.sendDoseNotification = originalSendDoseNotification;
@@ -391,8 +418,8 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
       "INSERT INTO missed_notifications (event_id,user_id,title,body,local_date,local_time,push_outcome) VALUES (?,1,'Medicine Missed','Fixture','2026-12-31','23:59:00','PENDING')",
       [raceEvent]
     );
-    const firstGate = await createConnection(mysqlConfig!);
-    const secondGate = await createConnection(mysqlConfig!);
+    const firstGate = await createConnection({ ...mysqlConfig!, timezone: "Z" });
+    const secondGate = await createConnection({ ...mysqlConfig!, timezone: "Z" });
     try {
       const claims = await Promise.all([claimMissedPush(firstGate as any, raceEvent), claimMissedPush(secondGate as any, raceEvent)]);
       assert.equal(claims.filter(Boolean).length, 1, "the database lock allows one claim across devices");
@@ -432,9 +459,10 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     await db.query("DELETE FROM activities WHERE id=?", [activation.insertId]);
     assert.equal(await occurrenceIsCurrent(db as any, event), true);
 
-    // The dashboard must receive an occurrence ID as soon as Snooze opens,
-    // 30 minutes before due. Exercise the real GET and POST SQL, including
-    // the database-clock wake time and the original one-hour cap.
+    // The dashboard read stays read-only. When Snooze opens 30 minutes before
+    // due, the dedicated POST prepares the occurrence before applying Snooze.
+    // Exercise the real GET and both POSTs, including the database-clock wake
+    // time and the original one-hour cap.
     const nowForSnooze = Date.now();
     const earlyZone = ["Asia/Kolkata", "UTC", "Pacific/Honolulu"].find(zone =>
       zonedParts(nowForSnooze, zone).date === zonedParts(nowForSnooze + 25 * 60_000, zone).date)!;
@@ -447,13 +475,22 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
     }), workerEnv as any);
     assert.equal(earlyRead.status, 200);
     const earlyDose = (await earlyRead.json() as any[]).find(dose => Number(dose.medicationId) === 901);
-    assert.ok(Number(earlyDose?.occurrence_id) > 0, "the 30-minute window must expose a Snooze occurrence ID");
-    const earlySnooze = await worker.fetch(new Request(`https://dosebuddy.test/api/doses/${earlyDose.occurrence_id}/snooze`, {
+    assert.ok(earlyDose, "the early dose appears in the dashboard schedule");
+    assert.equal(earlyDose.occurrence_id, null, "reading the dashboard does not create a dose occurrence");
+    const prepared = await worker.fetch(new Request("https://dosebuddy.test/api/doses/prepare-snooze", {
+      method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ medicationId: 901, date: earlySlot.date, time: earlySlot.time })
+    }), workerEnv as any);
+    const preparedBody = await prepared.json() as { occurrenceId?: number; message?: string };
+    assert.equal(prepared.status, 200, preparedBody.message);
+    const { occurrenceId } = preparedBody;
+    assert.ok(Number(occurrenceId) > 0, "the prepare action exposes a Snooze occurrence ID");
+    const earlySnooze = await worker.fetch(new Request(`https://dosebuddy.test/api/doses/${occurrenceId}/snooze`, {
       method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
       body: JSON.stringify({ minutes: 10 })
     }), workerEnv as any);
     assert.equal(earlySnooze.status, 200, await earlySnooze.text());
-    const [earlyRows]: any = await db.query("SELECT scheduled_at_utc,snooze_until,state FROM dose_occurrences WHERE id=?", [earlyDose.occurrence_id]);
+    const [earlyRows]: any = await db.query("SELECT scheduled_at_utc,snooze_until,state FROM dose_occurrences WHERE id=?", [occurrenceId]);
     assert.equal(earlyRows[0].state, "PENDING");
     const wakeOffset = earlyRows[0].snooze_until.getTime() - earlyRows[0].scheduled_at_utc.getTime();
     assert.ok(wakeOffset >= 10 * 60_000 - 1000 && wakeOffset <= 10 * 60_000 + 1000,

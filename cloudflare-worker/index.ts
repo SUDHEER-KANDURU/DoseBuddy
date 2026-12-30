@@ -5909,7 +5909,10 @@ const worker = {
              FROM missed_notifications WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100`, [actor.id]);
           return json(rows);
         } catch (error) {
-          if (optionalTableMissing(error, "missed_notifications")) return json({ message: "Missed notification history is not installed." }, 503);
+          if (optionalTableMissing(error, "missed_notifications"))
+            return json({ message: "Missed notification history is not installed." }, 503);
+          if (columnMissing(error, "dismissed_at"))
+            return json({ message: "Missed notification migration is required." }, 503);
           throw error;
         }
       }
@@ -5944,7 +5947,8 @@ const worker = {
             "UPDATE missed_notifications SET dismissed_at=UTC_TIMESTAMP(3) WHERE user_id=? AND dismissed_at IS NULL", [actor.id]);
           return json({ success: true });
         } catch (error) {
-          if (optionalTableMissing(error, "missed_notifications")) return json({ message: "Missed notification migration is required" }, 503);
+          if (optionalTableMissing(error, "missed_notifications") || columnMissing(error, "dismissed_at"))
+            return json({ message: "Missed notification migration is required" }, 503);
           throw error;
         }
       }

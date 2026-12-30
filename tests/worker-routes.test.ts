@@ -934,6 +934,22 @@ test("dose receipt is a read-only, actor-scoped confirmation after a lost mark r
   assert.equal(db.calls.some(([sql]) => /INSERT INTO|UPDATE intake_logs/.test(sql)), false);
 });
 
+test("a partially migrated missed-history table reports the required migration instead of HTTP 500", async () => {
+  class PartialNotificationDb extends RouteDbAdapter {
+    override async query(sql: string, values: unknown[] = []): Promise<any> {
+      if (sql.includes("FROM missed_notifications WHERE user_id=?"))
+        throw Object.assign(new Error("Unknown column 'dismissed_at' in 'field list'"),
+          { code: "ER_BAD_FIELD_ERROR", errno: 1054 });
+      return super.query(sql, values);
+    }
+  }
+  const db = new PartialNotificationDb();
+  const { accessToken } = await login(db);
+  const response = await worker.fetch(authorized("/api/notifications/missed", accessToken), env(db));
+  assert.equal(response.status, 503);
+  assert.equal((await response.json() as any).message, "Missed notification migration is required.");
+});
+
 test("in-app event keys persist one account notification across repeated writes, reads and dismissal", async () => {
   class NotificationDb extends RouteDbAdapter {
     events: any[] = [];
