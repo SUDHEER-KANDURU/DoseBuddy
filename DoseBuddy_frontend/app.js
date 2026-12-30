@@ -5,6 +5,7 @@ import { canonicalDoseTag } from "./dose-tag.js";
 import { resolveApiBase } from "./api-base.js";
 import { wallTimeToIso, formatWallDateTime } from "./symptom-time.js";
 import { createWaterTracker } from "./water-tracker-ui.js";
+import { createHydrationChart } from "./water-chart.js";
 import { ensurePdfTools, ensureLeaflet, ensureCharts } from "./optional-assets.js";
 import { setupPolishInteractions } from "./polish-interactions.js";
 
@@ -4925,11 +4926,19 @@ function renderAnalyticsHealthRecords(report, caregiver) {
     createCard("Recorded symptoms", symptomSummary,
         symptoms.map(item => `${doctorReportDateTime(item.onsetAt, report.todayTimeZone)} · ${item.symptom} · severity ${item.severity ?? "not recorded"}`),
         "No symptoms recorded in this period.");
-    const water = report.water || { totalMl: 0, daily: [], entries: [] };
-    createCard("Water intake", `${water.totalMl || 0} ml in this period · current daily goal ${water.goalMl == null ? "not set" : `${water.goalMl} ml`}` +
-        (water.daysGoalReached == null ? "" : ` · Goal reached on ${water.daysGoalReached} day${water.daysGoalReached === 1 ? "" : "s"}`),
-        (water.daily || []).map(day => `${formatDisplayDate(day.date)} · ${day.amountMl} ml${day.goalPercentage == null ? "" : ` · ${day.goalPercentage}% of goal`}`),
-        "No water intake recorded in this period.");
+    const water = report.water || { daily: [], goalMl: null };
+    const waterCard = document.createElement("section");
+    waterCard.className = "card adash-health-record-card hydration-trends-card";
+    const waterHeading = document.createElement("h3");
+    waterHeading.className = "card-title";
+    waterHeading.textContent = "Hydration Trends";
+    const waterSubtitle = document.createElement("p");
+    waterSubtitle.className = "card-subtitle";
+    waterSubtitle.textContent = water.clinicianLimit
+        ? "Daily water logged against your current recorded fluid limit"
+        : water.goalMl == null ? "Daily water logged in the selected period" : "Daily water logged against your current saved goal";
+    waterCard.append(waterHeading, waterSubtitle, createHydrationChart(document, water, report.from, report.to));
+    root.append(waterCard);
 }
 
 // ── 1. Stat Cards ─────────────────────────────────────────────────────────────

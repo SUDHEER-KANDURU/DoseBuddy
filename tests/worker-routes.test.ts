@@ -39,6 +39,7 @@ class RouteDbAdapter {
   reportSymptoms: any[] = [];
   reportWaterEntries: any[] = [];
   reportWaterGoal: number | null = null;
+  reportWaterClinicianLimit = false;
   reportDoseRows: any[] = [{ id: 4, date: utcDateOffset(-3), time: "09:00", medicationId: 7, medicineName: "Current med", dosage: "5mg", status: "TAKEN" }];
   reportArchiveRows: any[] = [];
   reportVitals: any[] = [{ recorded_at: `${utcDateOffset(-3)} 05:00:00`, bp_systolic: 118, bp_diastolic: 76, blood_sugar: null, weight: 64.5, heart_rate: 72, temperature: 36.8, notes: "Recorded at home" }];
@@ -107,7 +108,7 @@ class RouteDbAdapter {
     if (statement.includes("FROM streak_dose_history h LEFT JOIN dose_occurrences")) return [this.reportArchiveRows, undefined];
     if (statement.includes("FROM streak_legacy_evidence h LEFT JOIN intake_logs")) return [[], undefined];
     if (statement.includes("FROM symptom_entries WHERE user_id=? AND onset_at")) return [this.reportSymptoms, undefined];
-    if (statement.includes("FROM water_intake_preferences WHERE user_id=?")) return [this.reportWaterGoal == null ? [] : [{ daily_goal_ml: this.reportWaterGoal }], undefined];
+    if (statement.includes("FROM water_intake_preferences WHERE user_id=?")) return [this.reportWaterGoal == null ? [] : [{ daily_goal_ml: this.reportWaterGoal, clinician_limit: this.reportWaterClinicianLimit ? 1 : 0 }], undefined];
     if (statement.includes("FROM water_intake_entries WHERE user_id=? AND local_date BETWEEN")) return [this.reportWaterEntries, undefined];
     if (statement.includes("FROM vital_records WHERE user_id=? AND recorded_at")) return [this.reportVitals, undefined];
     if (statement.includes("FROM bmi_records WHERE user_id=? AND created_at")) return [this.reportBmi, undefined];
@@ -1757,6 +1758,7 @@ test("health report includes owned water entries and daily goal completion", asy
   const db = new RouteDbAdapter();
   const date = utcDateOffset(-2);
   db.reportWaterGoal = 1800;
+  db.reportWaterClinicianLimit = true;
   db.reportWaterEntries = [
     { id: 1, local_date: date, amount_ml: 1000, logged_at: `${date}T09:00:00.000Z` },
     { id: 2, local_date: date, amount_ml: 900, logged_at: `${date}T11:00:00.000Z` }
@@ -1767,6 +1769,7 @@ test("health report includes owned water entries and daily goal completion", asy
   const report = await response.json() as any;
   assert.equal(report.water.totalMl, 1900);
   assert.equal(report.water.daysGoalReached, 1);
+  assert.equal(report.water.clinicianLimit, true);
   assert.deepEqual(report.water.daily, [{ date, amountMl: 1900, goalPercentage: 105.6 }]);
   assert.equal(report.water.entries.length, 2);
   assert.ok(db.calls.some(([sql, values]) => sql.includes("FROM water_intake_entries WHERE user_id=?") && values[0] === patient.id));

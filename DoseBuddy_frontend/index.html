@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
-    <link rel="stylesheet" href="app.min.css?v=64341559a84a">
+    <link rel="stylesheet" href="app.min.css?v=49e96ca58dfd">
 </head>
 <body>
 
@@ -989,11 +989,11 @@
             <section id="water-card" class="card water-card" aria-labelledby="water-title">
                 <div class="card-header water-header">
                     <div class="water-title-wrap"><span class="water-icon" aria-hidden="true">💧</span><div>
-                        <h2 class="card-title" id="water-title">Water Intake</h2>
-                        <p class="card-subtitle">Stay hydrated throughout your day</p>
+                        <h2 class="card-title" id="water-title">Hydration Tracker</h2>
+                        <p class="card-subtitle">Track today's water against your daily target</p>
                     </div></div>
                     <div class="water-header-actions"><span id="water-reminder-badge" class="water-reminder-badge">Reminders off</span>
-                        <button id="water-settings-open" class="water-settings-open" type="button" aria-label="Water settings" title="Water settings" aria-haspopup="dialog" aria-controls="water-settings-modal" disabled><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"/><path d="M19.4 15.1a1.8 1.8 0 0 0 .36 1.98l.07.07-2.68 2.68-.07-.07a1.8 1.8 0 0 0-1.98-.36 1.8 1.8 0 0 0-1.1 1.66V21h-3.8v-.11a1.8 1.8 0 0 0-1.1-1.66 1.8 1.8 0 0 0-1.98.36l-.07.07-2.68-2.68.07-.07a1.8 1.8 0 0 0 .36-1.98A1.8 1.8 0 0 0 3.14 14H3v-3.8h.14A1.8 1.8 0 0 0 4.8 9.1a1.8 1.8 0 0 0-.36-1.98l-.07-.07 2.68-2.68.07.07a1.8 1.8 0 0 0 1.98.36A1.8 1.8 0 0 0 10.2 3.14V3H14v.14a1.8 1.8 0 0 0 1.1 1.66 1.8 1.8 0 0 0 1.98-.36l.07-.07 2.68 2.68-.07.07a1.8 1.8 0 0 0-.36 1.98 1.8 1.8 0 0 0 1.66 1.1H21V14h-.14a1.8 1.8 0 0 0-1.66 1.1Z"/></svg></button>
+                        <button id="water-settings-open" class="water-settings-open" type="button" aria-label="Hydration settings" aria-haspopup="dialog" aria-controls="water-settings-modal" disabled><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"/><path d="M19.4 15.1a1.8 1.8 0 0 0 .36 1.98l.07.07-2.68 2.68-.07-.07a1.8 1.8 0 0 0-1.98-.36 1.8 1.8 0 0 0-1.1 1.66V21h-3.8v-.11a1.8 1.8 0 0 0-1.1-1.66 1.8 1.8 0 0 0-1.98.36l-.07.07-2.68-2.68.07-.07a1.8 1.8 0 0 0 .36-1.98A1.8 1.8 0 0 0 3.14 14H3v-3.8h.14A1.8 1.8 0 0 0 4.8 9.1a1.8 1.8 0 0 0-.36-1.98l-.07-.07 2.68-2.68.07.07a1.8 1.8 0 0 0 1.98.36A1.8 1.8 0 0 0 10.2 3.14V3H14v.14a1.8 1.8 0 0 0 1.1 1.66 1.8 1.8 0 0 0 1.98-.36l.07-.07 2.68 2.68-.07.07a1.8 1.8 0 0 0-.36 1.98 1.8 1.8 0 0 0 1.66 1.1H21V14h-.14a1.8 1.8 0 0 0-1.66 1.1Z"/></svg><span>Settings</span></button>
                     </div>
                 </div>
                 <div class="water-body" aria-busy="true">
@@ -1019,11 +1019,9 @@
                             <label for="water-custom-amount">Amount in ml</label><input id="water-custom-amount" type="number" min="1" max="2000" step="1" inputmode="numeric" required>
                             <button type="submit">Add water</button><button type="button" id="water-custom-cancel">Cancel</button>
                         </form>
-                        <div class="water-secondary-actions"><button type="button" id="water-undo" disabled>Undo last entry</button><button type="button" id="water-refresh">Refresh</button></div>
                         <p id="water-status" class="water-status" role="status" aria-live="polite">Loading your water records…</p>
                     </div>
                 </div>
-                <details id="water-history" class="water-history"><summary>Last 7 days</summary><div id="water-history-content">Open to load history.</div></details>
             </section>
 
             <section id="caregiver-shared-health" class="card caregiver-shared-health" aria-label="Shared patient health records" hidden></section>
@@ -2325,7 +2323,7 @@
             <div class="page-header"><div><h1 class="page-title" id="resources-page-title">Nearby Hospitals</h1><p class="page-subtitle">Find local care locations and open them on a map.</p></div></div>
             <div class="card hospital-finder-card">
                 <h2 class="card-title">Nearby hospitals and health centres</h2><p class="card-subtitle">Listings are for location information only and are not medical advice. A typed place is sent to the configured places provider for suggestions and search. Your current coordinates are requested and sent only after you choose nearby search. Results can include mapped hospitals, clinics, health posts, and doctors’ offices from OpenStreetMap when Google Places is unavailable; map coverage varies by area.</p>
-                <label for="hospital-query">Search by place, landmark, address, or hospital</label><div class="hospital-search-row"><div class="hospital-autocomplete"><input id="hospital-query" type="search" maxlength="120" placeholder="e.g. Chittoor or SRM University" role="combobox" aria-autocomplete="list" aria-controls="hospital-suggestions" aria-expanded="false" autocomplete="off"><div id="hospital-suggestions" class="hospital-suggestions" role="listbox" aria-label="Place suggestions" hidden></div></div><button type="button" id="hospital-search-btn" class="secondary-btn">Search</button><button type="button" id="hospital-nearby-btn" class="secondary-btn">Use my location</button></div>
+                <label for="hospital-query">Search a city, area, or hospital</label><div class="hospital-search-row"><div class="hospital-autocomplete"><input id="hospital-query" type="search" maxlength="120" placeholder="Enter a city or area to find hospitals" role="combobox" aria-autocomplete="list" aria-controls="hospital-suggestions" aria-expanded="false" autocomplete="off"><div id="hospital-suggestions" class="hospital-suggestions" role="listbox" aria-label="Place suggestions" hidden></div></div><button type="button" id="hospital-search-btn" class="secondary-btn">Search</button><button type="button" id="hospital-nearby-btn" class="secondary-btn">Use my location</button></div>
                 <p id="hospital-status" class="caregiver-status" role="status" aria-live="polite"></p><div id="hospital-results" role="region" aria-label="Hospital listings and map"></div>
             </div>
             <p class="urgent-help-note"><strong>Immediate danger?</strong> Call your local emergency services now. DoseBuddy and its AI are not emergency services.</p>
@@ -2617,7 +2615,7 @@
 
 <div id="water-settings-modal" class="modal water-settings" role="dialog" aria-modal="true" aria-labelledby="water-settings-title" aria-hidden="true">
     <div class="modal-box water-settings-box">
-        <div class="modal-header"><div class="modal-header-icon water-settings-icon" aria-hidden="true">💧</div><div><h2 class="modal-title" id="water-settings-title">Water settings</h2><p class="modal-subtitle">Daily goal and optional reminders</p></div><button class="modal-close" type="button" data-modal="water-settings-modal" aria-label="Close water settings">&times;</button></div>
+        <div class="modal-header"><div class="modal-header-icon water-settings-icon" aria-hidden="true">💧</div><div><h2 class="modal-title" id="water-settings-title">Hydration settings</h2><p class="modal-subtitle">Daily goal and optional reminders</p></div><button class="modal-close" type="button" data-modal="water-settings-modal" aria-label="Close hydration settings">&times;</button></div>
         <form id="water-settings-form" class="water-settings-form">
             <div class="modal-body">
                 <p class="water-guidance">Your hydration needs vary. Adjust your goal to your personal needs or clinician's advice.</p>
@@ -2949,7 +2947,7 @@
         apiBase: `${dosebuddyApiOrigin}/api`
     };
 </script>
-<script type="module" src="app.min.js?v=56778b4aa80e"></script>
+<script type="module" src="app.min.js?v=bfdf25a8b1bf"></script>
 
 <!-- ═══════════════════════════════════════════════════════
      PRESCRIPTION REVIEW MODAL

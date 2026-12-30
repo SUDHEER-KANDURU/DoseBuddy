@@ -22,8 +22,6 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
                 el("water-progress-text").textContent = "Loading daily progress…";
                 el("water-remaining").textContent = "";
                 el("water-next-reminder").textContent = "";
-                el("water-history-content").textContent = "Open to load history.";
-                el("water-undo").disabled = true;
                 el("water-settings-open").disabled = true;
             }
         }
@@ -45,8 +43,6 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
         card()?.querySelectorAll("[data-water-add],#water-custom-form button").forEach(button => { button.disabled = value; });
         el("water-settings-form")?.querySelectorAll("#water-reset-goal,.water-save").forEach(button => { button.disabled = value; });
         if (el("water-settings-open")) el("water-settings-open").disabled = value || !state;
-        if (el("water-undo")) el("water-undo").disabled = value || !state?.entries?.length;
-        if (el("water-refresh")) el("water-refresh").disabled = value;
         card()?.querySelector(".water-body")?.setAttribute("aria-busy", String(value));
     };
     const request = async (path, options) => {
@@ -102,7 +98,6 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
             el("water-advanced-settings").open = p.intervalMinutes !== 180 || p.quietStart !== p.quietEnd;
             el("water-pause-today").checked = p.pausedLocalDate === state.localDate;
         }
-        el("water-undo").disabled = busy || !state.entries.length;
         if (animate) {
             card().classList.remove("water-ripple");
             void card().offsetWidth;
@@ -168,18 +163,6 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
             } catch { setStatus(`Could not confirm this add. Tap +${amountMl} ml again to retry safely.`, "error"); }
         } finally { if (sameUser(userId)) setBusy(false); }
     };
-    const undo = async () => {
-        const userId = syncUser();
-        if (busy || !state?.entries?.length || !userId) return;
-        const id = state.entries[0].id;
-        setBusy(true);
-        try {
-            const result = await request(`/water/entries/${id}`, { method: "DELETE" });
-            if (!sameUser(userId)) return;
-            state = result.state; render(true); setStatus("Latest water entry removed.", "success");
-        } catch (error) { if (sameUser(userId)) { setStatus(error.message, "error"); await load(true); } }
-        finally { if (sameUser(userId)) setBusy(false); }
-    };
     const saveSettings = async event => {
         event.preventDefault();
         const userId = syncUser();
@@ -221,38 +204,10 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
         } catch (error) { if (sameUser(userId)) setStatus(error.message || "Could not change water snooze.", "error"); }
         finally { if (sameUser(userId)) setBusy(false); }
     };
-    const loadHistory = async () => {
-        const userId = syncUser();
-        if (!userId) return;
-        const content = el("water-history-content");
-        content.textContent = "Loading…";
-        try {
-            const result = await request("/water/history?days=7");
-            if (!sameUser(userId)) return;
-            content.replaceChildren();
-            if (!result.days.length) { content.textContent = "No water logged in the last 7 days."; return; }
-            content.classList.add("water-history-list");
-            for (const day of result.days) {
-                const row = document.createElement("div"); row.className = "water-history-row";
-                const date = document.createElement("time"); date.dateTime = day.localDate;
-                const parsedDate = new Date(`${day.localDate}T12:00:00`);
-                date.textContent = Number.isNaN(parsedDate.getTime()) ? day.localDate : parsedDate.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-                const volume = document.createElement("strong"); volume.textContent = `${day.totalMl} ml`;
-                if (Number(day.entryCount) > 0) {
-                    const count = document.createElement("small");
-                    count.textContent = `${day.entryCount} ${Number(day.entryCount) === 1 ? "entry" : "entries"}`;
-                    volume.append(count);
-                }
-                row.append(date, volume); content.append(row);
-            }
-        } catch (error) { if (sameUser(userId)) content.textContent = error.message || "Could not load water history."; }
-    };
     const init = () => {
         if (initialized || !card()) return;
         initialized = true;
         card().querySelectorAll("[data-water-add]").forEach(button => button.addEventListener("click", () => add(Number(button.dataset.waterAdd))));
-        el("water-undo").addEventListener("click", undo);
-        el("water-refresh").addEventListener("click", () => load(true));
         el("water-custom-open").addEventListener("click", () => { el("water-custom-form").hidden = false; el("water-custom-amount").focus(); });
         el("water-custom-cancel").addEventListener("click", () => { el("water-custom-form").hidden = true; el("water-custom-amount").value = ""; });
         el("water-custom-form").addEventListener("submit", event => { event.preventDefault(); add(Number(el("water-custom-amount").value)); el("water-custom-form").hidden = true; el("water-custom-amount").value = ""; });
@@ -265,7 +220,6 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
         });
         el("water-settings-form").addEventListener("submit", saveSettings);
         el("water-snooze").addEventListener("click", snooze);
-        el("water-history").addEventListener("toggle", () => { if (el("water-history").open) loadHistory(); });
     };
     const openSettings = async () => {
         syncUser();

@@ -128,11 +128,11 @@ test("vital chart tooltips distinguish readings recorded on the same day", () =>
   assert.notEqual(title([{ dataIndex: 0 }]), title([{ dataIndex: 1 }]));
 });
 
-test("OCR save contrast and water history have explicit UI states", () => {
+test("OCR save contrast and hydration controls have explicit UI states", () => {
   const css = readFileSync(new URL("../DoseBuddy_frontend/style.css", import.meta.url), "utf8");
   const waterCss = readFileSync(new URL("../DoseBuddy_frontend/water-tracker.css", import.meta.url), "utf8");
   assert.match(css, /body\.dark-mode \.prx-btn-primary\s*\{[^}]*background: #32d5cc;[^}]*color: #071d1b;/);
-  assert.match(waterCss, /\.water-history-row time/);
+  assert.match(waterCss, /\.water-header-actions \{ width: 100%; justify-content: space-between/);
   assert.match(html, /Status labels use fixed number ranges\. Meal or fasting context is not recorded/);
 });
 

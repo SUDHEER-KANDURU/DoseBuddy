@@ -167,10 +167,11 @@ test("dashboard places the interactive glass before streaks and respects reduced
   assert.ok(html.indexOf('id="water-card"') < html.indexOf('id="streak-panel"'));
   assert.match(html, /data-water-add="250"/);
   assert.match(html, /id="water-custom-form"/);
-  assert.match(html, /id="water-undo"/);
+  assert.match(html, /id="water-title">Hydration Tracker/);
+  assert.doesNotMatch(html, /id="water-undo"|id="water-refresh"|id="water-history"/);
   assert.match(html, /id="water-settings-open"[^>]*aria-haspopup="dialog"[^>]*aria-controls="water-settings-modal"/);
+  assert.match(html, /<span>Settings<\/span><\/button>/);
   assert.ok(html.indexOf('id="water-card"') < html.indexOf('id="water-settings-modal"'));
-  assert.ok(html.indexOf('id="water-history"') < html.indexOf('id="water-settings-modal"'));
   assert.match(html, /id="water-settings-modal"[^>]*role="dialog"[^>]*aria-modal="true"/);
   assert.match(html, /id="water-next-reminder"/);
   assert.match(html, /id="water-advanced-settings"[^>]*><summary>Advanced reminder timing<\/summary>/);

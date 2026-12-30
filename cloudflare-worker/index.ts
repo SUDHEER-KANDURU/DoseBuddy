@@ -4213,10 +4213,12 @@ const worker = {
 
         let waterEntries: Json[] = [];
         let waterGoalMl: number | null = null;
+        let waterClinicianLimit = false;
         try {
           const [prefs] = await query<Json[]>(env,
-            "SELECT daily_goal_ml FROM water_intake_preferences WHERE user_id=? LIMIT 1", [actor.id]);
+            "SELECT daily_goal_ml,clinician_limit FROM water_intake_preferences WHERE user_id=? LIMIT 1", [actor.id]);
           waterGoalMl = prefs.length ? Number(prefs[0].daily_goal_ml) : null;
+          waterClinicianLimit = Number(prefs[0]?.clinician_limit) === 1;
           [waterEntries] = await query<Json[]>(env,
             "SELECT id,amount_ml,DATE_FORMAT(local_date,'%Y-%m-%d') AS local_date,DATE_FORMAT(logged_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS logged_at FROM water_intake_entries WHERE user_id=? AND local_date BETWEEN ? AND ? ORDER BY local_date,logged_at,id",
             [actor.id, from, to]);
@@ -4287,6 +4289,7 @@ const worker = {
             onsetAt: safeIsoDateTime(row.onset_at), notes: row.notes || null })),
           water: {
             goalMl: waterGoalMl,
+            clinicianLimit: waterClinicianLimit,
             totalMl: waterTotalMl,
             daysGoalReached: waterGoalMl ? [...waterDaily.values()].filter(amount => amount >= waterGoalMl).length : null,
             daily: [...waterDaily].map(([date, amountMl]) => ({ date, amountMl,

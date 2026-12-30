@@ -119,6 +119,23 @@ body.dark-mode :is(button, a, [role="button"]):focus-visible {
 .adash-health-record-card ul { margin: 1rem 0 0; padding: 0; list-style: none; line-height: 1.5; }
 .adash-health-record-card li { padding: .5rem 0; font-size: .875rem; overflow-wrap: anywhere; }
 .adash-health-record-card li + li { border-top: 1px solid var(--border); }
+.hydration-trends-card { overflow: hidden; }
+.hydration-chart { margin: 1rem 0 0; }
+.hydration-chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.25rem; margin-bottom: .65rem; color: var(--text-secondary); font-size: .875rem; }
+.hydration-chart-key { display: inline-flex; align-items: center; gap: .45rem; }
+.hydration-chart-key::before { content: ""; width: 1.25rem; height: .65rem; border-radius: .2rem; background: #08b9c8; }
+.hydration-chart-target-key::before { height: 0; border-top: 2px dashed #e49b15; border-radius: 0; background: none; }
+.hydration-chart-limit-key::before { border-top-color: #ef6b72; }
+.hydration-chart-viewport { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.hydration-chart svg { display: block; max-width: none; font-family: inherit; }
+.hydration-chart-gridline { stroke: var(--border); stroke-width: 1; }
+.hydration-chart-goal-line, .hydration-chart-limit-line { stroke: #e49b15; stroke-width: 2; stroke-dasharray: 6 5; }
+.hydration-chart-limit-line { stroke: #ef6b72; }
+.hydration-chart-bar { fill: #08b9c8; }
+.hydration-chart-bar.over-limit { fill: #ef6b72; }
+.hydration-chart-axis, .hydration-chart-date { fill: var(--text-secondary); font-size: 12px; }
+.hydration-chart figcaption { margin-top: .35rem; color: var(--text-secondary); font-size: .875rem; line-height: 1.45; }
+@media (max-width: 900px) { .adash-health-records { grid-template-columns: minmax(0, 1fr); } }
 .caregiver-patient-note select {
     max-width: min(65vw, 16rem);
     padding: .35rem .75rem;
