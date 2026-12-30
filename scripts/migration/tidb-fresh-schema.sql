@@ -536,12 +536,22 @@ CREATE TABLE IF NOT EXISTS emergency_events (
   id CHAR(36) NOT NULL PRIMARY KEY,
   user_id BIGINT NOT NULL,
   conversation_id VARCHAR(128) NOT NULL,
-  relationship_id BIGINT UNSIGNED NOT NULL,
+  relationship_id BIGINT UNSIGNED NULL,
+  trigger_source VARCHAR(16) NOT NULL DEFAULT 'AI',
+  status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+  share_location TINYINT(1) NOT NULL DEFAULT 0,
+  latitude DECIMAL(9,6) NULL,
+  longitude DECIMAL(9,6) NULL,
+  location_note VARCHAR(160) NULL,
+  location_updated_at DATETIME(3) NULL,
+  sharing_expires_at DATETIME(3) NULL,
+  resolved_at DATETIME(3) NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   UNIQUE KEY uq_emergency_conversation (user_id, conversation_id),
   KEY idx_emergency_user_created (user_id, created_at),
+  KEY idx_emergency_status_expiry (status,sharing_expires_at),
   CONSTRAINT fk_emergency_event_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_emergency_event_relationship FOREIGN KEY (relationship_id) REFERENCES caregiver_relationships(id) ON DELETE CASCADE
+  CONSTRAINT fk_emergency_event_relationship FOREIGN KEY (relationship_id) REFERENCES caregiver_relationships(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS emergency_delivery_attempts (
@@ -560,6 +570,44 @@ CREATE TABLE IF NOT EXISTS emergency_delivery_attempts (
   KEY idx_emergency_retry (outcome, next_attempt_at),
   CONSTRAINT fk_emergency_attempt_event FOREIGN KEY (event_id) REFERENCES emergency_events(id) ON DELETE CASCADE,
   CONSTRAINT fk_emergency_attempt_subscription FOREIGN KEY (subscription_id) REFERENCES push_subscriptions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS emergency_email_attempts (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  event_id CHAR(36) NOT NULL,
+  caregiver_user_id BIGINT NOT NULL,
+  outcome VARCHAR(16) NOT NULL DEFAULT 'CLAIMED',
+  attempt_count SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  provider_status SMALLINT UNSIGNED NULL,
+  dispatch_started_at DATETIME(3) NULL,
+  next_attempt_at DATETIME(3) NULL,
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  UNIQUE KEY uq_emergency_email (event_id,caregiver_user_id),
+  KEY idx_emergency_email_retry (outcome,next_attempt_at),
+  CONSTRAINT fk_emergency_email_event FOREIGN KEY (event_id) REFERENCES emergency_events(id) ON DELETE CASCADE,
+  CONSTRAINT fk_emergency_email_caregiver FOREIGN KEY (caregiver_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS emergency_caregiver_responses (
+  event_id CHAR(36) NOT NULL,
+  caregiver_user_id BIGINT NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (event_id,caregiver_user_id),
+  CONSTRAINT fk_emergency_response_event FOREIGN KEY (event_id) REFERENCES emergency_events(id) ON DELETE CASCADE,
+  CONSTRAINT fk_emergency_response_caregiver FOREIGN KEY (caregiver_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS emergency_medical_profiles (
+  user_id BIGINT NOT NULL PRIMARY KEY,
+  allergies VARCHAR(500) NULL,
+  medications VARCHAR(500) NULL,
+  conditions VARCHAR(500) NULL,
+  blood_group VARCHAR(8) NULL,
+  notes VARCHAR(500) NULL,
+  share_with_caregivers TINYINT(1) NOT NULL DEFAULT 0,
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  CONSTRAINT fk_emergency_profile_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS water_intake_preferences (

@@ -14,7 +14,7 @@ class EmergencyDb {
   async commit() {}
   async rollback() {}
   async query(sql: string, values: any[] = []): Promise<any> {
-    if (sql.includes("FROM emergency_sharing_settings s LEFT JOIN")) return [[this.relationshipId === null ? null : { enabled: this.active ? Number(this.enabled) : 0, shareLocation: Number(this.shareLocation), relationshipId: this.active ? this.relationshipId : null }].filter(Boolean), []];
+    if (sql.includes("FROM emergency_sharing_settings s WHERE")) return [[this.relationshipId === null ? null : { enabled: this.active ? Number(this.enabled) : 0, shareLocation: Number(this.shareLocation) }].filter(Boolean), []];
     if (sql.includes("SELECT id FROM caregiver_relationships")) return [[this.active && Number(values[0]) === 4 && Number(values[1]) === 1 ? { id: 4 } : null].filter(Boolean), []];
     if (sql.includes("INSERT INTO emergency_sharing_settings")) { this.enabled = Boolean(values[1]); this.relationshipId = values[2]; this.shareLocation = Boolean(values[3]); return [{ affectedRows: 1 }, []]; }
     if (sql.includes("FROM emergency_sharing_settings s JOIN caregiver_relationships r") && !sql.includes("FOR UPDATE")) return [[this.enabled && this.active && Number(values[0]) === 1 ? { shareLocation: Number(this.shareLocation), relationshipId: 4, caregiverId: 2 } : null].filter(Boolean), []];
@@ -58,12 +58,12 @@ test("approved consent sends once, strips location without consent, and does not
   assert.equal((await dispatchEmergency(db as any, { ...input, userId: 2 })).status, "DISABLED");
 });
 
-test("enabled location is included only with valid coordinates and approval", async () => {
+test("enabled location never appears in a push payload", async () => {
   const db = new EmergencyDb();
   await saveEmergencySettings(db as any, 1, true, true, 4);
   const sent: any[] = [];
   await dispatchEmergency(db as any, { userId: 1, conversationId: "c2", displayName: "Patient", location: { latitude: 12.5, longitude: 77.6 }, config: {}, push: async (_: any, p: any) => { sent.push(p); return { ok: true }; } });
-  assert.match(sent[0].body, /maps\?q=12\.50000,77\.60000/);
+  assert.doesNotMatch(JSON.stringify(sent[0]), /12\.5|77\.6|maps\?q=/);
   db.active = false;
   assert.equal((await dispatchEmergency(db as any, { userId: 1, conversationId: "c3", displayName: "Patient", config: {} })).status, "DISABLED");
   assert.equal((await emergencySettings(db as any, 1)).enabled, 0);

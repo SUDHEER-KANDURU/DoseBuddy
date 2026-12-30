@@ -336,7 +336,7 @@ test("emergency settings and retry are patient-owned and reject unapproved recip
   const get = await worker.fetch(authorized("/api/emergency/settings", accessToken), env(db));
   assert.equal(get.status, 200);
   assert.equal((await get.json() as any).settings.enabled, 0);
-  const ownerRead = db.calls.find(([sql]) => sql.includes("FROM emergency_sharing_settings s LEFT JOIN"));
+  const ownerRead = db.calls.find(([sql]) => sql.includes("FROM emergency_sharing_settings s WHERE"));
   assert.deepEqual(ownerRead?.[1], [patient.id]);
   const noConfirmation = await worker.fetch(authorized("/api/emergency/settings", accessToken, "PUT", {
     enabled: true, shareLocation: false, relationshipId: 4, consentVersion: 1
@@ -355,6 +355,25 @@ test("emergency settings and retry are patient-owned and reject unapproved recip
   db.actor = caregiver;
   const caregiverSession = await login(db, caregiver.email);
   assert.equal((await worker.fetch(authorized("/api/emergency/settings", caregiverSession.accessToken), env(db))).status, 403);
+});
+
+test("emergency event routes reject unconfirmed creation and caregiver writes", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const unconfirmed = await worker.fetch(authorized("/api/emergency/events", accessToken, "POST", {
+    requestId: "b8bc8409-5c2e-474e-8215-2836a06d8c4e", shareLocation: false
+  }), env(db));
+  assert.equal(unconfirmed.status, 400);
+  const invalid = await worker.fetch(authorized("/api/emergency/events/not-an-event", accessToken), env(db));
+  assert.equal(invalid.status, 404);
+  db.actor = caregiver;
+  const caregiverSession = await login(db, caregiver.email);
+  const caregiverWrite = await worker.fetch(authorized("/api/emergency/events", caregiverSession.accessToken, "POST", {
+    requestId: "b8bc8409-5c2e-474e-8215-2836a06d8c4e", confirmed: true, shareLocation: false
+  }), env(db));
+  assert.equal(caregiverWrite.status, 403);
+  const caregiverProfile = await worker.fetch(authorized("/api/emergency/profile", caregiverSession.accessToken), env(db));
+  assert.equal(caregiverProfile.status, 403);
 });
 
 test("location preflight uses server rules and does not create an alert", async () => {

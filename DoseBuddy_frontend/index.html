@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
-    <link rel="stylesheet" href="app.min.css?v=49e96ca58dfd">
+    <link rel="stylesheet" href="app.min.css?v=4d9a29b43b03">
 </head>
 <body>
 
@@ -839,6 +839,7 @@
         </nav>
 
         <div class="sidebar-footer">
+            <button type="button" class="sidebar-link emergency-help-trigger" data-emergency-open>Emergency Help</button>
             <button id="menu-theme-toggle" class="sidebar-link sidebar-theme-row">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
@@ -2359,26 +2360,6 @@
                 </div>
             </div>
 
-            <section id="ai-emergency-panel" class="ai-emergency-panel" aria-labelledby="ai-emergency-title" hidden>
-                <h2 id="ai-emergency-title">Possible medical emergency</h2>
-                <p>Your message may describe a condition needing urgent care. If you are in immediate danger, contact local emergency services now. Do not wait for DoseBuddy.</p>
-                <div class="ai-emergency-actions">
-                    <button id="ai-emergency-hospitals" type="button" class="secondary-btn">Find Nearby Hospitals</button>
-                    <label for="ai-emergency-region">Emergency services region
-                        <select id="ai-emergency-region"><option value="">Choose your region</option><option value="IN">India</option></select>
-                    </label>
-                    <a id="ai-emergency-call" class="secondary-btn" href="#" hidden>Call 112</a>
-                </div>
-                <p>Directions are available on each hospital result. DoseBuddy is not an emergency response service.</p>
-                <div class="ai-emergency-caregiver">
-                    <label for="ai-emergency-caregiver-select">Approved caregiver for patient updates</label>
-                    <select id="ai-emergency-caregiver-select"><option value="">Choose an approved caregiver</option></select>
-                    <label class="ai-emergency-consent"><input id="ai-emergency-consent" type="checkbox"> I agree to send only “I may need urgent help. Please contact me.” to this caregiver. No location, conversation, or medical history is shared.</label>
-                    <button id="ai-emergency-notify" class="secondary-btn" type="button">Notify My Caregiver</button>
-                    <button id="ai-emergency-retry" class="secondary-btn" type="button" hidden>Retry caregiver alert</button>
-                    <p id="ai-emergency-status" role="status" aria-live="polite"></p>
-                </div>
-            </section>
 
             <div class="ai-chat-container">
                 <div class="ai-chat-messages" id="ai-chat-messages">
@@ -2757,13 +2738,12 @@
             <details class="profile-family-access" id="profile-emergency-access">
                 <summary><span><strong>Emergency Assistance</strong><small>Automatic caregiver alerts and location consent</small></span><span class="profile-family-chevron" aria-hidden="true">⌄</span></summary>
                 <div class="profile-family-content">
-                    <p>When your chat message matches DoseBuddy's conservative possible-emergency rules, an alert can be sent automatically to one approved caregiver. This does not call emergency services or confirm they saw the alert.</p>
-                    <label for="emergency-setting-caregiver">Approved caregiver</label>
-                    <select id="emergency-setting-caregiver"><option value="">Choose an approved caregiver</option></select>
-                    <label class="caregiver-consent"><input id="emergency-setting-enabled" type="checkbox"><span>Automatically send a possible-emergency alert to this caregiver</span></label>
-                    <label class="caregiver-consent"><input id="emergency-setting-location" type="checkbox"><span>Include my current location when my browser has already granted location access and it is available. No full chat or medical history is sent.</span></label>
-                    <p>The alert shares your display name, event time, a short possible-emergency message, and a location link only when enabled and available. You can turn this off at any time. Contact emergency services directly for urgent help.</p>
+                    <p>Approved caregivers are reused automatically. Possible-emergency alerts can be sent when you enable them here. Calling emergency services never depends on this setting.</p>
+                    <label class="caregiver-consent"><input id="emergency-setting-enabled" type="checkbox"><span>Automatically alert all approved caregivers when DoseBuddy detects a possible emergency</span></label>
+                    <label class="caregiver-consent"><input id="emergency-setting-location" type="checkbox"><span>Allow location sharing for automatic emergency alerts. For a manual alert, choose location sharing for that event. Location is visible only to approved caregivers in the signed-in app, expires after four hours, and can be stopped sooner.</span></label>
+                    <p>Push and email providers may accept an alert without confirming device display or that a caregiver read it. No chat transcript or coordinates are included in the alert.</p>
                     <button id="emergency-setting-save" class="secondary-btn" type="button">Save emergency settings</button>
+                    <button id="open-emergency-profile" class="secondary-btn" type="button">Edit emergency medical profile</button>
                     <p id="emergency-setting-status" role="status" aria-live="polite"></p>
                 </div>
             </details>
@@ -2947,7 +2927,7 @@
         apiBase: `${dosebuddyApiOrigin}/api`
     };
 </script>
-<script type="module" src="app.min.js?v=bfdf25a8b1bf"></script>
+<script type="module" src="app.min.js?v=bb0ac863104a"></script>
 
 <!-- ═══════════════════════════════════════════════════════
      PRESCRIPTION REVIEW MODAL
@@ -3033,5 +3013,37 @@
     </div>
 </div>
 
+<nav class="emergency-mobile-nav" aria-label="Mobile emergency navigation"><button type="button" class="emergency-mobile-trigger emergency-help-trigger" data-emergency-open>Emergency Help</button></nav>
+<div id="emergency-help" class="emergency-help" role="dialog" aria-modal="true" aria-labelledby="emergency-help-title" hidden>
+    <div class="emergency-help-card">
+        <header class="emergency-help-header"><h2 id="emergency-help-title">Emergency Help</h2><button type="button" id="emergency-help-close" aria-label="Close Emergency Help">Close</button></header>
+        <p><strong>Possible medical emergency?</strong> Contact emergency services immediately. Do not wait for DoseBuddy or a caregiver alert.</p>
+        <label for="emergency-region">Calling region</label><select id="emergency-region"><option value="">Choose a region</option><option value="IN">India</option></select>
+        <div class="emergency-call-actions"><a id="emergency-call-services" href="#" hidden>Call emergency services</a><a id="emergency-call-ambulance" href="#" hidden>Call ambulance</a></div>
+        <p id="emergency-call-note">If your region is unavailable, use your local emergency number. A desktop browser may not be able to place a call.</p>
+        <section id="emergency-patient-panel"><h3>Caregiver alerts</h3><p>Approved caregivers are selected automatically. Calling works even if no caregiver is linked.</p><button type="button" id="emergency-link-caregiver">Manage approved caregivers</button><div id="emergency-patient-events"></div>
+            <label class="caregiver-consent"><input type="checkbox" id="emergency-share-location"> Share my location with approved caregivers during this event. I can stop sharing at any time.</label>
+            <button type="button" id="emergency-alert-caregivers">Start emergency alert</button><p id="emergency-alert-status" role="status" aria-live="polite"></p><div id="emergency-delivery-list"></div>
+            <h3>Current location</h3><p id="emergency-location-status" role="status">Location has not been requested.</p>
+            <button type="button" id="emergency-location-retry">Retry location</button><label for="emergency-location-note">Location description (optional)</label><input id="emergency-location-note" maxlength="160" placeholder="For example, building and floor"><button type="button" id="emergency-location-save">Share description</button>
+            <p id="emergency-sharing-status"></p><button type="button" id="emergency-stop-sharing" hidden>Stop sharing location</button><button type="button" id="emergency-resolve" hidden>Resolve event</button>
+            <details><summary>Emergency medical profile</summary><p>Optional, patient-entered. Share with approved caregivers only if you choose.</p>
+                <label>Allergies <input id="emergency-profile-allergies" maxlength="500"></label><label>Essential medications <input id="emergency-profile-medications" maxlength="500"></label>
+                <label>Medical conditions <input id="emergency-profile-conditions" maxlength="500"></label><label>Blood group <input id="emergency-profile-blood" maxlength="8"></label>
+                <label>Important notes <textarea id="emergency-profile-notes" maxlength="500"></textarea></label>
+                <label><input type="checkbox" id="emergency-profile-share"> Share this profile with approved caregivers during emergencies</label>
+                <button type="button" id="emergency-profile-save">Save emergency profile</button><p id="emergency-profile-status" role="status"></p>
+            </details>
+        </section>
+        <section id="emergency-caregiver-panel" hidden><h3>Linked patient emergencies</h3><div id="emergency-caregiver-events"></div>
+            <div id="emergency-caregiver-detail" hidden><p id="emergency-caregiver-summary"></p><p id="emergency-caregiver-location"></p>
+                <div id="emergency-caregiver-map"></div><a id="emergency-caregiver-directions" target="_blank" rel="noopener noreferrer" hidden>Open directions</a>
+                <a id="emergency-call-patient" hidden>Call patient</a><button type="button" id="emergency-acknowledge">Acknowledge</button><button type="button" id="emergency-responding">I am responding</button>
+                <p id="emergency-caregiver-profile"></p>
+            </div>
+        </section>
+        <section><h3>Nearby hospitals</h3><p id="emergency-hospital-status">Location is needed to search nearby hospitals.</p><div id="emergency-hospital-results"></div></section>
+    </div>
+</div>
 </body>
 </html>

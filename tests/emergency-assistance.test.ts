@@ -11,20 +11,23 @@ test("reported urgent symptoms produce a structured signal; ordinary and negated
   assert.equal(detectEmergencyRisk("I do not have chest pain"), null);
   assert.equal(detectEmergencyRisk("What are the signs of chest pain?"), null);
   assert.equal(detectEmergencyRisk("Imagine someone with chest pain"), null);
+  assert.equal(detectEmergencyRisk("I am bleeding heavily" )?.level, "POSSIBLE_EMERGENCY");
+  assert.equal(detectEmergencyRisk("My mother is unresponsive")?.level, "POSSIBLE_EMERGENCY");
 });
 
-test("emergency UI requires an explicit caregiver and consent, and never claims device display", async () => {
+test("emergency UI opens from persistent controls without a caregiver selector", async () => {
   const [html, app] = await Promise.all([
     readFile(new URL("index.html", frontend), "utf8"),
     readFile(new URL("app.js", frontend), "utf8")
   ]);
-  assert.match(html, /id="ai-emergency-panel"[^>]*hidden/);
-  assert.match(html, /id="ai-emergency-consent"[^>]*type="checkbox"/);
+  assert.match(html, /class="sidebar-link emergency-help-trigger" data-emergency-open/);
+  assert.match(html, /class="emergency-mobile-trigger emergency-help-trigger" data-emergency-open/);
+  assert.match(html, /id="emergency-help"[^>]*role="dialog"/);
+  assert.match(html, /id="emergency-alert-caregivers"/);
+  assert.doesNotMatch(html, /id="ai-emergency-caregiver-select"/);
   assert.match(app, /data\.riskSignal\?\.level === "POSSIBLE_EMERGENCY"/);
-  assert.match(app, /!relationshipId \|\| !consent/);
-  assert.match(app, /EMERGENCY_CAREGIVER_MESSAGE = "I may need urgent help\. Please contact me\."/);
-  assert.match(app, /provider accepted[\s\S]*Device display is not confirmed/);
-  assert.match(app, /if \(emergencyAlertSending \|\| emergencyAlertAccepted\) return/);
-  assert.match(app, /region\.value === "IN"[\s\S]*call\.href = "tel:112"/);
-  assert.match(app, /function startNewConversation\(\)[\s\S]*?emergencyPanel\.hidden = true/);
+  assert.match(app, /openEmergencyHelp\(\)/);
+  assert.match(app, /emergencyRequestId \|\|= crypto\.randomUUID\(\)/);
+  assert.match(app, /event\.target\.value === "IN"/);
+  assert.match(html, /id="emergency-call-ambulance"/);
 });

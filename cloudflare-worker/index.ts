@@ -8,14 +8,15 @@ import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
 import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, resolveGooglePlace, searchGoogleHospitals, searchGooglePlaceSuggestions, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
 import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
 import { detectEmergencyRisk } from "./emergency-risk.ts";
-import { dispatchEmergency, emergencySettings, saveEmergencySettings, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
+import { emergencySettings, saveEmergencySettings, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
+import { createEmergencyEvent, dispatchEmergencyEvent, emergencyEventForActor, emergencyEventId, emergencyRequestIdForConversation, emergencyUtcIso, updateEmergencyLocation, stopEmergencySharing, resolveEmergencyEvent, respondToEmergency, expireEmergencyLocations } from "./emergency-workflow.ts";
 import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insertTracking, parseTrackingInput, STOCK_UNITS } from "./medicine-stock.ts";
 import { WATER_REMINDER_DELIVERY_WINDOW_MS, waterReminderExpiresAt } from "./water-tracker.ts";
 import { prescriptionCourse } from "./prescription-course.ts";
 import { calculateStreak, type DayCounts } from "./streaks.ts";
 import { archiveMedicationDoses, archiveUserMedicationDoses } from "./streak-history.ts";
 import { consumeOtp, createRegistrationTicket, issueOtp, normalizedEmail, recordOtpProbe, validRegistrationTicket, verifyGoogle, type AuthConfig } from "./auth-upgrade.ts";
-import { emailProviderReady, selectedEmailProvider } from "./email-provider.ts";
+import { emailProviderReady, selectedEmailProvider, sendEmail } from "./email-provider.ts";
 import { MailDeliveryError } from "./gmail-smtp.ts";
 import { DEFAULT_WATER_GOAL_ML, WATER_DEFAULT_CADENCE_MINUTES, WATER_NEW_SEND_GRACE_MS, waterAmount, waterGoal, waterLocalDate, waterNextReminderAt, waterReminderSlot, validWaterTime } from "./water-tracker.ts";
 
@@ -38,6 +39,7 @@ export interface Env extends AuthConfig {
   TEST_DB_FACTORY?: () => Promise<any>;
   /** Test-only push transport for isolated scheduled-job checks. */
   TEST_PUSH_SENDER?: typeof sendWebPush;
+  TEST_EMERGENCY_EMAIL_SENDER?: (message: { to: string; subject: string; text: string }) => Promise<void>;
 }
 
 interface ScheduledEvent {
@@ -3934,6 +3936,81 @@ const worker = {
         return json({ possibleEmergency: detectEmergencyRisk(b.message)?.level === "POSSIBLE_EMERGENCY" });
       }
 
+      // Emergency calling remains a client-side tel: action; these endpoints
+      // only persist a patient-owned event and notify currently approved caregivers.
+      if (path === "/api/emergency/events" && request.method === "POST") {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const { body: b, error } = await requestBody(request);
+        if (error || b.confirmed !== true || !emergencyEventId(b.requestId) || typeof b.shareLocation !== "boolean") return json({ message: "Confirm the emergency alert and use a valid request ID" }, 400);
+        const db = await getDbConnection(env);
+        try {
+          const created = await createEmergencyEvent(db, actor.id, b.requestId, "MANUAL", b.shareLocation);
+          if (!created.event) return json({ message: "Emergency event unavailable" }, 503);
+          const result = await dispatchEmergencyEvent(db, { eventId: created.event.id, patientId: actor.id,
+            patientName: actor.name || "A linked person", frontendOrigin: DEFAULT_FRONTEND_ORIGIN,
+            config: () => vapidConfig(env),
+            push: (subscription, payload, config) => (env.TEST_PUSH_SENDER ?? sendWebPush)(subscription, payload, config,
+              (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })),
+            email: message => env.TEST_DB_FACTORY
+              ? env.TEST_EMERGENCY_EMAIL_SENDER ? env.TEST_EMERGENCY_EMAIL_SENDER(message) : Promise.reject(new Error("Test email sender missing"))
+              : sendEmail(env, message) });
+          return json({ eventId: created.event.id, ...result }, 201);
+        } finally { await db.end(); }
+      }
+
+      if (path === "/api/emergency/events" && request.method === "GET") {
+        const db = await getDbConnection(env);
+        try {
+          const sql = actor.role?.toUpperCase() === "PATIENT"
+            ? "SELECT e.id,e.status,DATE_FORMAT(e.created_at,'%Y-%m-%d %H:%i:%s.%f') AS createdAt,u.name AS patientName FROM emergency_events e JOIN users u ON u.id=e.user_id WHERE e.user_id=? ORDER BY e.created_at DESC LIMIT 20"
+            : "SELECT e.id,e.status,DATE_FORMAT(e.created_at,'%Y-%m-%d %H:%i:%s.%f') AS createdAt,u.name AS patientName FROM emergency_events e JOIN users u ON u.id=e.user_id JOIN caregiver_relationships r ON r.patient_id=e.user_id AND r.caregiver_user_id=? AND r.status='ACTIVE' ORDER BY e.created_at DESC LIMIT 20";
+          const [events] = await query<Json[]>(db, sql, [actor.id]);
+          return json({ events: events.map(event => ({ ...event, createdAt: emergencyUtcIso(event.createdAt) })) });
+        } finally { await db.end(); }
+      }
+
+      const emergencyEventPath = /^\/api\/emergency\/events\/([0-9a-f-]{36})(?:\/(location|stop-sharing|resolve|respond))?$/i.exec(path);
+      if (emergencyEventPath) {
+        const eventId = emergencyEventPath[1], action = emergencyEventPath[2];
+        if (!emergencyEventId(eventId)) return json({ message: "Invalid emergency event" }, 400);
+        const db = await getDbConnection(env);
+        try {
+          if (!action && request.method === "GET") {
+            const event = await emergencyEventForActor(db, eventId, actor.id);
+            return event ? json({ event }) : json({ message: "Emergency event not found" }, 404);
+          }
+          const { body: b, error } = await requestBody(request);
+          if (error || request.method !== "POST") return json({ message: "Invalid emergency action" }, 400);
+          if (action === "location" && actor.role?.toUpperCase() === "PATIENT")
+            return json({ updated: await updateEmergencyLocation(db, eventId, actor.id, b.location, b.note) });
+          if (action === "stop-sharing" && actor.role?.toUpperCase() === "PATIENT")
+            return json({ updated: await stopEmergencySharing(db, eventId, actor.id) });
+          if (action === "resolve" && actor.role?.toUpperCase() === "PATIENT")
+            return json({ updated: await resolveEmergencyEvent(db, eventId, actor.id) });
+          if (action === "respond" && actor.role?.toUpperCase() === "CAREGIVER" && ["ACKNOWLEDGED", "RESPONDING"].includes(String(b.status)))
+            return json({ updated: await respondToEmergency(db, eventId, actor.id, b.status) });
+          return json({ message: "Emergency action not permitted" }, 403);
+        } finally { await db.end(); }
+      }
+
+      if (path === "/api/emergency/profile" && ["GET", "PUT"].includes(request.method)) {
+        if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
+        const db = await getDbConnection(env);
+        try {
+          if (request.method === "GET") {
+            const [rows] = await query<Json[]>(db, "SELECT allergies,medications,conditions,blood_group AS bloodGroup,notes,share_with_caregivers AS shareWithCaregivers FROM emergency_medical_profiles WHERE user_id=?", [actor.id]);
+            return json({ profile: rows[0] ?? null });
+          }
+          const { body: b, error } = await requestBody(request);
+          if (error || typeof b.shareWithCaregivers !== "boolean" || ["allergies", "medications", "conditions", "bloodGroup", "notes"].some(key => typeof b[key] !== "string" || b[key].length > (key === "bloodGroup" ? 8 : 500)))
+            return json({ message: "Invalid emergency profile" }, 400);
+          await query(db, `INSERT INTO emergency_medical_profiles (user_id,allergies,medications,conditions,blood_group,notes,share_with_caregivers)
+            VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE allergies=VALUES(allergies),medications=VALUES(medications),conditions=VALUES(conditions),blood_group=VALUES(blood_group),notes=VALUES(notes),share_with_caregivers=VALUES(share_with_caregivers)`,
+            [actor.id, b.allergies.trim(), b.medications.trim(), b.conditions.trim(), b.bloodGroup.trim(), b.notes.trim(), Number(b.shareWithCaregivers)]);
+          return json({ saved: true });
+        } finally { await db.end(); }
+      }
+
       if (path === "/api/emergency/settings" && request.method === "GET") {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
         try {
@@ -3952,12 +4029,17 @@ const worker = {
         if (error || typeof b.enabled !== "boolean" || typeof b.shareLocation !== "boolean" ||
             (b.enabled && (b.confirmed !== true || b.consentVersion !== EMERGENCY_CONSENT_VERSION)))
           return json({ message: "Explicit, current emergency-sharing consent is required" }, 400);
-        const relationshipId = b.enabled ? Number(b.relationshipId) : null;
-        if (b.enabled && (!Number.isSafeInteger(relationshipId) || Number(relationshipId) < 1)) return json({ message: "Choose an approved caregiver" }, 400);
         const db = await getDbConnection(env);
         try {
+          let relationshipId = b.relationshipId == null ? null : Number(b.relationshipId);
+          if (relationshipId !== null && (!Number.isSafeInteger(relationshipId) || relationshipId < 1)) return json({ message: "Invalid caregiver" }, 400);
+          if (b.enabled && relationshipId === null) {
+            const [approved] = await query<Json[]>(db, "SELECT id FROM caregiver_relationships WHERE patient_id=? AND status='ACTIVE' ORDER BY id LIMIT 1", [actor.id]);
+            relationshipId = approved[0]?.id ?? null;
+          }
+          if (b.enabled && relationshipId === null) return json({ message: "Link an approved caregiver before enabling automatic alerts" }, 400);
           const saved = await saveEmergencySettings(db, actor.id, b.enabled, b.shareLocation, relationshipId);
-          if (!saved) return json({ message: "Choose an approved caregiver linked to your account" }, 403);
+          if (!saved) return json({ message: "Caregiver is not approved for this account" }, 403);
           return json({ settings: await emergencySettings(db, actor.id) });
         } catch (err) {
           if (optionalTableMissing(err, "emergency_sharing_settings") || optionalTableMissing(err, "caregiver_relationships")) return json({ message: "Emergency sharing migration is required" }, 503);
@@ -3968,15 +4050,19 @@ const worker = {
       if (path === "/api/emergency/retry" && request.method === "POST") {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
         const { body: b, error } = await requestBody(request);
-        if (error || !/^[a-f0-9-]{36}$/i.test(String(b.eventId || ""))) return json({ message: "Valid emergency event is required" }, 400);
+        if (error || !emergencyEventId(b.eventId)) return json({ message: "Valid emergency event is required" }, 400);
         const db = await getDbConnection(env);
         try {
-          const [events] = await query<Json[]>(db, "SELECT conversation_id FROM emergency_events WHERE id=? AND user_id=? LIMIT 1", [b.eventId, actor.id]);
+          const [events] = await query<Json[]>(db, "SELECT id FROM emergency_events WHERE id=? AND user_id=? LIMIT 1", [b.eventId, actor.id]);
           if (!events.length) return json({ message: "Emergency event not found" }, 404);
-          const outcome = await dispatchEmergency(db, { userId: actor.id, conversationId: events[0].conversation_id,
-            displayName: actor.name || "A linked person", config: () => vapidConfig(env), forceRetry: true, location: b.location,
-            push: (subscription, payload, config) => sendWebPush(subscription, payload, config,
-              (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })) });
+          const outcome = await dispatchEmergencyEvent(db, { eventId: events[0].id, patientId: actor.id,
+            patientName: actor.name || "A linked person", frontendOrigin: DEFAULT_FRONTEND_ORIGIN,
+            config: () => vapidConfig(env),
+            push: (subscription, payload, config) => (env.TEST_PUSH_SENDER ?? sendWebPush)(subscription, payload, config,
+              (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })),
+            email: message => env.TEST_DB_FACTORY
+              ? env.TEST_EMERGENCY_EMAIL_SENDER ? env.TEST_EMERGENCY_EMAIL_SENDER(message) : Promise.reject(new Error("Test email sender missing"))
+              : sendEmail(env, message) });
           return json(outcome);
         } catch (err) {
           if (optionalTableMissing(err, "emergency_events")) return json({ message: "Emergency sharing migration is required" }, 503);
@@ -4523,10 +4609,19 @@ const worker = {
             try {
               const db = await getDbConnection(env);
               try {
-                chatResponse.emergencyAlert = await dispatchEmergency(db, { userId: actor.id, conversationId,
-                  displayName: actor.name || "A linked person", config: () => vapidConfig(env), location: b.emergencyLocation,
-                  push: (subscription, payload, config) => sendWebPush(subscription, payload, config,
-                    (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })) });
+                const requestId = await emergencyRequestIdForConversation(actor.id, conversationId);
+                const created = await createEmergencyEvent(db, actor.id, requestId, "AI", Boolean(b.emergencyLocation));
+                if (created.event) {
+                  if (b.emergencyLocation) await updateEmergencyLocation(db, created.event.id, actor.id, b.emergencyLocation);
+                  chatResponse.emergencyAlert = await dispatchEmergencyEvent(db, { eventId: created.event.id,
+                    patientId: actor.id, patientName: actor.name || "A linked person", frontendOrigin: DEFAULT_FRONTEND_ORIGIN,
+                    config: () => vapidConfig(env),
+                    push: (subscription, payload, config) => (env.TEST_PUSH_SENDER ?? sendWebPush)(subscription, payload, config,
+                      (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })),
+                    email: message => env.TEST_DB_FACTORY
+                      ? env.TEST_EMERGENCY_EMAIL_SENDER ? env.TEST_EMERGENCY_EMAIL_SENDER(message) : Promise.reject(new Error("Test email sender missing"))
+                      : sendEmail(env, message) });
+                } else chatResponse.emergencyAlert = { status: "DISABLED", acceptedSubscriptions: 0 };
               } finally { await db.end(); }
             } catch (alertError) {
               console.warn("[Emergency] Automatic caregiver alert unavailable", alertError instanceof Error ? alertError.message : "unknown");
@@ -6649,6 +6744,7 @@ const worker = {
       ["Due-reminder processing failed", () => this.processDueReminders(env, now)],
       ["Missed-dose processing failed", () => this.processMissedDoses(env, now)],
       ["Emergency retry processing failed", () => this.processEmergencyRetries(env)],
+      ["Emergency location expiration failed", async () => { const db = await getDbConnection(env); try { await expireEmergencyLocations(db); } finally { await db.end(); } }],
       ["Water reminders unavailable", () => this.processWaterReminders(env, now)]
     ];
     await Promise.all(jobs.map(async ([label, run]) => {
@@ -6803,21 +6899,27 @@ const worker = {
   async processEmergencyRetries(env: Env): Promise<void> {
     let due: Json[];
     try {
-      [due] = await query<Json[]>(env, `SELECT DISTINCT e.user_id,e.conversation_id,u.name
-        FROM emergency_delivery_attempts a JOIN emergency_events e ON e.id=a.event_id JOIN users u ON u.id=e.user_id
-        WHERE a.outcome='RETRY' AND a.next_attempt_at<=NOW(3) AND a.attempt_count<3
-        ORDER BY e.user_id LIMIT 20`);
+      [due] = await query<Json[]>(env, `SELECT e.id,e.user_id,u.name
+        FROM emergency_events e JOIN users u ON u.id=e.user_id
+        WHERE e.status='ACTIVE' AND e.sharing_expires_at>UTC_TIMESTAMP(3) AND
+          (EXISTS (SELECT 1 FROM emergency_delivery_attempts a WHERE a.event_id=e.id AND a.outcome='RETRY' AND a.next_attempt_at<=UTC_TIMESTAMP(3) AND a.attempt_count<3)
+           OR EXISTS (SELECT 1 FROM emergency_email_attempts m WHERE m.event_id=e.id AND m.outcome='RETRY' AND m.next_attempt_at<=UTC_TIMESTAMP(3) AND m.attempt_count<3))
+        ORDER BY e.created_at LIMIT 20`);
     } catch (error) {
-      if (optionalTableMissing(error, "emergency_delivery_attempts") || optionalTableMissing(error, "emergency_events")) return;
+      if (optionalTableMissing(error, "emergency_delivery_attempts") || optionalTableMissing(error, "emergency_events") || optionalTableMissing(error, "emergency_email_attempts")) return;
       throw error;
     }
     for (const row of due) {
       const db = await getDbConnection(env);
       try {
-        await dispatchEmergency(db, { userId: Number(row.user_id), conversationId: String(row.conversation_id),
-          displayName: String(row.name || "A linked person"), config: () => vapidConfig(env),
+        await dispatchEmergencyEvent(db, { eventId: String(row.id), patientId: Number(row.user_id),
+          patientName: String(row.name || "A linked person"), frontendOrigin: DEFAULT_FRONTEND_ORIGIN,
+          config: () => vapidConfig(env),
           push: (subscription, payload, config) => (env.TEST_PUSH_SENDER ?? sendWebPush)(subscription, payload, config,
-            (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })) });
+            (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(5000) })),
+          email: message => env.TEST_DB_FACTORY
+            ? env.TEST_EMERGENCY_EMAIL_SENDER ? env.TEST_EMERGENCY_EMAIL_SENDER(message) : Promise.reject(new Error("Test email sender missing"))
+            : sendEmail(env, message) });
       } catch (error) { console.warn("[Emergency] Retry failed", error instanceof Error ? error.message : "unknown"); }
       finally { await db.end(); }
     }

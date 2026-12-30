@@ -11,7 +11,7 @@ const user = '2bXkmDryt4wPNNP.root';
 const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
 const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
 const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
-const schemaHash = '75CD65944E9864F7EFFAA575B840B09BF55C7897222C57F076BEC3C893FE5ADE';
+const schemaHash = '80771C14B8F64FB971B98464FD601A2ED1A344A73C1830B29523D8D5C5CF159D';
 let stage = 'preflight';
 let step = 'start';
 let native;
@@ -34,7 +34,7 @@ try {
     'Reviewed schema changed; stop before creating a disposable database');
   const statements = source.toString('utf8').replace(/^--.*$/gm, '').split(/;\s*(?:\r?\n|$)/)
     .map(value => value.trim()).filter(Boolean);
-  assert.equal(statements.length, 33);
+  assert.equal(statements.length, 36);
   assert.ok(statements.every(value => /^CREATE TABLE IF NOT EXISTS\s+/i.test(value)));
   const connectionOptions = { host, port: 4000, database: 'dosebuddy', user, password,
     ssl: { ca, rejectUnauthorized: true, verifyIdentity: true, minVersion: 'TLSv1.2' },
@@ -55,8 +55,8 @@ try {
   await native.query(`USE \`${schema}\``);
   for (const statement of statements) await native.query(statement);
   const [[tableCount]] = await native.query('SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type=\'BASE TABLE\'');
-  assert.equal(Number(tableCount.n), 33);
-  console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_READY tables=33');
+  assert.equal(Number(tableCount.n), 36);
+  console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_READY tables=36');
 
   // Recreate the already-deployed water dispatch table shape, then rehearse
   // the additive migration before any Worker flow can use its new columns.
@@ -233,6 +233,47 @@ try {
   assert.equal(legacyWaterPreference.snoozed_until, null);
   console.log('TIDB_WATER_SIMPLE_MIGRATION_PASS column=snoozed_until legacy_preference=preserved');
 
+  stage = 'emergency_assistance_migration';
+  step = 'legacy_shape';
+  for (const table of ['emergency_medical_profiles', 'emergency_caregiver_responses', 'emergency_email_attempts',
+    'emergency_delivery_attempts', 'emergency_events', 'emergency_sharing_settings']) await native.query(`DROP TABLE ${table}`);
+  const oldEmergency = readFileSync(new URL('../../database-migrations-emergency.sql', import.meta.url), 'utf8')
+    .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+  assert.equal(oldEmergency.length, 3);
+  for (const statement of oldEmergency) await native.query(statement);
+  const [legacyCaregiver] = await native.query(`INSERT INTO users(email,password_hash,name,role,time_zone)
+    VALUES (?,?,?,'CAREGIVER','UTC')`, [`emergency-migration-${schema}@example.test`, 'smoke-hash', 'Emergency Migration Smoke']);
+  const [legacyRelation] = await native.query(`INSERT INTO caregiver_relationships(patient_id,caregiver_user_id,patient_consent_at)
+    VALUES (?,?,UTC_TIMESTAMP(3))`, [waterUserId, legacyCaregiver.insertId]);
+  const legacyEmergencyId = '00000000-0000-4000-8000-000000000099';
+  await native.query(`INSERT INTO emergency_events(id,user_id,conversation_id,relationship_id) VALUES (?,?,?,?)`,
+    [legacyEmergencyId, waterUserId, `legacy-${schema}`, legacyRelation.insertId]);
+  step = 'apply';
+  const assistanceMigration = readFileSync(new URL('../../database-migrations-emergency-assistance.sql', import.meta.url), 'utf8')
+    .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+  assert.ok(assistanceMigration.length > 10);
+  for (const statement of assistanceMigration) await native.query(statement);
+  step = 'verify';
+  const [emergencyColumns] = await native.query(`SELECT column_name FROM information_schema.columns
+    WHERE table_schema=DATABASE() AND table_name='emergency_events' AND column_name IN
+    ('trigger_source','status','share_location','latitude','longitude','location_note','location_updated_at','sharing_expires_at','resolved_at')`);
+  assert.equal(emergencyColumns.length, 9);
+  const [emergencyTables] = await native.query(`SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()
+    AND table_name IN ('emergency_email_attempts','emergency_caregiver_responses','emergency_medical_profiles')`);
+  assert.equal(emergencyTables.length, 3);
+  const [[emergencyForeignKey]] = await native.query(`SELECT delete_rule FROM information_schema.referential_constraints
+    WHERE constraint_schema=DATABASE() AND table_name='emergency_events' AND constraint_name='fk_emergency_event_relationship'`);
+  assert.equal(emergencyForeignKey?.delete_rule, 'SET NULL');
+  const [[legacyEmergency]] = await native.query(`SELECT id,relationship_id,trigger_source,status,share_location
+    FROM emergency_events WHERE id=?`, [legacyEmergencyId]);
+  assert.equal(legacyEmergency.id, legacyEmergencyId);
+  assert.equal(Number(legacyEmergency.relationship_id), Number(legacyRelation.insertId));
+  assert.deepEqual([legacyEmergency.trigger_source, legacyEmergency.status, Number(legacyEmergency.share_location)], ['AI', 'EXPIRED', 0]);
+  await native.query('DELETE FROM caregiver_relationships WHERE id=?', [legacyRelation.insertId]);
+  const [[retainedEmergency]] = await native.query('SELECT relationship_id FROM emergency_events WHERE id=?', [legacyEmergencyId]);
+  assert.equal(retainedEmergency?.relationship_id, null, 'revoking a caregiver must not delete the patient-owned event');
+  console.log('TIDB_EMERGENCY_ASSISTANCE_MIGRATION_PASS columns=9 tables=3 legacy_event=preserved revocation=isolated');
+
   const url = new URL(`mysql://${host}:4000/${schema}`);
   url.username = user;
   // The password remains only in process memory, never in logs or a file.
@@ -335,12 +376,14 @@ try {
   const googleEmail = `google-${runId}@example.test`;
   const caregiverEmail = `caregiver-${runId}@example.test`;
   const delivered = [];
+  const emergencyMailed = [];
   let failNextWaterPush = false;
   const env = {
     JWT_SECRET: `smoke-jwt-${randomBytes(32).toString('hex')}`,
     OTP_HMAC_SECRET: `smoke-otp-${randomBytes(32).toString('hex')}`,
     TEST_DB_FACTORY: async () => adapter(),
     TEST_EMAIL_SENDER: async (address, code, purpose) => { sent.push({ address, code, purpose }); },
+    TEST_EMERGENCY_EMAIL_SENDER: async message => { emergencyMailed.push(message); },
     VAPID_PUBLIC_KEY: 'test-only', VAPID_PRIVATE_KEY: 'test-only', VAPID_EMAIL: 'test@example.test',
     TEST_PUSH_SENDER: async (_subscription, payload) => {
       delivered.push(payload);
@@ -592,7 +635,8 @@ try {
   await adapter().query(`INSERT INTO emergency_sharing_settings
     (user_id,caregiver_relationship_id,auto_alerts_enabled,share_location,consent_created_at,consent_updated_at)
     VALUES (?,?,1,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`, [registered.id, links[0].id]);
-  await adapter().query('INSERT INTO emergency_events(id,user_id,conversation_id,relationship_id) VALUES (?,?,?,?)',
+  await adapter().query(`INSERT INTO emergency_events(id,user_id,conversation_id,relationship_id,sharing_expires_at)
+    VALUES (?,?,?,?,DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 4 HOUR))`,
     [emergencyEventId, registered.id, `smoke-${runId}`, links[0].id]);
   await adapter().query(`INSERT INTO emergency_delivery_attempts
     (event_id,subscription_id,outcome,attempt_count,next_attempt_at)
@@ -601,6 +645,7 @@ try {
   const [emergencyAttempt] = await adapter().query('SELECT outcome,attempt_count FROM emergency_delivery_attempts WHERE event_id=?', [emergencyEventId]);
   assert.equal(emergencyAttempt[0].outcome, 'ACCEPTED');
   assert.equal(Number(emergencyAttempt[0].attempt_count), 2);
+  assert.equal(emergencyMailed.length, 1, 'emergency email must use the in-memory sender');
   step = 'scheduled_entry';
   await worker.scheduled({ scheduledTime: Date.now(), cron: '* * * * *' }, env, { waitUntil() {}, passThroughOnException() {} });
   assert.equal(sent.length, 3, 'all OTP delivery must remain in memory');

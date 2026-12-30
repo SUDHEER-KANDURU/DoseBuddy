@@ -47,8 +47,9 @@ public class JwtService {
             claims.put("userId", up.getUserId());
             claims.put("type",   "refresh");
         }
-        claims.put("sessionStartedAt", System.currentTimeMillis());
-        return buildToken(claims, userDetails.getUsername(), refreshTokenExpiration);
+        long now = System.currentTimeMillis();
+        claims.put("sessionStartedAt", now);
+        return buildToken(claims, userDetails.getUsername(), refreshTokenExpiration, now);
     }
 
     public String renewRefreshToken(UserDetails userDetails, String previousRefreshToken) {
@@ -77,11 +78,15 @@ public class JwtService {
     }
 
     private String buildToken(Map<String, Object> extraClaims, String subject, long expiration) {
+        return buildToken(extraClaims, subject, expiration, System.currentTimeMillis());
+    }
+
+    private String buildToken(Map<String, Object> extraClaims, String subject, long expiration, long now) {
         return Jwts.builder()
                 .claims(extraClaims)
                 .subject(subject)
-                .issuedAt(new Date(System.currentTimeMillis()))
-                .expiration(new Date(System.currentTimeMillis() + expiration))
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + expiration))
                 .signWith(getSigningKey())
                 .compact();
     }

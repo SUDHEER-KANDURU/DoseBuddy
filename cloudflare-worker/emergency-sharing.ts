@@ -7,12 +7,11 @@ export const EMERGENCY_CONSENT_VERSION = 1;
 
 export function emergencyPayload(eventId: string, displayName: string, timestamp: string, location?: { latitude: number; longitude: number }) {
   const safeName = displayName.trim().slice(0, 80) || "A linked person";
-  const link = location ? ` Location: https://www.google.com/maps?q=${location.latitude.toFixed(5)},${location.longitude.toFixed(5)}` : "";
   return {
     title: "DoseBuddy · Possible emergency",
-    body: `${safeName} may need urgent help (${timestamp}). Please contact them directly.${link}`,
+    body: `${safeName} may need urgent help (${timestamp}). Open DoseBuddy or contact them directly.`,
     tag: `caregiver-emergency-${eventId}`,
-    data: { url: "/", eventType: "caregiver-possible-emergency", eventId }
+    data: { url: `/?emergency=${encodeURIComponent(eventId)}`, eventType: "caregiver-possible-emergency", eventId }
   };
 }
 
@@ -24,13 +23,11 @@ export function validEmergencyLocation(value: unknown): { latitude: number; long
 }
 
 export async function emergencySettings(db: Db, userId: number) {
-  const [rows] = await db.query(`SELECT IF(r.id IS NOT NULL,s.auto_alerts_enabled,0) AS enabled,
-    IF(r.id IS NOT NULL,s.share_location,0) AS shareLocation,
-    IF(r.id IS NOT NULL,s.caregiver_relationship_id,NULL) AS relationshipId,
-    s.consent_created_at AS consentCreatedAt,s.consent_updated_at AS consentUpdatedAt,s.consent_version AS consentVersion,
-    u.name AS caregiverName,u.email AS caregiverEmail
-    FROM emergency_sharing_settings s LEFT JOIN caregiver_relationships r ON r.id=s.caregiver_relationship_id AND r.patient_id=s.user_id AND r.status='ACTIVE'
-    LEFT JOIN users u ON u.id=r.caregiver_user_id WHERE s.user_id=?`, [userId]);
+  const [rows] = await db.query(`SELECT
+    IF(EXISTS(SELECT 1 FROM caregiver_relationships r WHERE r.patient_id=s.user_id AND r.status='ACTIVE'),s.auto_alerts_enabled,0) AS enabled,
+    IF(EXISTS(SELECT 1 FROM caregiver_relationships r WHERE r.patient_id=s.user_id AND r.status='ACTIVE'),s.share_location,0) AS shareLocation,
+    s.consent_created_at AS consentCreatedAt,s.consent_updated_at AS consentUpdatedAt,s.consent_version AS consentVersion
+    FROM emergency_sharing_settings s WHERE s.user_id=?`, [userId]);
   return rows[0] || { enabled: 0, shareLocation: 0, relationshipId: null, consentCreatedAt: null, consentUpdatedAt: null, consentVersion: EMERGENCY_CONSENT_VERSION };
 }
 

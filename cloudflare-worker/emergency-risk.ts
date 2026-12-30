@@ -3,7 +3,8 @@ const SERIOUS_REPORTS = [
   /\b(severe headache|worst headache|sudden headache|facial drooping|face drooping|slurred speech|speech slurred|can't speak)\b/gi,
   /\b(weakness|numbness|paralysis)\b.{0,35}\b(one side|left side|right side)\b/gi,
   /\b(severe allergic reaction|anaphylaxis|throat swelling|overdose|took too much|double dose)\b/gi,
-  /\b(high fever)\b.{0,35}\b(stiff neck|confusion|rash)\b/gi
+  /\b(high fever)\b.{0,35}\b(stiff neck|confusion|rash)\b/gi,
+  /\b(severe bleeding|bleeding heavily|blood won't stop|blood will not stop|unconscious|unresponsive|passed out|loss of consciousness)\b/gi
 ];
 
 export function detectEmergencyRisk(message: string): { level: "POSSIBLE_EMERGENCY"; source: "RULES" } | null {

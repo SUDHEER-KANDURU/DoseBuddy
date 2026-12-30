@@ -141,9 +141,13 @@ self.addEventListener("notificationclick", (event) => {
 
     event.waitUntil(
         self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
-            // Focus an already-open DoseBuddy tab if one exists
+            // Emergency alerts must open their authenticated event page even
+            // when a DoseBuddy tab is already open on another screen.
             for (const client of clientList) {
                 if (client.url.startsWith(DOSEBUDDY_URL) && "focus" in client) {
+                    if (targetUrl !== DOSEBUDDY_URL && "navigate" in client) {
+                        return client.navigate(targetUrl).then(navigated => navigated?.focus());
+                    }
                     return client.focus();
                 }
             }
