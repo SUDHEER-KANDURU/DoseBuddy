@@ -81,6 +81,7 @@ test("signing in again in the same tab does not replay an overdue reminder", asy
     document: { visibilityState: "visible" }, logs: [], NOTIF_PREFS_KEY: "prefs", API_BASE: "/api",
     LS_CURRENT_USER_KEY: "user", console, Date, setInterval: () => 1, checkReminders() {},
     storeTokens() {}, saveToLS() {}, clearCachedUserData() {}, loadNotifStore() {}, refreshNotifBadge() {},
+    resetAiConversationForSession() {}, loadAiConversationLocally() {},
     syncMissedNotificationHistory: async () => true, showAppViews() {}, ensurePushSubscription() {},
     activateDashboardAfterTimeZoneSync: async () => {}, showToast() {}, scheduleNotificationPermissionPrompt() {},
     reminderEligible: () => true, loadFromLS: () => ({ "medicine-reminders": true }),

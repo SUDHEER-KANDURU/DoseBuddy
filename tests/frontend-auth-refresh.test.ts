@@ -75,7 +75,7 @@ test('a transient refresh failure does not log out or send a protected request',
   let protectedRequests = 0;
   const authFetch = new Function('isAccessTokenExpired', 'refreshAccessToken', '_handleAuthExpiry',
     'getAccessToken', 'fetch',
-    `${authFetchSource}; return authFetch;`)(
+    `let _jsonSessionEpoch = 0; ${authFetchSource}; return authFetch;`)(
     () => true, async () => undefined, () => { logouts++; }, () => 'old-access',
     async () => { protectedRequests++; return { ok: true, status: 200 }; }
   );
@@ -89,7 +89,7 @@ test('a confirmed invalid refresh token ends the session', async () => {
   let logouts = 0;
   const authFetch = new Function('isAccessTokenExpired', 'refreshAccessToken', '_handleAuthExpiry',
     'getAccessToken', 'fetch',
-    `${authFetchSource}; return authFetch;`)(
+    `let _jsonSessionEpoch = 0; ${authFetchSource}; return authFetch;`)(
     () => true, async () => null, () => { logouts++; }, () => 'old-access',
     async () => assert.fail('protected request must not run after expiry')
   );
@@ -103,13 +103,37 @@ test('a protected 401 followed by a temporary refresh failure keeps the session'
   let requests = 0;
   const authFetch = new Function('isAccessTokenExpired', 'refreshAccessToken', '_handleAuthExpiry',
     'getAccessToken', 'fetch',
-    `${authFetchSource}; return authFetch;`)(
+    `let _jsonSessionEpoch = 0; ${authFetchSource}; return authFetch;`)(
     () => false, async () => undefined, () => { logouts++; }, () => 'old-access',
     async () => { requests++; return { status: 401 }; }
   );
   await assert.rejects(authFetch('https://dosebuddy.test/api/user/profile/1'), /Connection unavailable/);
   assert.equal(logouts, 0);
   assert.equal(requests, 1, 'the protected request is not repeated with an unrefreshed token');
+});
+
+test('an old protected 401 cannot refresh or retry under a newly signed-in account', async () => {
+  const authFetchSource = extractFunction(await appSource, 'async function authFetch(');
+  let finishOld!: (value: unknown) => void;
+  let requests = 0;
+  let refreshes = 0;
+  const client = new Function('isAccessTokenExpired', 'refreshAccessToken', '_handleAuthExpiry',
+    'getAccessToken', 'fetch',
+    `let _jsonSessionEpoch = 0; ${authFetchSource}; return {
+      call: authFetch, switchAccount: () => { _jsonSessionEpoch++; }
+    };`)(
+    () => false, async () => { refreshes++; return 'new-access'; }, () => assert.fail('new account must not be signed out'),
+    () => 'old-access', () => {
+      requests++;
+      return new Promise(resolve => { finishOld = resolve; });
+    }
+  );
+  const oldRead = client.call('/api/health-reports');
+  client.switchAccount();
+  finishOld({ status: 401 });
+  await assert.rejects(oldRead, /Session changed/);
+  assert.equal(requests, 1);
+  assert.equal(refreshes, 0);
 });
 
 test('signed-in navigation does not initialize Google before the linking panel opens', async () => {

@@ -87,10 +87,15 @@ async function refreshAccessToken() {
 }
 
 async function authFetch(url, options = {}) {
+    const sessionEpoch = _jsonSessionEpoch;
+    const ensureSession = () => {
+        if (_jsonSessionEpoch !== sessionEpoch) throw new Error("Session changed. Please try again.");
+    };
 
     // Refresh proactively if the token is about to expire
     if (isAccessTokenExpired()) {
         const newToken = await refreshAccessToken();
+        ensureSession();
         if (newToken === null) {
             _handleAuthExpiry();
             throw new Error("Session expired. Please log in again.");
@@ -123,9 +128,11 @@ async function authFetch(url, options = {}) {
     try {
         let response = await fetch(url, fetchOptions);
         clearTimeout(timeoutId);
+        ensureSession();
 
         if (response.status === 401) {
             const newToken = await refreshAccessToken();
+            ensureSession();
             if (newToken === null) {
                 _handleAuthExpiry();
                 throw new Error("Session expired. Please log in again.");
@@ -147,6 +154,7 @@ async function authFetch(url, options = {}) {
                     signal: options.signal ? AbortSignal.any([retryController.signal, options.signal]) : retryController.signal
                 });
                 clearTimeout(retryTimeoutId);
+                ensureSession();
             } catch (retryError) {
                 clearTimeout(retryTimeoutId);
                 throw retryError;
@@ -183,21 +191,22 @@ async function fetchJsonCached(url, ttlMs = 15000) {
 
     const epoch = _jsonCacheEpoch.get(url) || 0;
     const sessionEpoch = _jsonSessionEpoch;
+    const isCurrent = () => _jsonSessionEpoch === sessionEpoch && (_jsonCacheEpoch.get(url) || 0) === epoch;
     const request = authFetch(url)
         .then(async res => {
+            if (!isCurrent()) throw new Error("Request superseded by newer account or data");
             if (res.status === 404) {
                 // Expected empty state for optional resources (e.g. /bmi/latest/:id before first calculation)
                 const emptyData = null;
-                if (_jsonSessionEpoch === sessionEpoch && (_jsonCacheEpoch.get(url) || 0) === epoch) {
+                if (isCurrent()) {
                     _jsonCache.set(url, { data: emptyData, at: Date.now() });
                 }
                 return emptyData;
             }
             if (!res.ok) throw new Error(`Request failed (${res.status})`);
             const data = await res.json();
-            if (_jsonSessionEpoch === sessionEpoch && (_jsonCacheEpoch.get(url) || 0) === epoch) {
-                _jsonCache.set(url, { data, at: Date.now() });
-            }
+            if (!isCurrent()) throw new Error("Request superseded by newer account or data");
+            _jsonCache.set(url, { data, at: Date.now() });
             return data;
         })
         .finally(() => {
@@ -210,9 +219,13 @@ async function fetchJsonCached(url, ttlMs = 15000) {
 // A caregiver may revisit an already-open page after the patient changes a
 // medicine on another device. Read shared state from the server on each visit.
 async function fetchJsonFresh(url) {
+    const sessionEpoch = _jsonSessionEpoch;
     const response = await authFetch(url);
+    if (_jsonSessionEpoch !== sessionEpoch) throw new Error("Request superseded by newer account");
     if (!response.ok) throw new Error(`Request failed (${response.status})`);
-    return response.json();
+    const data = await response.json();
+    if (_jsonSessionEpoch !== sessionEpoch) throw new Error("Request superseded by newer account");
+    return data;
 }
 
 function invalidateDataCache(...fragments) {
@@ -234,7 +247,9 @@ function _handleAuthExpiry() {
     const hadSession = !!currentUser;
     clearTokens();
     clearCachedUserData();
+    _notifSyncEpoch++;
     currentUser = null;
+    resetAiConversationForSession();
     saveToLS(LS_CURRENT_USER_KEY, null);
     showAuthView();
     if (hadSession) {
@@ -2147,6 +2162,8 @@ function completeLoginFromResponse(user) {
 
     currentUser = user;
     clearCachedUserData();
+    resetAiConversationForSession();
+    loadAiConversationLocally();
     saveToLS(LS_CURRENT_USER_KEY, currentUser);
     // A sign-in is a new foreground session. Do not replay a dose that became
     // due while the login screen was open (or during a previous sign-in).
@@ -3611,8 +3628,10 @@ async function renderDashboard() {
                         const controls = [...actionWrapper.querySelectorAll("button, select")].map(el => [el, el.disabled]);
                         lockGroup();
                         const saved = await markDoseTaken(currentUser.id, med.id, todayStr, displayTime, med.name, event.currentTarget, occurrenceId);
-                        if (saved) renderDashboard().catch((err) => console.warn("Dashboard refresh after dose update failed:", err));
-                        else controls.forEach(([el, wasDisabled]) => { el.disabled = wasDisabled; });
+                        if (saved === true) renderDashboard().catch((err) => console.warn("Dashboard refresh after dose update failed:", err));
+                        else if (saved === false) controls.forEach(([el, wasDisabled]) => { el.disabled = wasDisabled; });
+                        // An unverified write keeps the slot locked until a
+                        // fresh page read; another click must not blindly POST.
                     });
                     actionWrapper.appendChild(takeBtn);
 
@@ -3640,11 +3659,12 @@ async function renderDashboard() {
                             const selected = snoozeSelect.value;
                             if (actionInFlight || !selected) return;
                             actionInFlight = true;
+                            let keepActionsLocked = false;
                             const controls = [...actionWrapper.querySelectorAll("button, select")].map(el => [el, el.disabled]);
                             lockGroup();
                             try {
                                 if (selected === "skip") {
-                                    await markDoseSkipped(currentUser.id, med.id, todayStr, displayTime, med.name, null, occurrenceId);
+                                    keepActionsLocked = await markDoseSkipped(currentUser.id, med.id, todayStr, displayTime, med.name, null, occurrenceId) !== false;
                                 } else if (canSnooze) {
                                     const mins = Number(selected.split(":")[1]);
                                     let snoozeOccurrenceId = occurrenceId;
@@ -3675,7 +3695,7 @@ async function renderDashboard() {
                             } finally {
                                 actionInFlight = false;
                                 snoozeSelect.value = "";
-                                controls.forEach(([el, wasDisabled]) => { el.disabled = wasDisabled; });
+                                if (!keepActionsLocked) controls.forEach(([el, wasDisabled]) => { el.disabled = wasDisabled; });
                             }
                         });
                         actionWrapper.appendChild(snoozeSelect);
@@ -4127,6 +4147,12 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
                 try { if (await readCommittedStatus() === "TAKEN") return confirmTaken(); }
                 catch { /* The outcome remains uncertain; do not repeat the write. */ }
             }
+            if (res.status >= 500) {
+                invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
+                if (targetButton) { targetButton.textContent = "Status unknown"; targetButton.disabled = true; }
+                showToast("Could not confirm this dose. Check today's status before trying again.", "warning", 8000);
+                return null;
+            }
             const detail = await res.text().catch(() => "");
             console.error("[DoseBuddy] Dose status could not be saved:", res.status);
             if (targetButton) {
@@ -4151,12 +4177,13 @@ async function markDoseTaken(userId, medId, dateStr, timeStr, medName = "", targ
         try { if (await readCommittedStatus() === "TAKEN") return confirmTaken(); }
         catch { /* A failed receipt read must not be treated as a failed write. */ }
         console.warn("Dose outcome could not be confirmed", err);
+        invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
         if (targetButton) {
-            targetButton.textContent = initialButtonText || "Mark taken";
-            targetButton.disabled = false;
+            targetButton.textContent = "Status unknown";
+            targetButton.disabled = true;
         }
         showToast("Could not confirm this dose. Check today's status before trying again.", "warning", 8000);
-        return false;
+        return null;
     }
 }
 
@@ -4169,19 +4196,46 @@ async function markDoseSkipped(userId, medId, dateStr, timeStr, medName = "", ta
         targetButton.textContent = "Skipping...";
         targetButton.disabled = true;
     }
+    const confirmSkipped = () => {
+        const entry = logs.find((l) => Number(l.medId ?? l.medicationId) === Number(medId) && l.date === dateStr && l.time === timeStr);
+        if (entry) entry.status = "SKIPPED";
+        invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
+        if (targetButton) { targetButton.textContent = "Skipped"; targetButton.disabled = true; }
+        if (medName) addNotification("adherence", `${medName} marked as skipped`,
+            `Dose at ${timeStr} skipped for ${dateStr}.`, `skipped:${medId}:${dateStr}:${timeStr}`);
+        renderDashboard().catch((err) => console.warn("Dashboard refresh after skip failed:", err));
+        return true;
+    };
+    const readCommittedStatus = async () => {
+        const params = new URLSearchParams({ medicationId: String(medId), date: dateStr, time: timeStr });
+        const response = await authFetch(`${API_BASE}/logs/slot-status?${params}`, { timeout: 8000 });
+        if (!response.ok) throw new Error("Dose status could not be verified");
+        return String((await response.json()).status || "").toUpperCase();
+    };
+    const holdUnknown = () => {
+        invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
+        if (targetButton) { targetButton.textContent = "Status unknown"; targetButton.disabled = true; }
+        showToast("Could not confirm this dose. Check today's status before trying again.", "warning", 8000);
+        return null;
+    };
     try {
         const res = await authFetch(`${API_BASE}/logs/mark`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         });
-        // A terminal dose or expired deadline is a conflict, not a successful skip.
+        if ([409, 500, 503].includes(res.status)) {
+            try { if (await readCommittedStatus() === "SKIPPED") return confirmSkipped(); }
+            catch { /* The write may have committed; do not infer a failure. */ }
+        }
+        // A different terminal dose or expired deadline is a conflict.
         if (res.status === 409) {
             invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
             renderDashboard().catch((err) => console.warn("Dashboard refresh after skip failed:", err));
             showToast("This dose is already final or its one-hour deadline has passed.", "error", 6000);
             return false;
         }
+        if (res.status >= 500) return holdUnknown();
         if (!res.ok) {
             const detail = await res.text().catch(() => "");
             console.error("[DoseBuddy] Dose skip could not be saved:", res.status);
@@ -4197,27 +4251,12 @@ async function markDoseSkipped(userId, medId, dateStr, timeStr, medName = "", ta
             showToast(message, "error", 6000);
             return false;
         }
-        const entry = logs.find((l) => Number(l.medId ?? l.medicationId) === Number(medId) && l.date === dateStr && l.time === timeStr);
-        if (entry) entry.status = "SKIPPED";
-        invalidateDataCache("/logs/today/", "/logs/summary/", "/logs/adherence/", "/streaks/");
-        if (medName) {
-            addNotification(
-                "adherence",
-                `${medName} marked as skipped`,
-                `Dose at ${timeStr} skipped for ${dateStr}.`,
-                `skipped:${medId}:${dateStr}:${timeStr}`
-            );
-        }
-        renderDashboard().catch((err) => console.warn("Dashboard refresh after skip failed:", err));
-        return true;
+        return confirmSkipped();
     } catch (err) {
-        console.error(err);
-        if (targetButton) {
-            targetButton.textContent = "Skip";
-            targetButton.disabled = false;
-        }
-        showToast("Network error. Please try again.", "error");
-        return false;
+        try { if (await readCommittedStatus() === "SKIPPED") return confirmSkipped(); }
+        catch { /* A failed receipt read leaves the outcome unknown. */ }
+        console.warn("Dose skip outcome could not be confirmed", err);
+        return holdUnknown();
     }
 }
 
@@ -4675,6 +4714,7 @@ let _analyticsVitalsHistory = [];
  */
 async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preloadedMeds, preloadedTodayLogs, preloadedContext, healthReport, reportRenderId) {
     if (!currentUser) return;
+    const sessionEpoch = _jsonSessionEpoch;
     const chartReady = ensureCharts().catch(() => null);
     const accountId = currentUser.id;
     const context = preloadedContext || await resolveDashboardPatient();
@@ -4786,7 +4826,7 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     // Use preloaded values when available; otherwise parse the fetched responses.
     const stats  = preloadedStats  !== undefined ? preloadedStats  : await safeJson(statsResult,  {});
     const streak = preloadedStreak !== undefined ? preloadedStreak : await safeJson(streakResult, {});
-    if (currentUser?.id !== accountId) return;
+    if (currentUser?.id !== accountId || _jsonSessionEpoch !== sessionEpoch) return;
     if (reportRenderId !== undefined && reportRenderId !== _reportsRenderId) return;
     if (caregiver && dashboardPatientContext?.id !== uid) return;
 
@@ -4808,6 +4848,9 @@ async function renderAnalyticsDashboard(preloadedStats, preloadedStreak, preload
     // Chart loading runs alongside data requests, so a slow CDN does not hold
     // back the stat cards or health score.
     await chartReady;
+    if (currentUser?.id !== accountId || _jsonSessionEpoch !== sessionEpoch ||
+        (reportRenderId !== undefined && reportRenderId !== _reportsRenderId) ||
+        (caregiver && dashboardPatientContext?.id !== uid)) return;
     // ── 3. Medicine Consumption Donut ──────────────────────────────────────
     try { adashRenderDonut(stats); }
     catch (e) { console.warn("[Analytics] donut error:", e); }
@@ -6735,6 +6778,23 @@ function syncChatInputHeight() {
 }
 
 // Reset the chat back to a fresh conversation and restore the welcome screen.
+function resetAiConversationForSession() {
+    // Invalidate replies from the previous session, including a logout/login
+    // to the same user. Local conversation storage is intentionally preserved.
+    aiConversationGeneration++;
+    aiConversationState.isProcessing = false;
+    aiConversationState.conversationId = null;
+    aiConversationState.state = {};
+    aiConversationState.history = [];
+    activeQuestionOptions = null;
+    hideChatThinking();
+    const messages = document.getElementById("ai-chat-messages");
+    if (messages) { messages.innerHTML = AI_CHAT_WELCOME_HTML; wireStarterPrompts(); }
+    const input = document.getElementById("ai-chat-input");
+    if (input) input.value = "";
+    updateSendButton();
+}
+
 function startNewConversation() {
     aiConversationGeneration++;
     const chatMessages = document.getElementById("ai-chat-messages");
@@ -8378,9 +8438,11 @@ async function calculateBmiView() {
 
 async function loadLatestBmi() {
     if (!currentUser) return;
+    const accountId = currentUser.id;
 
     try {
         const data = await fetchJsonCached(`${API_BASE}/bmi/latest/${currentUser.id}`, 15000);
+        if (currentUser?.id !== accountId) return;
 
         if (data) {
             const h = document.getElementById("bmi-height");
@@ -10917,6 +10979,8 @@ async function doLogoutAction() {
     stopReminderAudio(); // Stop any active reminder audio (mirrors doLogout in setupNav)
     currentUser = null;
     clearCachedUserData();
+    _notifSyncEpoch++;
+    resetAiConversationForSession();
     saveToLS(LS_CURRENT_USER_KEY, null);
     clearTokens(); // Clear JWT tokens
     // Clear all notification dedup state so the next login starts fresh
@@ -11650,6 +11714,9 @@ function dedupeNotificationItems(items) {
 
 /** Load this user's notifications from localStorage into notifStore. */
 function loadNotifStore(userId) {
+    // A previous sync may still be reading the same account's older snapshot
+    // after a logout and sign-in. Keep it out of the new session.
+    _notifSyncEpoch++;
     if (!userId) { notifStore = []; return; }
     try {
         const raw = localStorage.getItem(_notifStoreKey(userId));
@@ -11746,11 +11813,14 @@ async function showMissedInApp(med, date, time) {
 /** Dismiss account history before removing the local projection. */
 async function clearNotifStore(userId) {
     if (!userId || currentUser?.id !== userId) return false;
+    const sessionEpoch = _jsonSessionEpoch;
     await Promise.allSettled([..._pendingNotifWrites]);
+    if (currentUser?.id !== userId || _jsonSessionEpoch !== sessionEpoch) return false;
     const routes = ["/notifications/missed/dismiss-all", "/notifications/in-app/dismiss-all"];
     for (const route of routes) {
         const response = await authFetch(`${API_BASE}${route}`, { method: "POST" });
         if (!response.ok) throw new Error("Could not dismiss notifications");
+        if (currentUser?.id !== userId || _jsonSessionEpoch !== sessionEpoch) return false;
     }
     if (currentUser?.id !== userId) return false;
     _notifSyncEpoch++;
@@ -11793,6 +11863,8 @@ function renderNotificationPanel() {
     emptyEl.style.display = "none";
 
     notifStore.forEach(item => {
+        const sessionUserId = currentUser?.id;
+        const sessionEpoch = _jsonSessionEpoch;
         const icon = NOTIF_ICONS[item.type] || NOTIF_ICONS.info;
         const div  = document.createElement("div");
         div.className = `notif-item${item.unread ? " notif-item-unread" : ""}`;
@@ -11809,6 +11881,7 @@ function renderNotificationPanel() {
         `;
         const markRead = async () => {
             await Promise.allSettled([..._pendingNotifWrites]);
+            if (currentUser?.id !== sessionUserId || _jsonSessionEpoch !== sessionEpoch) return;
             const persisted = item.eventKey
                 ? notifStore.find(row => row.eventKey === item.eventKey && row.serverId)
                 : item;
@@ -11819,6 +11892,7 @@ function renderNotificationPanel() {
                     const response = await authFetch(`${API_BASE}/notifications/${source}/${target.serverId}/read`, { method: "POST" });
                     if (!response.ok) throw new Error("Could not save read state");
                 } catch { showToast("Could not mark this notification as read. Try again.", "error"); return; }
+                if (currentUser?.id !== sessionUserId || _jsonSessionEpoch !== sessionEpoch) return;
             }
             target.unread = false; item.unread = false; div.classList.remove("notif-item-unread"); div.querySelector(".notif-item-dot")?.remove();
             if (!target.serverId) target.readPending = true;
@@ -11842,6 +11916,7 @@ function refreshNotifBadge() {
 function addNotification(type, title, desc, eventKey = null) {
     const userId = currentUser?.id;
     if (!userId) return;
+    const sessionEpoch = _jsonSessionEpoch;
     const key = String(eventKey || `${type}:${userId}:${crypto.randomUUID()}`)
         .replace(/[^a-zA-Z0-9:_-]/g, "_").slice(0, 191);
     if (notifStore.some(n => n.eventKey === key || n.id === `local-${key}`)) return;
@@ -11860,8 +11935,9 @@ function addNotification(type, title, desc, eventKey = null) {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ eventKey: key, type, title, body: desc })
         }).then(async response => {
-            if (!response.ok || currentUser?.id !== userId) return;
+            if (!response.ok || currentUser?.id !== userId || _jsonSessionEpoch !== sessionEpoch) return;
             const result = await response.json();
+            if (currentUser?.id !== userId || _jsonSessionEpoch !== sessionEpoch) return;
             if (result.dismissed) {
                 notifStore = notifStore.filter(item => item.eventKey !== key);
                 saveNotifStore(userId); refreshNotifBadge(); renderNotificationPanel();
@@ -11874,12 +11950,16 @@ function addNotification(type, title, desc, eventKey = null) {
 
 document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("notif-mark-all-btn")?.addEventListener("click", async () => {
+        const sessionUserId = currentUser?.id;
+        const sessionEpoch = _jsonSessionEpoch;
         await Promise.allSettled([..._pendingNotifWrites]);
+        if (!sessionUserId || currentUser?.id !== sessionUserId || _jsonSessionEpoch !== sessionEpoch) return;
         if (notifStore.some(n => n.unread)) {
             try {
                 for (const source of ["missed", "in-app"]) {
                     const response = await authFetch(`${API_BASE}/notifications/${source}/read-all`, { method: "POST" });
                     if (!response.ok) throw new Error("Could not save read state");
+                    if (currentUser?.id !== sessionUserId || _jsonSessionEpoch !== sessionEpoch) return;
                 }
             } catch { showToast("Could not mark missed notifications as read. Try again.", "error"); return; }
         }

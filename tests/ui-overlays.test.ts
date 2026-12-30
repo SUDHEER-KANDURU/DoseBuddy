@@ -273,6 +273,56 @@ test("a locally read alert saves its read state when the account record becomes 
   assert.equal(context.notifStore[0].readPending, undefined);
 });
 
+test("an old notification sync cannot overwrite read state after signing in again to the same account", async () => {
+  let finishOld!: (value: unknown) => void;
+  let reads = 0;
+  const stored = [{ id: "in-app-server-7", serverId: 7, eventKey: "dose:7", source: "in-app",
+    type: "reminder", title: "Due", desc: "Dose", unread: false, ts: 1 }];
+  const context: any = {
+    currentUser: { id: 1 }, API_BASE: "/api", notifStore: [],
+    localStorage: { getItem: () => JSON.stringify(stored) },
+    authFetch: (url: string) => {
+      if (url.endsWith("/missed")) return Promise.resolve({ ok: true, json: async () => [] });
+      reads++;
+      if (reads === 1) return new Promise(resolve => { finishOld = resolve; });
+      return Promise.resolve({ ok: true, json: async () => [] });
+    },
+    document: { getElementById: () => null }, saveNotifStore() {}, refreshNotifBadge() {}, renderNotificationPanel() {}
+  };
+  runInNewContext(`let _notifSyncEpoch = 0; function _notifStoreKey(id) { return String(id); }
+    ${section("function notificationSignature(", "/** Load this user's notifications")}
+    ${section("function loadNotifStore(", "/** Persist the current notifStore")}
+    ${section("async function syncMissedNotificationHistory()", "async function showMissedInApp(")}
+    globalThis.sync = syncMissedNotificationHistory; globalThis.reload = loadNotifStore;`, context);
+  const oldSync = context.sync();
+  context.reload(1);
+  finishOld({ ok: true, json: async () => [{ id: 7, eventKey: "dose:7", type: "reminder",
+    title: "Due", body: "Dose", readAt: null, createdAt: "2026-12-14T09:00:00Z" }] });
+  assert.equal(await oldSync, false);
+  assert.equal(context.notifStore.length, 1);
+  assert.equal(context.notifStore[0].unread, false);
+});
+
+test("an old clear request cannot dismiss notifications after a same-account re-login", async () => {
+  let finishPending!: () => void;
+  let writes = 0;
+  const context: any = {
+    currentUser: { id: 1 }, notifStore: [{ id: 'new-alert', unread: true }],
+    API_BASE: '/api', _pendingNotifWrites: new Set([new Promise<void>(resolve => { finishPending = resolve; })]),
+    authFetch: async () => { writes++; return { ok: true }; },
+    refreshNotifBadge() {}, renderNotificationPanel() {}, localStorage: { removeItem() {} }
+  };
+  runInNewContext(`let _jsonSessionEpoch = 0; let _notifSyncEpoch = 0;
+    ${section("async function clearNotifStore(", "const NOTIF_ICONS")}
+    globalThis.clear = clearNotifStore; globalThis.nextSession = () => { _jsonSessionEpoch++; };`, context);
+  const clearing = context.clear(1);
+  context.nextSession();
+  finishPending();
+  assert.equal(await clearing, false);
+  assert.equal(writes, 0);
+  assert.equal(context.notifStore.length, 1);
+});
+
 test("Mark all as read does not claim success when account storage is unavailable", async () => {
   const markAll = element("notif-mark-all-btn");
   const clear = element("notif-clear-btn");
@@ -286,7 +336,7 @@ test("Mark all as read does not claim success when account storage is unavailabl
     authFetch: async (url: string) => ({ ok: !url.includes("/in-app/"), status: 503 }),
     showToast: (message: string) => toasts.push(message), saveNotifStore() {}, renderNotificationPanel() {}, refreshNotifBadge() {}
   };
-  runInNewContext(`const _pendingNotifWrites = new Set(); ${source.slice(from, to)}`, context);
+  runInNewContext(`const _pendingNotifWrites = new Set(); let _jsonSessionEpoch = 0; ${source.slice(from, to)}`, context);
   await markAll.listeners.get("click")!({});
   assert.equal(context.notifStore[0].unread, true);
   assert.match(toasts[0], /Could not mark/);
