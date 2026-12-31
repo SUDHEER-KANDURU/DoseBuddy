@@ -5,13 +5,14 @@ import { createConnection } from 'mysql2/promise';
 import worker from '../../cloudflare-worker/index.ts';
 import { createTidbDb } from '../../cloudflare-worker/tidb-db.ts';
 import { waterReminderSlot } from '../../cloudflare-worker/water-tracker.ts';
+import { applyEmergencyLocationAccuracy } from './emergency-location-accuracy.mjs';
 
 const host = 'gateway01.ap-northeast-1.prod.aws.tidbcloud.com';
 const user = '2bXkmDryt4wPNNP.root';
 const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
 const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
 const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
-const schemaHash = 'DFC3EB183F78E603FD0D330417D34FCB171813CC6833454F8F061B4FF954E773';
+const schemaHash = 'E62877C7A0856E486C9F42AEE75F297D63EE0AD73C960EC6F69C8BD1D6527CEF';
 let stage = 'preflight';
 let step = 'start';
 let native;
@@ -275,11 +276,13 @@ try {
     .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
   assert.ok(assistanceMigration.length > 10);
   for (const statement of assistanceMigration) await native.query(statement);
+  assert.deepEqual(await applyEmergencyLocationAccuracy(native), { applied: true });
+  assert.deepEqual(await applyEmergencyLocationAccuracy(native), { applied: false });
   step = 'verify';
   const [emergencyColumns] = await native.query(`SELECT column_name FROM information_schema.columns
     WHERE table_schema=DATABASE() AND table_name='emergency_events' AND column_name IN
-    ('trigger_source','status','share_location','latitude','longitude','location_note','location_updated_at','sharing_expires_at','resolved_at')`);
-  assert.equal(emergencyColumns.length, 9);
+    ('trigger_source','status','share_location','latitude','longitude','accuracy_m','location_note','location_updated_at','sharing_expires_at','resolved_at')`);
+  assert.equal(emergencyColumns.length, 10);
   const [emergencyTables] = await native.query(`SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()
     AND table_name IN ('emergency_email_attempts','emergency_caregiver_responses','emergency_medical_profiles')`);
   assert.equal(emergencyTables.length, 3);
@@ -294,7 +297,7 @@ try {
   await native.query('DELETE FROM caregiver_relationships WHERE id=?', [legacyRelation.insertId]);
   const [[retainedEmergency]] = await native.query('SELECT relationship_id FROM emergency_events WHERE id=?', [legacyEmergencyId]);
   assert.equal(retainedEmergency?.relationship_id, null, 'revoking a caregiver must not delete the patient-owned event');
-  console.log('TIDB_EMERGENCY_ASSISTANCE_MIGRATION_PASS columns=9 tables=3 legacy_event=preserved revocation=isolated');
+  console.log('TIDB_EMERGENCY_ASSISTANCE_MIGRATION_PASS columns=10 tables=3 legacy_event=preserved revocation=isolated accuracy_repeat=pass');
 
   const url = new URL(`mysql://${host}:4000/${schema}`);
   url.username = user;

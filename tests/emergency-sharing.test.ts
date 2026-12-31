@@ -16,7 +16,7 @@ class EmergencyDb {
   async query(sql: string, values: any[] = []): Promise<any> {
     if (sql.includes("FROM emergency_sharing_settings s WHERE")) return [[this.relationshipId === null ? null : { enabled: this.active ? Number(this.enabled) : 0, shareLocation: Number(this.shareLocation) }].filter(Boolean), []];
     if (sql.includes("SELECT id FROM caregiver_relationships")) return [[this.active && Number(values[0]) === 4 && Number(values[1]) === 1 ? { id: 4 } : null].filter(Boolean), []];
-    if (sql.includes("INSERT INTO emergency_sharing_settings")) { this.enabled = Boolean(values[1]); this.relationshipId = values[2]; this.shareLocation = Boolean(values[3]); return [{ affectedRows: 1 }, []]; }
+    if (sql.includes("INSERT INTO emergency_sharing_settings")) { this.relationshipId = values[1]; this.enabled = Boolean(values[2]); this.shareLocation = Boolean(values[3]); return [{ affectedRows: 1 }, []]; }
     if (sql.includes("FROM emergency_sharing_settings s JOIN caregiver_relationships r") && !sql.includes("FOR UPDATE")) return [[this.enabled && this.active && Number(values[0]) === 1 ? { shareLocation: Number(this.shareLocation), relationshipId: 4, caregiverId: 2 } : null].filter(Boolean), []];
     if (sql.includes("INSERT IGNORE INTO emergency_events")) { const key = `${values[1]}:${values[2]}`; if (!this.events.has(key)) this.events.set(key, { id: values[0], relationship_id: values[3], created_at: new Date("2026-12-09T12:00:00Z") }); return [{ affectedRows: 1 }, []]; }
     if (sql.includes("FROM emergency_events WHERE")) return [[this.events.get(`${values[0]}:${values[1]}`)].filter(Boolean), []];
@@ -40,6 +40,8 @@ test("emergency consent defaults off and requires a patient-owned approved careg
   assert.equal(await saveEmergencySettings(db as any, 2, true, false, 4), false);
   assert.equal(await saveEmergencySettings(db as any, 1, true, true, 4), true);
   assert.equal((await emergencySettings(db as any, 1)).enabled, 1);
+  assert.equal(await saveEmergencySettings(db as any, 1, false, true, 4), true);
+  assert.equal((await emergencySettings(db as any, 1)).shareLocation, 1);
   assert.equal(await saveEmergencySettings(db as any, 1, false, false, null), true);
   assert.equal((await emergencySettings(db as any, 1)).enabled, 0);
 });

@@ -5,44 +5,45 @@ type PushResult = { ok: boolean; status?: number; expired?: boolean; retryable?:
 export type EmergencyPush = (subscription: PushSubscriptionData, payload: ReturnType<typeof emergencyPayload>, config: any) => Promise<PushResult>;
 export const EMERGENCY_CONSENT_VERSION = 1;
 
-export function emergencyPayload(eventId: string, displayName: string, timestamp: string, location?: { latitude: number; longitude: number }) {
+export function emergencyPayload(eventId: string, displayName: string, timestamp: string, location?: { latitude: number; longitude: number; accuracyMeters?: number }) {
   const safeName = displayName.trim().slice(0, 80) || "A linked person";
   return {
     title: "DoseBuddy · Possible emergency",
-    body: `${safeName} may need urgent help (${timestamp}). Open DoseBuddy or contact them directly.`,
+    body: `${safeName} may need urgent help (${timestamp}). ${location ? `Location available in DoseBuddy${location.accuracyMeters == null ? "" : ` (accuracy ±${Math.round(location.accuracyMeters)} m)`}. ` : ""}Open DoseBuddy for the latest location, or contact them directly.`,
     tag: `caregiver-emergency-${eventId}`,
     data: { url: `/?emergency=${encodeURIComponent(eventId)}`, eventType: "caregiver-possible-emergency", eventId }
   };
 }
 
-export function validEmergencyLocation(value: unknown): { latitude: number; longitude: number } | undefined {
+export function validEmergencyLocation(value: unknown): { latitude: number; longitude: number; accuracyMeters?: number } | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { latitude, longitude } = value as Record<string, unknown>;
+  const { latitude, longitude, accuracyMeters } = value as Record<string, unknown>;
   if (typeof latitude !== "number" || typeof longitude !== "number" || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return undefined;
-  return { latitude, longitude };
+  if (accuracyMeters !== undefined && (typeof accuracyMeters !== "number" || !Number.isFinite(accuracyMeters) || accuracyMeters < 0 || accuracyMeters > 100000)) return undefined;
+  return accuracyMeters === undefined ? { latitude, longitude } : { latitude, longitude, accuracyMeters: Math.round(accuracyMeters * 100) / 100 };
 }
 
 export async function emergencySettings(db: Db, userId: number) {
   const [rows] = await db.query(`SELECT
-    IF(EXISTS(SELECT 1 FROM caregiver_relationships r WHERE r.patient_id=s.user_id AND r.status='ACTIVE'),s.auto_alerts_enabled,0) AS enabled,
-    IF(EXISTS(SELECT 1 FROM caregiver_relationships r WHERE r.patient_id=s.user_id AND r.status='ACTIVE'),s.share_location,0) AS shareLocation,
+    IF(EXISTS(SELECT 1 FROM caregiver_relationships r WHERE r.patient_id=s.user_id AND r.status='ACTIVE' AND r.patient_consent_at IS NOT NULL),s.auto_alerts_enabled,0) AS enabled,
+    IF(EXISTS(SELECT 1 FROM caregiver_relationships r WHERE r.patient_id=s.user_id AND r.status='ACTIVE' AND r.patient_consent_at IS NOT NULL),s.share_location,0) AS shareLocation,
     s.consent_created_at AS consentCreatedAt,s.consent_updated_at AS consentUpdatedAt,s.consent_version AS consentVersion
     FROM emergency_sharing_settings s WHERE s.user_id=?`, [userId]);
   return rows[0] || { enabled: 0, shareLocation: 0, relationshipId: null, consentCreatedAt: null, consentUpdatedAt: null, consentVersion: EMERGENCY_CONSENT_VERSION };
 }
 
 export async function saveEmergencySettings(db: Db, userId: number, enabled: boolean, shareLocation: boolean, relationshipId: number | null) {
-  if (enabled) {
-    const [relations] = await db.query("SELECT id FROM caregiver_relationships WHERE id=? AND patient_id=? AND status='ACTIVE' LIMIT 1", [relationshipId, userId]);
+  if (enabled || shareLocation) {
+    const [relations] = await db.query("SELECT id FROM caregiver_relationships WHERE id=? AND patient_id=? AND status='ACTIVE' AND patient_consent_at IS NOT NULL LIMIT 1", [relationshipId, userId]);
     if (!relations.length) return false;
   }
   await db.query(`INSERT INTO emergency_sharing_settings
     (user_id,caregiver_relationship_id,auto_alerts_enabled,share_location,consent_created_at,consent_updated_at,consent_version)
     VALUES (?,?,?,?,IF(?,NOW(3),NULL),NOW(3),?)
     ON DUPLICATE KEY UPDATE caregiver_relationship_id=VALUES(caregiver_relationship_id),auto_alerts_enabled=VALUES(auto_alerts_enabled),
-    share_location=VALUES(share_location),consent_created_at=COALESCE(consent_created_at,IF(VALUES(auto_alerts_enabled)=1,NOW(3),NULL)),
+    share_location=VALUES(share_location),consent_created_at=COALESCE(consent_created_at,IF(VALUES(auto_alerts_enabled)=1 OR VALUES(share_location)=1,NOW(3),NULL)),
     consent_updated_at=NOW(3),consent_version=VALUES(consent_version)`,
-    [userId, enabled ? relationshipId : null, enabled ? 1 : 0, enabled && shareLocation ? 1 : 0, enabled ? 1 : 0, EMERGENCY_CONSENT_VERSION]);
+    [userId, enabled || shareLocation ? relationshipId : null, enabled ? 1 : 0, shareLocation ? 1 : 0, enabled || shareLocation ? 1 : 0, EMERGENCY_CONSENT_VERSION]);
   return true;
 }
 

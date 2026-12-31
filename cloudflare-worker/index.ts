@@ -8,8 +8,9 @@ import { sendWebPush, type PushSubscriptionData } from "./web-push.ts";
 import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, caregiverHasPermission, resolveGooglePlace, searchGoogleHospitals, searchGooglePlaceSuggestions, searchOpenStreetMapHospitals, searchOpenStreetMapPlaces, validateCaregiverPermissions, validateHospitalSearch, validatePlaceSuggestionQuery } from "./caregiver-support.ts";
 import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
 import { detectEmergencyRisk } from "./emergency-risk.ts";
-import { emergencySettings, saveEmergencySettings, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
-import { createEmergencyEvent, dispatchEmergencyEvent, emergencyEventForActor, emergencyEventId, emergencyRequestIdForConversation, emergencyUtcIso, updateEmergencyLocation, stopEmergencySharing, resolveEmergencyEvent, respondToEmergency, expireEmergencyLocations } from "./emergency-workflow.ts";
+import { emergencyRegionForCountry } from "./emergency-region.ts";
+import { emergencySettings, saveEmergencySettings, validEmergencyLocation, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
+import { createEmergencyEvent, dispatchEmergencyEvent, emergencyEventForActor, emergencyEventId, emergencyRequestIdForConversation, emergencyUtcIso, updateEmergencyLocation, stopEmergencySharing, resolveEmergencyEvent, respondToEmergency, expireEmergencyLocations, missingEmergencyAccuracyColumn } from "./emergency-workflow.ts";
 import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insertTracking, parseTrackingInput, STOCK_UNITS } from "./medicine-stock.ts";
 import { WATER_REMINDER_DELIVERY_WINDOW_MS, waterReminderExpiresAt } from "./water-tracker.ts";
 import { prescriptionCourse } from "./prescription-course.ts";
@@ -3800,7 +3801,17 @@ const worker = {
               `UPDATE caregiver_relationships SET status='REVOKED',can_view_medication_schedule=0,can_view_adherence_history=0,
                can_view_symptoms=0,can_view_water_intake=0,receive_missed_dose_alerts=0,receive_chatbot_alerts=0,chatbot_consent_at=NULL,revoked_at=NOW(),updated_at=NOW()
                WHERE id=? AND patient_id=? AND status='ACTIVE'`, [Number(relationshipAction[1]), actor.id]);
-            return Number(result.affectedRows) ? json({ status: "REVOKED" }) : json({ message: "Relationship not found" }, 404);
+            if (!Number(result.affectedRows)) return json({ message: "Relationship not found" }, 404);
+            try { await query(env, `UPDATE emergency_events SET share_location=0,latitude=NULL,longitude=NULL,accuracy_m=NULL,location_note=NULL,location_updated_at=NULL
+              WHERE user_id=? AND status='ACTIVE' AND NOT EXISTS
+              (SELECT 1 FROM caregiver_relationships r WHERE r.patient_id=? AND r.status='ACTIVE' AND r.patient_consent_at IS NOT NULL)`, [actor.id, actor.id]); }
+            catch (err) {
+              if (missingEmergencyAccuracyColumn(err)) await query(env, `UPDATE emergency_events SET share_location=0,latitude=NULL,longitude=NULL,location_note=NULL,location_updated_at=NULL
+                WHERE user_id=? AND status='ACTIVE' AND NOT EXISTS
+                (SELECT 1 FROM caregiver_relationships r WHERE r.patient_id=? AND r.status='ACTIVE' AND r.patient_consent_at IS NOT NULL)`, [actor.id, actor.id]);
+              else if (!optionalTableMissing(err, "emergency_events")) throw err;
+            }
+            return json({ status: "REVOKED" });
           }
           const { body: b, error } = await requestBody(request);
           if (error) return json({ message: "Invalid JSON" }, 400);
@@ -3937,6 +3948,10 @@ const worker = {
         }
       }
 
+      if (path === "/api/emergency/region" && request.method === "GET") {
+        return json({ region: emergencyRegionForCountry((request as Request & { cf?: { country?: string } }).cf?.country) });
+      }
+
       if (path === "/api/emergency/assess" && request.method === "POST") {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
         const { body: b, error } = await requestBody(request);
@@ -3949,11 +3964,13 @@ const worker = {
       if (path === "/api/emergency/events" && request.method === "POST") {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
         const { body: b, error } = await requestBody(request);
-        if (error || b.confirmed !== true || !emergencyEventId(b.requestId) || typeof b.shareLocation !== "boolean") return json({ message: "Confirm the emergency alert and use a valid request ID" }, 400);
+        if (error || b.confirmed !== true || !emergencyEventId(b.requestId) || typeof b.shareLocation !== "boolean" ||
+            (b.location !== undefined && !validEmergencyLocation(b.location))) return json({ message: "Valid emergency alert details are required" }, 400);
         const db = await getDbConnection(env);
         try {
           const created = await createEmergencyEvent(db, actor.id, b.requestId, "MANUAL", b.shareLocation);
           if (!created.event) return json({ message: "Emergency event unavailable" }, 503);
+          if (b.location && Number(created.event.share_location) === 1) await updateEmergencyLocation(db, created.event.id, actor.id, b.location);
           const result = await dispatchEmergencyEvent(db, { eventId: created.event.id, patientId: actor.id,
             patientName: actor.name || "A linked person", frontendOrigin: DEFAULT_FRONTEND_ORIGIN,
             config: () => vapidConfig(env),
@@ -3971,7 +3988,7 @@ const worker = {
         try {
           const sql = actor.role?.toUpperCase() === "PATIENT"
             ? "SELECT e.id,e.status,DATE_FORMAT(e.created_at,'%Y-%m-%d %H:%i:%s.%f') AS createdAt,u.name AS patientName FROM emergency_events e JOIN users u ON u.id=e.user_id WHERE e.user_id=? ORDER BY e.created_at DESC LIMIT 20"
-            : "SELECT e.id,e.status,DATE_FORMAT(e.created_at,'%Y-%m-%d %H:%i:%s.%f') AS createdAt,u.name AS patientName FROM emergency_events e JOIN users u ON u.id=e.user_id JOIN caregiver_relationships r ON r.patient_id=e.user_id AND r.caregiver_user_id=? AND r.status='ACTIVE' ORDER BY e.created_at DESC LIMIT 20";
+            : "SELECT e.id,e.status,DATE_FORMAT(e.created_at,'%Y-%m-%d %H:%i:%s.%f') AS createdAt,u.name AS patientName FROM emergency_events e JOIN users u ON u.id=e.user_id JOIN caregiver_relationships r ON r.patient_id=e.user_id AND r.caregiver_user_id=? AND r.status='ACTIVE' AND r.patient_consent_at IS NOT NULL ORDER BY e.created_at DESC LIMIT 20";
           const [events] = await query<Json[]>(db, sql, [actor.id]);
           return json({ events: events.map(event => ({ ...event, createdAt: emergencyUtcIso(event.createdAt) })) });
         } finally { await db.end(); }
@@ -4035,19 +4052,26 @@ const worker = {
         if (actor.role?.toUpperCase() !== "PATIENT") return json({ message: "Patient account required" }, 403);
         const { body: b, error } = await requestBody(request);
         if (error || typeof b.enabled !== "boolean" || typeof b.shareLocation !== "boolean" ||
-            (b.enabled && (b.confirmed !== true || b.consentVersion !== EMERGENCY_CONSENT_VERSION)))
+            ((b.enabled || b.shareLocation) && (b.confirmed !== true || b.consentVersion !== EMERGENCY_CONSENT_VERSION)))
           return json({ message: "Explicit, current emergency-sharing consent is required" }, 400);
         const db = await getDbConnection(env);
         try {
           let relationshipId = b.relationshipId == null ? null : Number(b.relationshipId);
           if (relationshipId !== null && (!Number.isSafeInteger(relationshipId) || relationshipId < 1)) return json({ message: "Invalid caregiver" }, 400);
-          if (b.enabled && relationshipId === null) {
-            const [approved] = await query<Json[]>(db, "SELECT id FROM caregiver_relationships WHERE patient_id=? AND status='ACTIVE' ORDER BY id LIMIT 1", [actor.id]);
+          if ((b.enabled || b.shareLocation) && relationshipId === null) {
+            const [approved] = await query<Json[]>(db, "SELECT id FROM caregiver_relationships WHERE patient_id=? AND status='ACTIVE' AND patient_consent_at IS NOT NULL ORDER BY id LIMIT 1", [actor.id]);
             relationshipId = approved[0]?.id ?? null;
           }
-          if (b.enabled && relationshipId === null) return json({ message: "Link an approved caregiver before enabling automatic alerts" }, 400);
+          if ((b.enabled || b.shareLocation) && relationshipId === null) return json({ message: "Link an approved caregiver before enabling alerts or location sharing" }, 400);
           const saved = await saveEmergencySettings(db, actor.id, b.enabled, b.shareLocation, relationshipId);
           if (!saved) return json({ message: "Caregiver is not approved for this account" }, 403);
+          if (!b.shareLocation) {
+            try { await query(db, "UPDATE emergency_events SET share_location=0,latitude=NULL,longitude=NULL,accuracy_m=NULL,location_note=NULL,location_updated_at=NULL WHERE user_id=? AND status='ACTIVE'", [actor.id]); }
+            catch (err) {
+              if (!missingEmergencyAccuracyColumn(err)) throw err;
+              await query(db, "UPDATE emergency_events SET share_location=0,latitude=NULL,longitude=NULL,location_note=NULL,location_updated_at=NULL WHERE user_id=? AND status='ACTIVE'", [actor.id]);
+            }
+          }
           return json({ settings: await emergencySettings(db, actor.id) });
         } catch (err) {
           if (optionalTableMissing(err, "emergency_sharing_settings") || optionalTableMissing(err, "caregiver_relationships")) return json({ message: "Emergency sharing migration is required" }, 503);
@@ -4088,7 +4112,7 @@ const worker = {
         const requestId = String(b.requestId || "");
         const message = String(b.message || "").trim();
         if (!Number.isSafeInteger(relationshipId) || relationshipId < 1 || !/^[a-f0-9-]{16,64}$/i.test(requestId) || message.length < 1 || message.length > 240) {
-          return json({ message: "Choose a caregiver and enter a short update (up to 240 characters)" }, 400);
+          return json({ message: "Enter a short update (up to 240 characters) for an approved caregiver" }, 400);
         }
         const db = await getDbConnection(env);
         try {

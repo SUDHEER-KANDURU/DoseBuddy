@@ -75,15 +75,9 @@ public class AuthController {
             return ResponseEntity.badRequest().body(Map.of("message", "Invalid role"));
         }
 
+        // A caregiver account is linked only by an accepted patient invitation.
+        // The legacy patient_email field is not an access grant.
         String patientEmail = null;
-        if ("CAREGIVER".equalsIgnoreCase(role)) {
-            patientEmail = request.getPatientEmail();
-            if (patientEmail == null || patientEmail.isBlank()) {
-                return ResponseEntity.badRequest()
-                        .body(Map.of("message", "Patient email is required for caregivers"));
-            }
-            patientEmail = patientEmail.toLowerCase();
-        }
 
         User user = new User(
                 request.getName(),

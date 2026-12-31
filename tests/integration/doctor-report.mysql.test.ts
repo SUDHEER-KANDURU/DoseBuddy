@@ -25,7 +25,7 @@ test("doctor report reads current and historical owned rows on disposable MySQL"
       CREATE TABLE intake_logs (id BIGINT PRIMARY KEY,marker_user_id BIGINT,medication_id BIGINT,date DATE,time TIME,status VARCHAR(20));
       CREATE TABLE dose_occurrences (id BIGINT PRIMARY KEY,user_id BIGINT,medication_id BIGINT,schedule_version INT,local_date DATE,local_time TIME,state VARCHAR(20),snooze_until DATETIME(3) NULL);
       CREATE TABLE symptom_entries (id BIGINT PRIMARY KEY,user_id BIGINT,symptom VARCHAR(120),severity INT,onset_at DATETIME(6),notes VARCHAR(500));
-      CREATE TABLE water_intake_preferences (user_id BIGINT PRIMARY KEY,daily_goal_ml INT);
+      CREATE TABLE water_intake_preferences (user_id BIGINT PRIMARY KEY,daily_goal_ml INT,clinician_limit TINYINT(1) NOT NULL DEFAULT 0);
       CREATE TABLE water_intake_entries (id BIGINT PRIMARY KEY,user_id BIGINT,amount_ml INT,local_date DATE,logged_at DATETIME(3));
       CREATE TABLE streak_dose_history (id BIGINT PRIMARY KEY,user_id BIGINT,source_occurrence_id BIGINT,medication_id BIGINT,medication_name VARCHAR(255),dosage VARCHAR(255),local_date DATE,local_time TIME,final_state VARCHAR(16),archived_at DATETIME(3));
       CREATE TABLE streak_legacy_evidence (id BIGINT PRIMARY KEY,user_id BIGINT,source_log_id BIGINT,medication_id BIGINT,medication_name VARCHAR(255),local_date DATE,local_time TIME,recorded_state VARCHAR(16),archived_at DATETIME(3));

@@ -3104,8 +3104,6 @@ body.dark-mode .warning-text {
 .profile-family-content { display: grid; gap: 12px; border-top: 1px solid var(--border); padding: var(--space-4); }
 #profile-emergency-access .profile-family-content { color: var(--text-primary); }
 #profile-emergency-access .profile-family-content p { margin: 0; color: var(--text-secondary); line-height: 1.5; }
-#emergency-setting-caregiver { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text-primary); }
-#emergency-setting-save { min-height: 44px; width: fit-content; }
 .profile-family-intro { margin: 0; color: var(--text-secondary); }
 .caregiver-panel-card { display: grid; gap: 14px; margin: 0; padding: var(--space-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .caregiver-panel-card[hidden], [hidden].caregiver-panel-card { display: none !important; }

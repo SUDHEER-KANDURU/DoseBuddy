@@ -5,6 +5,7 @@ import { createConnection } from "mysql2/promise";
 import { disposableMysqlConfig, disposableMysqlUrl } from "./safe-db.ts";
 import { dispatchEmergency, saveEmergencySettings } from "../../cloudflare-worker/emergency-sharing.ts";
 import { createEmergencyEvent, dispatchEmergencyEvent, emergencyEventForActor, updateEmergencyLocation, stopEmergencySharing } from "../../cloudflare-worker/emergency-workflow.ts";
+import { applyEmergencyLocationAccuracy } from "../../scripts/migration/emergency-location-accuracy.mjs";
 
 const url = disposableMysqlUrl();
 const config = disposableMysqlConfig();
@@ -30,11 +31,17 @@ test("emergency migration is repeatable and existing users remain opted out", { 
     await db.query(migration);
     await db.query(migration);
     await db.query(await readFile(new URL("../../database-migrations-emergency-assistance.sql", import.meta.url), "utf8"));
+    const retainedEventId = "00000000-0000-4000-8000-000000000099";
+    await db.query("INSERT INTO emergency_events(id,user_id,conversation_id,relationship_id,status,sharing_expires_at) VALUES (?,1,'before-accuracy',NULL,'EXPIRED',UTC_TIMESTAMP(3))", [retainedEventId]);
+    assert.deepEqual(await applyEmergencyLocationAccuracy(db), { applied: true });
+    assert.deepEqual(await applyEmergencyLocationAccuracy(db), { applied: false });
+    const [[existingEvent]]: any = await db.query("SELECT user_id,conversation_id FROM emergency_events WHERE id=?", [retainedEventId]);
+    assert.deepEqual([Number(existingEvent.user_id), existingEvent.conversation_id], [1, "before-accuracy"]);
     const [tables]: any = await db.query(`SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()
       AND table_name IN ('emergency_sharing_settings','emergency_events','emergency_delivery_attempts','emergency_email_attempts','emergency_caregiver_responses','emergency_medical_profiles') ORDER BY table_name`);
     assert.equal(tables.length, 6);
-    const [columns]: any = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='emergency_events' AND column_name IN ('trigger_source','status','share_location','latitude','longitude','location_updated_at','sharing_expires_at','resolved_at')");
-    assert.equal(columns.length, 8);
+    const [columns]: any = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='emergency_events' AND column_name IN ('trigger_source','status','share_location','latitude','longitude','accuracy_m','location_updated_at','sharing_expires_at','resolved_at')");
+    assert.equal(columns.length, 9);
     const [[legacyState]]: any = await db.query("SELECT COUNT(*) AS n FROM emergency_events WHERE status='ACTIVE' AND sharing_expires_at IS NULL");
     assert.equal(Number(legacyState.n), 0);
     const [settings]: any = await db.query("SELECT * FROM emergency_sharing_settings");
@@ -87,8 +94,9 @@ test("emergency migration is repeatable and existing users remain opted out", { 
     assert.deepEqual([result.caregivers, result.pushAccepted, result.emailAccepted], [2, 2, 2]);
     await dispatchEmergencyEvent(db as any, multiple);
     assert.deepEqual([pushed.length, mailed.length], [2, 2], "one event cannot replay accepted alerts");
-    assert.equal(await updateEmergencyLocation(db as any, manual.event.id, 1, { latitude: 12.5, longitude: 77.6 }), true);
+    assert.equal(await updateEmergencyLocation(db as any, manual.event.id, 1, { latitude: 12.5, longitude: 77.6, accuracyMeters: 28 }), true);
     assert.equal(Number((await emergencyEventForActor(db as any, manual.event.id, 3)).latitude), 12.5);
+    assert.equal(Number((await emergencyEventForActor(db as any, manual.event.id, 3)).accuracyMeters), 28);
     await db.query("UPDATE caregiver_relationships SET status='REVOKED' WHERE patient_id=1 AND caregiver_user_id=3");
     assert.equal(await emergencyEventForActor(db as any, manual.event.id, 3), null);
     assert.equal(await stopEmergencySharing(db as any, manual.event.id, 1), true);
@@ -97,7 +105,7 @@ test("emergency migration is repeatable and existing users remain opted out", { 
     const [[afterDelete]]: any = await db.query("SELECT caregiver_relationship_id FROM emergency_sharing_settings WHERE user_id=1");
     assert.equal(afterDelete.caregiver_relationship_id, null);
     const [[{ remaining }]]: any = await db.query("SELECT COUNT(*) AS remaining FROM emergency_events");
-    assert.equal(Number(remaining), 3, "revoking one relationship preserves patient-owned emergency history");
+    assert.equal(Number(remaining), 4, "revoking one relationship preserves patient-owned emergency history");
     const [[retained]]: any = await db.query("SELECT relationship_id FROM emergency_events WHERE id=?", [manual.event.id]);
     assert.equal(retained.relationship_id, null);
   } finally {

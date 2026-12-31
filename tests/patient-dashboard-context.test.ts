@@ -7,7 +7,7 @@ const app = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.u
 const contextCode = app.slice(app.indexOf("// A caregiver's email field"), app.indexOf("const ACTIVITY_TYPES"));
 const seriesCode = app.slice(app.indexOf("function adherenceSeries("), app.indexOf("async function renderReports("));
 const activityDateCode = app.slice(app.indexOf("function getActivityDateGroup("), app.indexOf("async function renderRecentActivity("));
-const chatResponseCode = app.slice(app.indexOf("function handleAiResponse("), app.indexOf("let emergencySettingsLoaded = false;"));
+const chatResponseCode = app.slice(app.indexOf("function handleAiResponse("), app.indexOf("async function availableEmergencyLocation("));
 const sendChatCode = app.slice(app.indexOf("async function sendChatMessage("), app.indexOf("function handleAiResponse("));
 
 test("patient selection accepts only active relationship API rows and survives reload", async () => {

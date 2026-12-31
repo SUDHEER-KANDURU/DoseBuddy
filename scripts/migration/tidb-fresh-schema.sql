@@ -543,6 +543,7 @@ CREATE TABLE IF NOT EXISTS emergency_events (
   share_location TINYINT(1) NOT NULL DEFAULT 0,
   latitude DECIMAL(9,6) NULL,
   longitude DECIMAL(9,6) NULL,
+  accuracy_m DECIMAL(8,2) NULL,
   location_note VARCHAR(160) NULL,
   location_updated_at DATETIME(3) NULL,
   sharing_expires_at DATETIME(3) NULL,

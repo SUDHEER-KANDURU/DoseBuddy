@@ -50,7 +50,7 @@ DoseBuddy helps with reminders and record keeping. It does not provide a diagnos
 
 - A patient can invite a caregiver by email. The caregiver signs in with that address using a caregiver account and accepts the invitation.
 - The patient chooses what the caregiver may view, can change those permissions, and can revoke access.
-- Patient updates are sent only when the patient chooses to send them. Emergency caregiver alerts and location sharing require separate choices and consent. DoseBuddy is not an emergency service.
+- Patient updates are sent only when the patient chooses to send them and go to every approved caregiver with update permission. Opening Emergency Help alerts all approved caregivers automatically. Live location is shared only if the patient enabled it beforehand and the browser grants location access. DoseBuddy is not an emergency service.
 
 ### Assistance and nearby care
 

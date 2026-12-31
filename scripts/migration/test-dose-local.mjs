@@ -27,7 +27,7 @@ try {
   url.username = "root";
   url.password = password;
   url.pathname = `/${schema}`;
-  const result = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", "tests/integration/dose-concurrency.mysql.test.ts", "tests/integration/migration.mysql.test.ts"], {
+  const result = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", "tests/integration/caregiver-migration.mysql.test.ts", "tests/integration/dose-concurrency.mysql.test.ts", "tests/integration/migration.mysql.test.ts"], {
     cwd: new URL("../../", import.meta.url), stdio: "inherit",
     env: { ...process.env, DOSEBUDDY_TEST_MYSQL_URL: url.href, DOSEBUDDY_TEST_MYSQL_DATABASE: schema }
   });

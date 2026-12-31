@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-test("profile exposes separate, explicit emergency consent and revocation controls", async () => {
+test("emergency setup stores location consent outside the emergency dialog", async () => {
   const [html, app, css] = await Promise.all([
     readFile(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8"),
     readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8"),
@@ -13,10 +13,10 @@ test("profile exposes separate, explicit emergency consent and revocation contro
   assert.match(html, /id="emergency-setting-enabled" type="checkbox"/);
   assert.match(html, /id="emergency-setting-location" type="checkbox"/);
   assert.match(html, /id="emergency-setting-status" role="status" aria-live="polite"/);
-  assert.match(app, /Automatically notify all approved caregivers/);
-  assert.match(app, /method: "PUT"[\s\S]*?consentVersion: 1/);
-  assert.match(app, /const enabled = document\.getElementById\("emergency-setting-enabled"\)\.checked/);
-  assert.match(css, /#emergency-setting-save \{[^}]*min-height: 44px/);
+  assert.doesNotMatch(html.slice(html.indexOf('id="emergency-help"')), /id="emergency-setting-location"/);
+  assert.match(html, /id="emergency-stop-sharing"/);
+  assert.match(app, /availableEmergencyLocation\(message\)/);
+  assert.match(app, /shareLocation, confirmed: enabled \|\| shareLocation, consentVersion: 1/);
 });
 
 test("emergency dialog keeps calling available while alert providers are uncertain", async () => {

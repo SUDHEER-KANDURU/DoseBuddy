@@ -200,7 +200,7 @@ html[lang^="ur"] body { font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', sy
   .vitals-bp-row .form-group label { overflow-wrap: anywhere; }
 }
 /* Emergency actions remain reachable while another page or optional provider loads. */
-.emergency-help[hidden], .emergency-mobile-trigger[hidden] { display: none !important; }
+.emergency-help[hidden] { display: none !important; }
 .emergency-help { position: fixed; inset: 0; z-index: 10050; background: rgba(0,0,0,.76); display: grid; place-items: center; padding: 12px; }
 .emergency-help-card { width: min(680px,100%); max-height: calc(100dvh - 24px); overflow: auto; background: var(--bg-primary,#fff); color: var(--text-primary,#222); border: 1px solid var(--border-color,#777); border-radius: 18px; padding: 20px; box-shadow: 0 16px 48px rgba(0,0,0,.25); }
 .emergency-help-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -210,19 +210,19 @@ html[lang^="ur"] body { font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', sy
 .emergency-help input:not([type=checkbox]), .emergency-help textarea, .emergency-help select { width: 100%; max-width: 100%; min-height: 44px; border-radius: 10px; padding: 8px; }
 .emergency-help button, .emergency-call-actions a, .emergency-help a { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 9px 14px; margin: 4px; border-radius: 10px; }
 .emergency-call-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.emergency-call-actions a, .emergency-help-trigger, #emergency-alert-caregivers { background: var(--danger); color: #fff; border: 1px solid var(--danger); font-weight: 700; }
-body.dark-mode .emergency-call-actions a, body.dark-mode .emergency-help-trigger, body.dark-mode #emergency-alert-caregivers { color: #111; }
+.emergency-call-actions a, .emergency-help-trigger { background: var(--danger); color: #fff; border: 1px solid var(--danger); font-weight: 700; }
+body.dark-mode .emergency-call-actions a, body.dark-mode .emergency-help-trigger { color: #111; }
 .emergency-help a[hidden] { display: none; }
 .emergency-help [hidden] { display: none !important; }
 .emergency-help-trigger { cursor: pointer; }
-.emergency-mobile-trigger { display: none; }
-.emergency-mobile-nav { display: none; }
-body:has(#auth-view.active) .emergency-mobile-nav { display: none; }
-#emergency-caregiver-map { min-height: 180px; }
+#emergency-caregiver-map, #caregiver-account-emergency-map { min-height: 220px; margin-block: 12px; border-radius: 12px; overflow: hidden; }
+#caregiver-account-emergencies { display: grid; gap: 8px; margin-block: 12px; }
+#caregiver-account-emergency-detail { margin-block: 12px; }
+#emergency-profile-editor { border: 1px solid var(--border-color,#777); border-radius: 12px; padding: 12px; }
+#emergency-profile-editor label { display: grid; gap: 6px; margin-block: 12px; }
+#emergency-profile-editor input:not([type=checkbox]), #emergency-profile-editor textarea { width: 100%; min-height: 44px; padding: 9px 12px; font: inherit; }
+#emergency-profile-editor button { min-height: 44px; }
 .emergency-help :focus-visible, .emergency-help-trigger:focus-visible { outline: 3px solid #ffb4b4; outline-offset: 2px; }
 @media (max-width: 767px) {
-  .emergency-mobile-nav { display: flex; position: fixed; inset-inline: 0; bottom: 0; z-index: 950; justify-content: center; padding: 6px 12px max(6px, env(safe-area-inset-bottom)); background: var(--bg-primary); border-top: 1px solid var(--border-color,#777); }
-  .emergency-mobile-trigger { display: block; min-height: 48px; width: min(360px,100%); border-radius: 12px; }
   .emergency-help-card { padding: 14px; max-height: calc(100dvh - 12px); }
-  .main-content { padding-bottom: 76px; }
 }

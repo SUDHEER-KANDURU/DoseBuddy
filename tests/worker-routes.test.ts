@@ -379,6 +379,10 @@ test("emergency settings and retry are patient-owned and reject unapproved recip
     enabled: true, shareLocation: false, relationshipId: 4, consentVersion: 1
   }), env(db));
   assert.equal(noConfirmation.status, 400);
+  const noLocationConfirmation = await worker.fetch(authorized("/api/emergency/settings", accessToken, "PUT", {
+    enabled: false, shareLocation: true, relationshipId: 4, consentVersion: 1
+  }), env(db));
+  assert.equal(noLocationConfirmation.status, 400);
   const otherPatientRelationship = await worker.fetch(authorized("/api/emergency/settings", accessToken, "PUT", {
     enabled: true, shareLocation: false, relationshipId: 4, consentVersion: 1, confirmed: true
   }), env(db));
@@ -411,6 +415,18 @@ test("emergency event routes reject unconfirmed creation and caregiver writes", 
   assert.equal(caregiverWrite.status, 403);
   const caregiverProfile = await worker.fetch(authorized("/api/emergency/profile", caregiverSession.accessToken), env(db));
   assert.equal(caregiverProfile.status, 403);
+});
+
+test("emergency calling region uses connection country and has a safe unknown fallback", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const india = authorized("/api/emergency/region", accessToken);
+  Object.defineProperty(india, "cf", { value: { country: "IN" } });
+  const detected = await worker.fetch(india, env(db));
+  assert.equal(detected.status, 200);
+  assert.equal((await detected.json() as any).region.emergency, "112");
+  const unknown = await worker.fetch(authorized("/api/emergency/region", accessToken), env(db));
+  assert.equal((await unknown.json() as any).region, null);
 });
 
 test("location preflight uses server rules and does not create an alert", async () => {

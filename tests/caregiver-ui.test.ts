@@ -31,6 +31,25 @@ test("caregiver UI exposes labeled permission controls, live status, revocation,
   assert.match(app, /familyAccess\.open = true[\s\S]*?prefillPendingCaregiverEmail\(\)[\s\S]*?loadCaregiverSupport\(\)/);
 });
 
+test("patient update automatically reaches every approved update recipient", async () => {
+  assert.doesNotMatch(html, /id="caregiver-update-recipient"/);
+  const start = app.indexOf('document.getElementById("caregiver-send-update")?.addEventListener("click", async () => {');
+  const end = app.indexOf("    let selectedHospitalPlace", start);
+  assert.ok(start > 0 && end > start);
+  let click!: () => Promise<void>;
+  const sent: number[] = [];
+  const message = { value: "I need help" }, status = { textContent: "" }, button = { disabled: false, addEventListener(_type: string, listener: () => Promise<void>) { click = listener; } };
+  const elements: Record<string, any> = { "caregiver-update-message": message, "caregiver-status": status, "caregiver-send-update": button };
+  const context = { document: { getElementById: (id: string) => elements[id] }, caregiverUpdateRecipientIds: [4, 5],
+    API_BASE: "/api", crypto: { randomUUID: () => "request-id" },
+    authFetch: async (_url: string, options: any) => { sent.push(JSON.parse(options.body).relationshipId); return { ok: true, json: async () => ({}) }; } };
+  runInNewContext(app.slice(start, end), context);
+  await click();
+  assert.deepEqual(sent.sort(), [4, 5]);
+  assert.equal(message.value, "");
+  assert.match(status.textContent, /2 of 2/);
+});
+
 test("profile menu opens distinct personal, security, notification, and care settings", () => {
   const profile = html.split('id="modal-profile"')[1]?.split('id="modal-care-safety"')[0] ?? "";
   const care = html.split('id="modal-care-safety"')[1]?.split('id="modal-notif"')[0] ?? "";
@@ -44,6 +63,7 @@ test("profile menu opens distinct personal, security, notification, and care set
 });
 
 test("patient caregiver email collected at signup is prefilled without sending an invitation", () => {
+  assert.doesNotMatch(html, /id="su-patient-email"/);
   assert.match(html, /id="su-caregiver-email-group"/);
   assert.match(html, /<input type="email" id="su-caregiver-email"/);
   assert.match(html, /We’ll prefill this in Care &amp; Safety[\s\S]*?choose permissions and confirm consent/);
