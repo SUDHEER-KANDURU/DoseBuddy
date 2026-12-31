@@ -7,7 +7,7 @@ const app = readFileSync(new URL("../DoseBuddy_frontend/app.js", import.meta.url
 const html = readFileSync(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8");
 
 test("dashboard medicine card counts medicines while pending counts scheduled slots", () => {
-  assert.match(html, /<p class="stat-label">Total Medicines<\/p>\s*<h2 class="stat-value" id="totalDoses">/);
+  assert.match(html, /<p class="stat-label" data-i18n="dashboard\.totalMedicines">Total Medicines<\/p>\s*<h2 class="stat-value" id="totalDoses">/);
   assert.match(app, /if \(totalElem\)\s+totalElem\.textContent\s+= meds\.length;/);
   assert.match(app, /const pending = Math\.max\(0, totalDoses - takenDoses - missedDoses - skippedDoses\)/);
 });

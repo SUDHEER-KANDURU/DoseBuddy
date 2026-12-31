@@ -2,7 +2,7 @@
 
 The production `dosebuddy` database was created on TiDB Cloud before the December 22, 2026 Worker cutover. The active API is `cloudflare-worker/index.ts`; it uses `@tidbcloud/serverless` through `cloudflare-worker/tidb-db.ts` and a private `DATABASE_URL` Worker secret. The frontend does not connect to TiDB directly. The Spring Boot project remains in the repository as legacy code.
 
-`tidb-fresh-schema.sql` is the reviewed **fresh, empty database** definition. It creates 33 tables, 46 foreign keys, and 16 CHECK constraints. It contains DDL only and no user or patient rows. **Do not run it against populated production.** A new disaster-recovery instance must be created from a TiDB snapshot rather than by replaying this empty schema when account data needs recovery. The populated production database needs the separate additive `in-app-notification-reliability.sql` migration before deploying Worker code that reads `missed_notifications.dismissed_at`.
+`tidb-fresh-schema.sql` is the **fresh, empty database** definition. It creates 36 tables and contains DDL only, with no user or patient rows. **Do not run it against populated production.** A new disaster-recovery instance must be created from a TiDB snapshot rather than by replaying this empty schema when account data needs recovery. The account-language preference has a separate additive migration; the fresh schema is not its production migration.
 
 | Area | Tables |
 | --- | --- |

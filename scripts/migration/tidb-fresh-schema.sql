@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `role` varchar(255) DEFAULT NULL,
   `updated_at` datetime(6) DEFAULT NULL,
   `time_zone` varchar(64) DEFAULT NULL,
+  `language_code` varchar(16) NOT NULL DEFAULT 'en',
   `email_verified_at` datetime(3) DEFAULT NULL,
   `auth_version` int NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),

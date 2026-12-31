@@ -128,6 +128,21 @@ body.dark-mode :is(button, a, [role="button"]):focus-visible {
 .hydration-chart-limit-key::before { border-top-color: #ef6b72; }
 .hydration-chart-viewport { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
 .hydration-chart svg { display: block; max-width: none; font-family: inherit; }
+
+/* Language controls remain compact on small screens and retain native script glyphs. */
+.auth-language-control { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; margin-bottom: 1rem; }
+.auth-language-control label { font-size: .85rem; }
+.auth-language-control select { max-width: min(13rem, 65%); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.auth-language-note { display: block; text-align: end; opacity: .75; margin: -.5rem 0 .75rem; line-height: 1.35; }
+.language-settings { display: grid; gap: .5rem; margin-bottom: 1.25rem; }
+.language-settings input, .language-settings select { width: 100%; max-width: 100%; }
+.language-settings small { line-height: 1.5; }
+.language-settings [role="status"] { min-height: 1.2em; margin: 0; }
+html[dir="rtl"] input[type="email"], html[dir="rtl"] input[type="tel"],
+html[dir="rtl"] input[type="date"], html[dir="rtl"] input[type="time"],
+html[dir="rtl"] input[type="number"] { direction: ltr; text-align: start; }
+html[dir="rtl"] .language-settings select { text-align: start; }
+html[lang^="ur"] body { font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', system-ui, sans-serif; }
 .hydration-chart-gridline { stroke: var(--border); stroke-width: 1; }
 .hydration-chart-goal-line, .hydration-chart-limit-line { stroke: #e49b15; stroke-width: 2; stroke-dasharray: 6 5; }
 .hydration-chart-limit-line { stroke: #ef6b72; }

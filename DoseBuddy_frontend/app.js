@@ -8,6 +8,7 @@ import { createWaterTracker } from "./water-tracker-ui.js";
 import { createHydrationChart } from "./water-chart.js";
 import { ensurePdfTools, ensureLeaflet, ensureCharts } from "./optional-assets.js";
 import { setupPolishInteractions } from "./polish-interactions.js";
+import { languages, initialLanguage, setLanguage, getLanguage, translate } from "./localization.js";
 
 const API_BASE = resolveApiBase(typeof window !== "undefined" ? window.APP_CONFIG : undefined);
 const DELETE_ICON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>';
@@ -259,6 +260,7 @@ function _handleAuthExpiry() {
 }
 
 let currentUser = null;
+let languageSavePending = false;
 const waterTracker = createWaterTracker({ apiBase: API_BASE, authFetch, getUser: () => currentUser, enablePush: () => enableDoseBuddyPush(), openModal, closeModal });
 let logs = [];
 let medsCache = [];
@@ -839,6 +841,9 @@ function showToast(message, type = "success", duration = 3000) {
 
 document.addEventListener("DOMContentLoaded", () => {
     currentUser = loadFromLS(LS_CURRENT_USER_KEY, null);
+    if (currentUser && !currentUser.languageSyncAvailable) currentUser.language = initialLanguage();
+    setupLanguageControls();
+    setLanguage(currentUser?.languageSyncAvailable ? currentUser.language : initialLanguage()).catch(() => {});
 
     // ── JWT session guard ────────────────────────────────────────────────────
     // A returning user is only considered authenticated if we also have a valid
@@ -2167,6 +2172,8 @@ function completeLoginFromResponse(user) {
     }
 
     currentUser = user;
+    currentUser.language = user.languageSyncAvailable ? user.language : initialLanguage();
+    setLanguage(currentUser.language).catch(() => {});
     clearCachedUserData();
     resetAiConversationForSession();
     loadAiConversationLocally();
@@ -2198,6 +2205,7 @@ async function activateDashboardAfterTimeZoneSync(userId) {
     // The signed-in profile already carries the last saved zone. Render from it
     // immediately; a slow zone/profile request must not hold the whole app.
     const initialZone = currentUser?.timeZone;
+    const initialLanguageCode = currentUser?.language;
     const dashboard = switchView("dashboard-view");
     const zoneSync = syncBrowserTimeZone();
     const profileRequest = fetchFullProfile(userId);
@@ -2208,8 +2216,12 @@ async function activateDashboardAfterTimeZoneSync(userId) {
     const profile = await profileRequest;
     if (!profile || !currentUser || String(currentUser.id) !== String(userId)) return;
     const syncedZone = currentUser.timeZone !== initialZone ? currentUser.timeZone : null;
+    const locallyChangedLanguage = languageSavePending || currentUser.language !== initialLanguageCode
+        ? currentUser.language : null;
     currentUser = { ...currentUser, ...profile,
-        timeZone: syncedZone || profile.timeZone || currentUser.timeZone };
+        timeZone: syncedZone || profile.timeZone || currentUser.timeZone,
+        language: locallyChangedLanguage || (profile.languageSyncAvailable ? profile.language : initialLanguage()) || "en" };
+    setLanguage(currentUser.language).catch(() => {});
     saveToLS(LS_CURRENT_USER_KEY, currentUser);
     updateUserMenuInfo();
     updateProfileDropdown();
@@ -11196,6 +11208,72 @@ let profileFormBaseline = "";
 function profileFormSnapshot() {
     return JSON.stringify(profileFormFields.map(id => document.getElementById(id)?.value ?? ""));
 }
+function setupLanguageControls() {
+    const authSelect = document.getElementById("auth-language");
+    const profileSelect = document.getElementById("language-select");
+    const search = document.getElementById("language-search");
+    const status = document.getElementById("language-save-status");
+    const optionLabel = language => `${language.nativeName} (${language.name})`;
+    const populate = (select, query = "") => {
+        if (!select) return;
+        const chosen = getLanguage();
+        select.replaceChildren(...languages.filter(language =>
+            `${language.nativeName} ${language.name} ${language.code}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()) || language.code === chosen
+        ).map(language => new Option(optionLabel(language), language.code)));
+        select.value = chosen;
+    };
+    populate(authSelect);
+    populate(profileSelect);
+    search?.addEventListener("input", () => populate(profileSelect, search.value.trim()));
+    document.addEventListener("dosebuddy:languagechange", () => {
+        populate(authSelect);
+        populate(profileSelect, search?.value.trim());
+    });
+    authSelect?.addEventListener("change", () => setLanguage(authSelect.value).catch(() => {}));
+    profileSelect?.addEventListener("change", async () => {
+        if (!currentUser) return;
+        const previous = getLanguage();
+        const selected = profileSelect.value;
+        if (!currentUser.languageSyncAvailable) {
+            await setLanguage(selected);
+            currentUser.language = selected;
+            saveToLS(LS_CURRENT_USER_KEY, currentUser);
+            if (status) status.textContent = translate("profile.deviceOnly");
+            return;
+        }
+        languageSavePending = true;
+        profileSelect.disabled = true;
+        await setLanguage(selected);
+        if (status) status.textContent = "Saving language preference...";
+        try {
+            const response = await authFetch(`${API_BASE}/user/language`, {
+                method: "PUT", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ language: selected })
+            });
+            if (!response.ok) {
+                const result = await response.json().catch(() => ({}));
+                if (response.status === 503) {
+                    currentUser.languageSyncAvailable = false;
+                    currentUser.language = selected;
+                    saveToLS(LS_CURRENT_USER_KEY, currentUser);
+                    if (status) status.textContent = translate("profile.deviceOnly");
+                    return;
+                }
+                throw new Error(result.message || "Could not save language preference.");
+            }
+            currentUser.language = selected;
+            _profileFetchedAt = Date.now();
+            saveToLS(LS_CURRENT_USER_KEY, currentUser);
+            if (status) status.textContent = selected === "en" ? "Language saved." : translate("profile.englishFallback");
+        } catch (error) {
+            await setLanguage(previous);
+            if (status) status.textContent = error.message;
+        } finally {
+            languageSavePending = false;
+            profileSelect.disabled = false;
+        }
+    });
+}
 function profileFormIsDirty() {
     return Boolean(profileFormBaseline && profileFormSnapshot() !== profileFormBaseline);
 }
@@ -11258,6 +11336,8 @@ async function openProfileSettingsModal() {
 
     // Step 1 — show immediately from cached currentUser (zero latency)
     _populateProfileForm(currentUser);
+    document.getElementById("language-search").value = "";
+    document.getElementById("language-save-status").textContent = "";
     openModal("modal-profile");
 
     if (Date.now() - _profileFetchedAt < 60000) return;
@@ -11270,7 +11350,9 @@ async function openProfileSettingsModal() {
         const profile = await res.json();
         _profileFetchedAt = Date.now();
 
-        currentUser = { ...currentUser, ...profile };
+        currentUser = { ...currentUser, ...profile,
+            language: languageSavePending ? currentUser.language : profile.languageSyncAvailable ? profile.language : initialLanguage() };
+        if (!languageSavePending) setLanguage(currentUser.language).catch(() => {});
         saveToLS(LS_CURRENT_USER_KEY, currentUser);
 
         // Only update the form if the modal is still open

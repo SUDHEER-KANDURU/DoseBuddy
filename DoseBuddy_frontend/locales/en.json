@@ -1,0 +1,11 @@
+{
+  "global": {
+    "dashboard": "Dashboard", "addMedicine": "Add Medicine", "analytics": "Analytics & Reports", "history": "History", "bmi": "BMI Calculator", "vitals": "Vitals Log", "hospitals": "Nearby Hospitals", "assistant": "AI Assistant", "profile": "Profile Settings", "notifications": "Notification Preferences", "careSafety": "Care & Safety", "logout": "Logout", "cancel": "Cancel", "save": "Save Changes", "close": "Close", "patient": "Patient", "caregiver": "Caregiver"
+  },
+  "profile": {
+    "subtitle": "Manage your personal information", "personal": "Personal Information", "fullName": "Full Name", "email": "Account email (read only)", "emailHelp": "Your sign-in email cannot be changed in this form.", "phone": "Phone Number", "dob": "Date of Birth", "gender": "Gender", "emergency": "Emergency Contact", "optional": "(optional)", "language": "Language", "languageHelp": "Available translations are incomplete. Medical and safety instructions remain in English until reviewed.", "authLanguageNote": "Draft translations. Medical text remains in English.", "searchLanguage": "Search languages", "englishFallback": "English text will be shown where a translation is missing.", "deviceOnly": "Saved on this device. Account sync requires a database update.", "translationPending": "Translation pending", "draftTranslation": "Draft translation", "saving": "Saving...", "saved": "Profile updated successfully!"
+  },
+  "auth": { "welcome": "Welcome back!", "signIn": "Sign In", "signUp": "Sign Up", "email": "Email Address", "password": "Password", "forgot": "Forgot password?", "google": "Sign in with Google" },
+  "dashboard": { "todayMedicines": "Today's Medicines", "totalMedicines": "Total Medicines", "takenToday": "Taken Today", "pending": "Pending", "adherence": "Adherence", "weeklyAdherence": "Weekly Adherence", "currentStreak": "Current Streak" },
+  "common": { "items": { "one": "{count} item", "other": "{count} items" } }
+}

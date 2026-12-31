@@ -1,0 +1,12 @@
+[
+  { "code": "en", "locale": "en-IN", "name": "English", "nativeName": "English", "direction": "ltr", "status": "source" },
+  { "code": "bn", "locale": "bn-IN", "name": "Bengali", "nativeName": "বাংলা", "direction": "ltr", "status": "draft" },
+  { "code": "gu", "locale": "gu-IN", "name": "Gujarati", "nativeName": "ગુજરાતી", "direction": "ltr", "status": "draft" },
+  { "code": "hi", "locale": "hi-IN", "name": "Hindi", "nativeName": "हिन्दी", "direction": "ltr", "status": "draft" },
+  { "code": "kn", "locale": "kn-IN", "name": "Kannada", "nativeName": "ಕನ್ನಡ", "direction": "ltr", "status": "draft" },
+  { "code": "ml", "locale": "ml-IN", "name": "Malayalam", "nativeName": "മലയാളം", "direction": "ltr", "status": "draft" },
+  { "code": "mr", "locale": "mr-IN", "name": "Marathi", "nativeName": "मराठी", "direction": "ltr", "status": "draft" },
+  { "code": "ta", "locale": "ta-IN", "name": "Tamil", "nativeName": "தமிழ்", "direction": "ltr", "status": "draft" },
+  { "code": "te", "locale": "te-IN", "name": "Telugu", "nativeName": "తెలుగు", "direction": "ltr", "status": "draft" },
+  { "code": "ur", "locale": "ur-Arab-IN", "name": "Urdu", "nativeName": "اردو", "direction": "rtl", "status": "draft" }
+]

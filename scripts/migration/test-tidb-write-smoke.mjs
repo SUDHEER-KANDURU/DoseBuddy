@@ -11,7 +11,7 @@ const user = '2bXkmDryt4wPNNP.root';
 const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
 const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
 const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
-const schemaHash = '80771C14B8F64FB971B98464FD601A2ED1A344A73C1830B29523D8D5C5CF159D';
+const schemaHash = 'DFC3EB183F78E603FD0D330417D34FCB171813CC6833454F8F061B4FF954E773';
 let stage = 'preflight';
 let step = 'start';
 let native;
@@ -46,7 +46,7 @@ try {
   assert.match(String(identity.version), /TiDB/i);
   assert.equal(native.connection.stream?.encrypted, true);
   assert.equal(native.connection.stream?.authorized, true);
-  assert.ok([32, 33].includes(Number(baseline.n)), 'Expected the pre-migration or post-migration production table inventory');
+  assert.equal(Number(baseline.n), 36, 'Expected the production table inventory after the emergency assistance migration');
   console.log(`TIDB_WRITE_PREFLIGHT_PASS target=dosebuddy tables=${Number(baseline.n)} tls=verified`);
 
   stage = 'disposable_schema';
@@ -137,6 +137,28 @@ try {
     WHERE user_id=? AND subscription_id=? AND local_date=? AND local_time=?`, legacyWaterIdentity);
   assert.equal(Number(dispatchIdentityCount.n), 1, 'duplicate dispatch must not create another row');
   console.log('TIDB_WATER_RELIABILITY_MIGRATION_PASS columns=5 index=(outcome,next_attempt_at) legacy_rows=preserved duplicate_identity=rejected');
+
+  stage = 'account_language_migration';
+  step = 'legacy_shape';
+  const [[legacyAccountBefore]] = await native.query('SELECT id,email FROM users WHERE id=?', [waterUserId]);
+  await native.query('ALTER TABLE users DROP COLUMN language_code');
+  step = 'apply';
+  const languageMigration = readFileSync(new URL('./account-language.sql', import.meta.url), 'utf8')
+    .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+  assert.deepEqual(languageMigration, ["ALTER TABLE users ADD COLUMN language_code VARCHAR(16) NOT NULL DEFAULT 'en'"]);
+  await native.query(languageMigration[0]);
+  step = 'verify';
+  const [[languageColumn]] = await native.query(`SELECT column_type,is_nullable,column_default
+    FROM information_schema.columns WHERE table_schema=DATABASE()
+      AND table_name='users' AND column_name='language_code'`);
+  assert.equal(languageColumn.column_type, 'varchar(16)');
+  assert.equal(languageColumn.is_nullable, 'NO');
+  assert.equal(languageColumn.column_default, 'en');
+  const [[legacyAccountAfter]] = await native.query('SELECT id,email,language_code FROM users WHERE id=?', [waterUserId]);
+  assert.equal(legacyAccountAfter.id, legacyAccountBefore.id);
+  assert.equal(legacyAccountAfter.email, legacyAccountBefore.email);
+  assert.equal(legacyAccountAfter.language_code, 'en');
+  console.log('TIDB_ACCOUNT_LANGUAGE_MIGRATION_PASS column=language_code legacy_account=preserved default=en');
 
   stage = 'in_app_notification_migration';
   step = 'legacy_shape';

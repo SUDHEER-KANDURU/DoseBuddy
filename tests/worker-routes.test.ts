@@ -20,6 +20,7 @@ class RouteDbAdapter {
   medication = { id: 7, user_id: 1, name: "Current med", dosage: "5mg", instructions: null, start_date: "2026-01-01", end_date: "2026-12-31", active: 1, schedule_version: 3 };
   failMedicationInsert?: Error;
   failTimeZoneUpdate?: Error;
+  missingLanguageColumn = false;
   failIntakeLogInsert?: Error;
   medicationInsertFailures = 0;
   commits = 0;
@@ -49,6 +50,11 @@ class RouteDbAdapter {
     this.calls.push([statement, values]);
     if (statement.startsWith("INSERT INTO medications") && this.failMedicationInsert && this.medicationInsertFailures++ === 0) throw this.failMedicationInsert;
     if (statement.startsWith("UPDATE users SET time_zone") && this.failTimeZoneUpdate) throw this.failTimeZoneUpdate;
+    if (statement.startsWith("UPDATE users SET language_code=")) {
+      if (this.missingLanguageColumn) throw Object.assign(new Error("Unknown column 'language_code'"), { code: "ER_BAD_FIELD_ERROR" });
+      this.actor.language_code = values[0];
+      return [{ affectedRows: 1 }, undefined];
+    }
     if (statement.startsWith("INSERT INTO intake_logs") && this.failIntakeLogInsert) throw this.failIntakeLogInsert;
     if (statement.includes("FROM users WHERE email=?")) {
       const user = String(values[0]) === caregiver.email ? caregiver : this.actor;
@@ -168,6 +174,37 @@ test("auth routes execute their existing response contracts", async () => {
   }), env(db));
   assert.equal(refresh.status, 200);
   assert.ok((await refresh.json() as any).accessToken);
+});
+
+test("language preference validates the registry and follows the account across sessions", async () => {
+  const db = new RouteDbAdapter();
+  db.actor = { ...patient };
+  const first = await login(db);
+  assert.equal(first.language, 'en');
+  assert.equal(first.languageSyncAvailable, false);
+  const invalid = await worker.fetch(authorized('/api/user/language', first.accessToken, 'PUT', { language: 'zz' }), env(db));
+  assert.equal(invalid.status, 400);
+  assert.equal(db.actor.language_code, undefined);
+  const saved = await worker.fetch(authorized('/api/user/language', first.accessToken, 'PUT', { language: 'ta' }), env(db));
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json() as any).language, 'ta');
+  const second = await login(db);
+  assert.equal(second.language, 'ta');
+  assert.equal(second.languageSyncAvailable, true);
+  const profile = await worker.fetch(authorized('/api/user/profile/1', second.accessToken), env(db));
+  assert.equal((await profile.json() as any).language, 'ta');
+  assert.equal(db.calls.filter(([statement]) => statement.startsWith('UPDATE users SET language_code=')).length, 1);
+});
+
+test("language selection reports an unapplied migration without changing the account", async () => {
+  const db = new RouteDbAdapter();
+  db.actor = { ...patient };
+  db.missingLanguageColumn = true;
+  const session = await login(db);
+  const response = await worker.fetch(authorized('/api/user/language', session.accessToken, 'PUT', { language: 'ur' }), env(db));
+  assert.equal(response.status, 503);
+  assert.equal(db.actor.language_code, undefined);
+  assert.match((await response.json() as any).message, /migration/);
 });
 
 test("refresh keeps a fixed 30-day login window", async () => {

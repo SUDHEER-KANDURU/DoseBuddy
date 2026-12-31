@@ -19,6 +19,12 @@ import { consumeOtp, createRegistrationTicket, issueOtp, normalizedEmail, record
 import { emailProviderReady, selectedEmailProvider, sendEmail } from "./email-provider.ts";
 import { MailDeliveryError } from "./gmail-smtp.ts";
 import { DEFAULT_WATER_GOAL_ML, WATER_DEFAULT_CADENCE_MINUTES, WATER_NEW_SEND_GRACE_MS, waterAmount, waterGoal, waterLocalDate, waterNextReminderAt, waterReminderSlot, validWaterTime } from "./water-tracker.ts";
+import languages from "../shared/languages.json" with { type: "json" };
+
+const LANGUAGE_CODES = new Set(languages.map(language => language.code));
+function accountLanguage(value: unknown): string {
+  return typeof value === "string" && LANGUAGE_CODES.has(value) ? value : "en";
+}
 
 export interface Env extends AuthConfig {
   DATABASE_URL: string;
@@ -607,6 +613,8 @@ async function loginBody(env: Env, user: User, sessionStartedAt = Math.floor(Dat
     emergencyContact: user.emergency_contact,
     acceptedTerms: Boolean(user.accepted_terms),
     timeZone: user.time_zone ?? null,
+    language: accountLanguage(user.language_code),
+    languageSyncAvailable: Object.hasOwn(user, "language_code"),
     accessToken: await jwt(env, { ...base, role: user.role, type: "access", exp: accessExpiresAt }),
     refreshToken: await jwt(env, { ...base, type: "refresh", exp: sessionEndsAt }),
     expiresIn: accessExpiresAt - now
@@ -6652,6 +6660,19 @@ const worker = {
       }
 
       // ── User Profile & Security ─────────────────────────────────────────
+      if (path === "/api/user/language" && request.method === "PUT") {
+        const { body } = await requestBody(request);
+        if (typeof body.language !== "string" || !LANGUAGE_CODES.has(body.language))
+          return json({ message: "Unsupported language" }, 400);
+        try {
+          await query(env, "UPDATE users SET language_code=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?", [body.language, actor.id]);
+        } catch (error) {
+          if (error && typeof error === "object" && "code" in error && error.code === "ER_BAD_FIELD_ERROR")
+            return json({ message: "Language preference is not available until the database migration is applied." }, 503);
+          throw error;
+        }
+        return json({ language: body.language });
+      }
       const profile = path.match(/^\/api\/user\/profile\/(\d+)$/);
       if (profile) {
         const target = await getUser(env, Number(profile[1]));
@@ -6660,7 +6681,7 @@ const worker = {
         if (request.method === "GET") {
           const { password_hash, ...safe } = target;
           const dobStr = safe.dob ? safeIsoDate(safe.dob) : null;
-          return json({ ...safe, dob: dobStr, patientEmail: target.patient_email, emergencyContact: target.emergency_contact, acceptedTerms: Boolean(target.accepted_terms), timeZone: target.time_zone ?? null });
+          return json({ ...safe, dob: dobStr, patientEmail: target.patient_email, emergencyContact: target.emergency_contact, acceptedTerms: Boolean(target.accepted_terms), timeZone: target.time_zone ?? null, language: accountLanguage(target.language_code), languageSyncAvailable: Object.hasOwn(target, "language_code") });
         }
         if (request.method === "PUT") {
           const { body: b } = await requestBody(request);
@@ -6672,7 +6693,7 @@ const worker = {
           );
           const { password_hash, ...safe } = (await getUser(env, target.id))!;
           const dobStr = safe.dob ? safeIsoDate(safe.dob) : null;
-          return json({ ...safe, dob: dobStr, patientEmail: safe.patient_email, emergencyContact: safe.emergency_contact, acceptedTerms: Boolean(safe.accepted_terms), timeZone: safe.time_zone ?? null });
+          return json({ ...safe, dob: dobStr, patientEmail: safe.patient_email, emergencyContact: safe.emergency_contact, acceptedTerms: Boolean(safe.accepted_terms), timeZone: safe.time_zone ?? null, language: accountLanguage(safe.language_code), languageSyncAvailable: Object.hasOwn(safe, "language_code") });
         }
       }
 

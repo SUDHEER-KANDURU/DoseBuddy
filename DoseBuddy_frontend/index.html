@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
-    <link rel="stylesheet" href="app.min.css?v=4d9a29b43b03">
+    <link rel="stylesheet" href="app.min.css?v=5b697665fb13">
 </head>
 <body>
 
@@ -173,8 +173,10 @@
 
         <!-- ── Right Authentication Panel ───────────────────────── -->
         <div class="auth-card">
+            <div class="auth-language-control"><label for="auth-language" data-i18n="profile.language">Language</label><select id="auth-language" aria-label="Language"></select></div>
+            <small class="auth-language-note" data-i18n="profile.authLanguageNote">Draft translations. Medical text remains in English.</small>
             <div id="login-header">
-                <h2 id="auth-title">Welcome back!</h2>
+                <h2 id="auth-title" data-i18n="auth.welcome">Welcome back!</h2>
                 <p class="auth-subtitle">Sign in to continue your health journey.</p>
             </div>
             <div id="signup-header" style="display:none;">
@@ -209,7 +211,7 @@
 
             <form id="login-form">
                 <div class="form-group">
-                    <label for="auth-email">Email Address</label>
+                    <label for="auth-email" data-i18n="auth.email">Email Address</label>
                     <div class="input-icon-wrap">
                         <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                         <input type="email" id="auth-email" placeholder="Enter your email" autocomplete="email">
@@ -219,8 +221,8 @@
 
                 <div class="form-group">
                     <div class="auth-label-row">
-                        <label for="auth-password">Password</label>
-                        <button type="button" class="auth-link-btn" id="forgot-password-btn">Forgot password?</button>
+                        <label for="auth-password" data-i18n="auth.password">Password</label>
+                        <button type="button" class="auth-link-btn" id="forgot-password-btn" data-i18n="auth.forgot">Forgot password?</button>
                     </div>
                     <div class="input-icon-wrap">
                         <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
@@ -233,9 +235,9 @@
                 </div>
 
                 <button type="submit" class="primary-btn full-width auth-submit-btn" id="auth-submit-btn">
-                    Sign In
+                    <span data-i18n="auth.signIn">Sign In</span>
                 </button>
-                <p class="small-text center-text auth-switch-text">Don't have an account? <button type="button" class="auth-link-btn" id="go-signup-btn">Sign Up</button></p>
+                <p class="small-text center-text auth-switch-text">Don't have an account? <button type="button" class="auth-link-btn" id="go-signup-btn" data-i18n="auth.signUp">Sign Up</button></p>
                 <p class="error-text" id="auth-error"></p>
             </form>
 
@@ -782,54 +784,54 @@
     <aside id="user-menu" class="sidebar" role="complementary" aria-label="Main navigation" aria-hidden="true">
 
         <nav class="sidebar-nav" aria-label="Application pages">
-            <button class="nav-btn menu-link sidebar-link active" data-view="dashboard-view">
+            <button class="nav-btn menu-link sidebar-link active" data-view="dashboard-view" data-i18n-text-node="global.dashboard">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
                 </svg>
                 Dashboard
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="add-medicine-view">
+            <button class="nav-btn menu-link sidebar-link" data-view="add-medicine-view" data-i18n-text-node="global.addMedicine">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
                 </svg>
                 Add Medicine
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="reports-view">
+            <button class="nav-btn menu-link sidebar-link" data-view="reports-view" data-i18n-text-node="global.analytics">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
                 </svg>
                 Analytics &amp; Reports
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="history-view">
+            <button class="nav-btn menu-link sidebar-link" data-view="history-view" data-i18n-text-node="global.history">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
                 </svg>
                 History
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="bmi-view">
+            <button class="nav-btn menu-link sidebar-link" data-view="bmi-view" data-i18n-text-node="global.bmi">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
                 </svg>
                 BMI Calculator
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="vitals-view">
+            <button class="nav-btn menu-link sidebar-link" data-view="vitals-view" data-i18n-text-node="global.vitals">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h2l2-7 3 14 3-10 2 3h6"/>
                 </svg>
                 Vitals Log
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="resources-view">
+            <button class="nav-btn menu-link sidebar-link" data-view="resources-view" data-i18n-text-node="global.hospitals">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s7-5.5 7-12a7 7 0 10-14 0c0 6.5 7 12 7 12zm0-9a3 3 0 100-6 3 3 0 000 6z"/></svg>
                 Nearby Hospitals
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="ai-view">
+            <button class="nav-btn menu-link sidebar-link" data-view="ai-view" data-i18n-text-node="global.assistant">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/>
                 </svg>
@@ -886,7 +888,7 @@
                         </svg>
                     </div>
                     <div class="stat-info">
-                        <p class="stat-label">Total Medicines</p>
+                        <p class="stat-label" data-i18n="dashboard.totalMedicines">Total Medicines</p>
                         <h2 class="stat-value" id="totalDoses">0</h2>
                     </div>
                 </div>
@@ -898,7 +900,7 @@
                         </svg>
                     </div>
                     <div class="stat-info">
-                        <p class="stat-label">Taken Today</p>
+                        <p class="stat-label" data-i18n="dashboard.takenToday">Taken Today</p>
                         <h2 class="stat-value" id="takenDoses">0</h2>
                     </div>
                 </div>
@@ -910,7 +912,7 @@
                         </svg>
                     </div>
                     <div class="stat-info">
-                        <p class="stat-label">Pending</p>
+                        <p class="stat-label" data-i18n="dashboard.pending">Pending</p>
                         <h2 class="stat-value" id="pendingDoses">0</h2>
                     </div>
                 </div>
@@ -922,7 +924,7 @@
                         </svg>
                     </div>
                     <div class="stat-info">
-                        <p class="stat-label">Adherence</p>
+                        <p class="stat-label" data-i18n="dashboard.adherence">Adherence</p>
                         <h2 class="stat-value" id="adherence">0%</h2>
                     </div>
                 </div>
@@ -932,7 +934,7 @@
                 <div class="card">
                     <div class="card-header">
                         <div>
-                            <h3 class="card-title">Today's Medicines</h3>
+                            <h3 class="card-title" data-i18n="dashboard.todayMedicines">Today's Medicines</h3>
                             <p class="card-subtitle">Your scheduled doses for today</p>
                         </div>
                         <span class="card-badge">Today</span>
@@ -962,7 +964,7 @@
                 <div class="card">
                     <div class="card-header">
                         <div>
-                            <h3 class="card-title">Weekly Adherence</h3>
+                            <h3 class="card-title" data-i18n="dashboard.weeklyAdherence">Weekly Adherence</h3>
                             <p class="card-subtitle">Doses taken in the last 7 days</p>
                         </div>
                         <span class="card-badge">7 Days</span>
@@ -2679,9 +2681,17 @@
 
 <div id="modal-profile" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-profile-title">
     <div class="modal-box">
-        <div class="modal-header"><div class="modal-header-icon blue-bg"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg></div><div><h3 class="modal-title" id="modal-profile-title">Profile Settings</h3><p class="modal-subtitle">Manage your personal information</p></div><button class="modal-close" data-modal="modal-profile" aria-label="Close">&times;</button></div>
+        <div class="modal-header"><div class="modal-header-icon blue-bg"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg></div><div><h3 class="modal-title" id="modal-profile-title" data-i18n="global.profile">Profile Settings</h3><p class="modal-subtitle" data-i18n="profile.subtitle">Manage your personal information</p></div><button class="modal-close" data-modal="modal-profile" aria-label="Close">&times;</button></div>
         <div class="modal-body">
             <div class="profile-avatar-row"><div class="profile-avatar-preview" id="profile-avatar-preview">U</div><div><p class="profile-avatar-name" id="profile-avatar-name">User</p><p class="profile-avatar-role" id="profile-avatar-role">Patient</p></div></div>
+            <div class="modal-section-label" data-i18n="profile.language">Language</div>
+            <div class="form-group language-settings">
+                <label for="language-search" data-i18n="profile.searchLanguage">Search languages</label>
+                <input id="language-search" type="search" autocomplete="off" data-i18n-placeholder="profile.searchLanguage" placeholder="Search languages">
+                <select id="language-select" aria-label="Language"></select>
+                <small id="language-coverage-note" data-i18n="profile.languageHelp">Available translations are incomplete. Medical and safety instructions remain in English until reviewed.</small>
+                <p id="language-save-status" role="status" aria-live="polite"></p>
+            </div>
             <div class="modal-section-label">Personal Information</div>
             <div class="modal-form-grid">
                 <div class="form-group"><label for="ps-name">Full Name</label><input type="text" id="ps-name" autocomplete="name" placeholder="Your full name"></div>
@@ -2927,7 +2937,7 @@
         apiBase: `${dosebuddyApiOrigin}/api`
     };
 </script>
-<script type="module" src="app.min.js?v=bb0ac863104a"></script>
+<script type="module" src="app.min.js?v=eeb580c07745"></script>
 
 <!-- ═══════════════════════════════════════════════════════
      PRESCRIPTION REVIEW MODAL

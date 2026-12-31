@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node --check DoseBuddy_frontend/app.js && tsc --noEmit && node scripts/build-frontend.mjs",
     "test:unit": "node --experimental-strip-types --test tests/*.test.ts",
+    "i18n:check": "node scripts/check-localization.mjs",
     "test:integration": "node --experimental-strip-types --test --test-concurrency=1 tests/integration/*.mysql.test.ts",
     "test:workerd": "powershell -ExecutionPolicy Bypass -File tests/run-web-push-runtime.ps1",
     "verify": "npm run build && npm run test:unit && npm run test:workerd && wrangler deploy --dry-run",

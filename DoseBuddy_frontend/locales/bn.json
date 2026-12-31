@@ -1,0 +1,5 @@
+{
+  "global": { "dashboard": "ড্যাশবোর্ড", "addMedicine": "ওষুধ যোগ করুন", "analytics": "বিশ্লেষণ ও রিপোর্ট", "history": "ইতিহাস", "bmi": "বিএমআই ক্যালকুলেটর", "vitals": "স্বাস্থ্য পরিমাপ", "hospitals": "কাছাকাছি হাসপাতাল", "assistant": "এআই সহায়ক", "profile": "প্রোফাইল সেটিংস", "notifications": "বিজ্ঞপ্তির সেটিংস", "careSafety": "যত্ন ও নিরাপত্তা", "logout": "লগ আউট", "cancel": "বাতিল", "save": "পরিবর্তন সংরক্ষণ করুন", "close": "বন্ধ করুন", "patient": "রোগী", "caregiver": "পরিচর্যাকারী" },
+  "profile": { "language": "ভাষা", "searchLanguage": "ভাষা খুঁজুন" },
+  "auth": { "welcome": "আবার স্বাগতম!", "signIn": "সাইন ইন", "signUp": "সাইন আপ", "email": "ইমেইল ঠিকানা", "password": "পাসওয়ার্ড", "forgot": "পাসওয়ার্ড ভুলে গেছেন?" }
+}

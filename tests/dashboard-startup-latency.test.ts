@@ -13,12 +13,12 @@ test("dashboard starts before slow time-zone and profile requests finish", async
   const zone = new Promise<void>(resolve => { releaseZone = resolve; });
   const calls: string[] = [];
   const context: any = {
-    currentUser: { id: 1, timeZone: "UTC" }, LS_CURRENT_USER_KEY: "user",
+    currentUser: { id: 1, timeZone: "UTC" }, languageSavePending: false, LS_CURRENT_USER_KEY: "user",
     switchView: async () => { calls.push("dashboard"); },
     syncBrowserTimeZone: async () => { calls.push("zone-start"); await zone; },
     fetchFullProfile: async () => { calls.push("profile-start"); return { name: "Test", timeZone: "UTC" }; },
     renderDashboard: async () => { calls.push("rerender"); },
-    saveToLS() {}, updateUserMenuInfo() {}, updateProfileDropdown() {}
+    saveToLS() {}, updateUserMenuInfo() {}, updateProfileDropdown() {}, setLanguage: async () => {}, initialLanguage: () => 'en'
   };
   runInNewContext(`${source.slice(start, end)} globalThis.activate = activateDashboardAfterTimeZoneSync;`, context);
   const activation = context.activate(1);

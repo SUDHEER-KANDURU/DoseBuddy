@@ -1,0 +1,5 @@
+{
+  "global": { "dashboard": "ڈیش بورڈ", "addMedicine": "دوا شامل کریں", "analytics": "تجزیے اور رپورٹس", "history": "تاریخ", "bmi": "بی ایم آئی کیلکولیٹر", "vitals": "صحت کی پیمائش کا ریکارڈ", "hospitals": "قریبی اسپتال", "assistant": "اے آئی معاون", "profile": "پروفائل کی ترتیبات", "notifications": "اطلاعات کی ترتیبات", "careSafety": "دیکھ بھال اور حفاظت", "logout": "لاگ آؤٹ", "cancel": "منسوخ کریں", "save": "تبدیلیاں محفوظ کریں", "close": "بند کریں", "patient": "مریض", "caregiver": "دیکھ بھال کرنے والا" },
+  "profile": { "language": "زبان", "searchLanguage": "زبان تلاش کریں" },
+  "auth": { "welcome": "واپس خوش آمدید!", "signIn": "سائن اِن", "signUp": "سائن اپ", "email": "ای میل پتہ", "password": "پاس ورڈ", "forgot": "پاس ورڈ بھول گئے؟" }
+}

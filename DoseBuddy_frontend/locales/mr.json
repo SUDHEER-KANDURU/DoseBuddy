@@ -1,0 +1,5 @@
+{
+  "global": { "dashboard": "डॅशबोर्ड", "addMedicine": "औषध जोडा", "analytics": "विश्लेषण आणि अहवाल", "history": "इतिहास", "bmi": "बीएमआय कॅल्क्युलेटर", "vitals": "आरोग्य मापन नोंद", "hospitals": "जवळची रुग्णालये", "assistant": "एआय सहाय्यक", "profile": "प्रोफाइल सेटिंग्ज", "notifications": "सूचना सेटिंग्ज", "careSafety": "काळजी आणि सुरक्षितता", "logout": "लॉग आउट", "cancel": "रद्द करा", "save": "बदल जतन करा", "close": "बंद करा", "patient": "रुग्ण", "caregiver": "काळजीवाहू" },
+  "profile": { "language": "भाषा", "searchLanguage": "भाषा शोधा" },
+  "auth": { "welcome": "पुन्हा स्वागत आहे!", "signIn": "साइन इन", "signUp": "साइन अप", "email": "ईमेल पत्ता", "password": "पासवर्ड", "forgot": "पासवर्ड विसरलात?" }
+}
