@@ -7,7 +7,7 @@ This feature is local code until the emergency schema migration and Worker relea
 1. Confirm the target is the intended TiDB `dosebuddy` database and a current recoverable snapshot exists.
 2. Run `test-emergency-local.ps1` against its disposable local MySQL schema.
 3. Run `test-tidb-write-smoke.ps1` against its random disposable TiDB schema. Confirm `TIDB_EMERGENCY_ASSISTANCE_MIGRATION_PASS`, `TIDB_WRITE_SMOKE_PASS`, and `TIDB_DISPOSABLE_WRITE_SCHEMA_REMOVED`.
-4. Review `database-migrations-emergency-assistance.sql`. Apply it once to the verified target before releasing the new Worker. It adds three tables and event columns, changes the event relationship foreign key to `SET NULL`, and marks existing single-caregiver events expired. It does not delete patient events.
+4. Review `database-migrations-emergency-assistance.sql`. From the repository root, run `& '.\scripts\migration\apply-emergency-assistance.ps1'` and enter the TiDB password only at its masked prompt. Confirm `TIDB_EMERGENCY_MIGRATION_PASS` before releasing the new Worker. The guarded script verifies the exact SQL, target, TLS, original row counts, new tables, columns, and foreign key. The migration adds three tables and event columns, changes the event relationship foreign key to `SET NULL`, and marks existing single-caregiver events expired. It does not delete patient events.
 5. Verify the new tables, nine event columns, foreign key rule, and preexisting event count. Then release the Worker and frontend together. Keep calling controls accessible if any provider fails.
 
 ## Controlled verification
