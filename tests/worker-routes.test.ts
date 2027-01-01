@@ -746,7 +746,9 @@ test("health report uses the persisted timezone for date boundaries and calculat
   const response = await worker.fetch(authorized(`/api/health-reports?from=${from}&to=${to}`, accessToken), env(db));
   assert.equal(response.status, 200);
   const report = await response.json() as any;
-  assert.equal(report.patientAge, 36);
+  const todayInPatientZone = dateOffsetInZone(0, "Asia/Kolkata");
+  const expectedAge = Number(todayInPatientZone.slice(0, 4)) - 1990 - (todayInPatientZone.slice(5) < "01-01" ? 1 : 0);
+  assert.equal(report.patientAge, expectedAge);
   assert.equal(report.todayTimeZone, new Intl.DateTimeFormat("en", { timeZone: "Asia/Kolkata" }).resolvedOptions().timeZone);
   assert.equal(report.todayDate, dateOffsetInZone(0, "Asia/Kolkata"));
   for (const table of ["vital_records", "bmi_records"]) {

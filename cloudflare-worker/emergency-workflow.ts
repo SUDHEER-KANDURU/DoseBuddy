@@ -230,7 +230,7 @@ export async function resolveEmergencyEvent(db: Db, eventId: string, patientId: 
 export async function respondToEmergency(db: Db, eventId: string, caregiverId: number, status: "ACKNOWLEDGED" | "RESPONDING") {
   const [event] = await db.query("SELECT e.id FROM emergency_events e JOIN caregiver_relationships r ON r.patient_id=e.user_id AND r.caregiver_user_id=? AND r.status='ACTIVE' AND r.patient_consent_at IS NOT NULL WHERE e.id=? AND e.status='ACTIVE' LIMIT 1", [caregiverId, eventId]);
   if (!event.length) return false;
-  await db.query("INSERT INTO emergency_caregiver_responses (event_id,caregiver_user_id,status) VALUES (?,?,?) ON DUPLICATE KEY UPDATE status=VALUES(status),updated_at=UTC_TIMESTAMP(3)", [eventId, caregiverId, status]);
+  await db.query("INSERT INTO emergency_caregiver_responses (event_id,caregiver_user_id,status) VALUES (?,?,?) ON DUPLICATE KEY UPDATE updated_at=IF(status=VALUES(status) OR status='RESPONDING',updated_at,UTC_TIMESTAMP(3)),status=IF(status='RESPONDING',status,VALUES(status))", [eventId, caregiverId, status]);
   return true;
 }
 

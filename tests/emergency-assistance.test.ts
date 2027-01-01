@@ -47,7 +47,7 @@ test("location arriving after alert dispatch updates the same event", async () =
   const code = app.slice(app.indexOf("async function sendEmergencyLocation("), app.indexOf("function emergencyPositionPoint("));
   const writes: string[] = [];
   const ctx = vm.createContext({ currentUser: { id: 1 }, emergencyAccountId: 1, emergencyPendingPosition: null,
-    activeEmergencyId: null, emergencyLastLocation: null, emergencyEl: () => ({ hidden: true }),
+    activeEmergencyId: null, emergencyLastLocation: null, emergencyLocationWritePending: false, emergencyPositionReceivedAt: 0, emergencyEl: () => ({ hidden: true }),
     emergencyPositionPoint: () => ({ latitude: 12.5, longitude: 77.6 }), emergencyStatus: () => {},
     discoverEmergencyHospitals: async () => {}, stopEmergencyLocationWatch: () => {},
     emergencyApi: async (path: string) => { writes.push(path); return { updated: true }; } });
@@ -59,6 +59,26 @@ test("location arriving after alert dispatch updates the same event", async () =
   vm.runInContext('activeEmergencyId = "event-one"', ctx);
   await vm.runInContext(`sendEmergencyLocation(${JSON.stringify(position)})`, ctx);
   assert.deepEqual(writes, ["events/event-one/location"]);
+});
+
+test("opening Emergency Help after refresh reuses an active event without a second alert", async () => {
+  const app = await readFile(new URL("app.js", frontend), "utf8");
+  const code = app.slice(app.indexOf("async function openEmergencyHelp("), app.indexOf("async function emergencyApi("));
+  const modal = { hidden: true };
+  const calls: string[] = [];
+  const ctx = vm.createContext({ currentUser: { id: 1, role: "PATIENT" }, document: { activeElement: { focus() {} } },
+    emergencyPreviousFocus: null, emergencyAccountId: 1, activeEmergencyId: null, emergencyRequestId: null,
+    emergencyLastLocation: null, emergencyPendingPosition: null, emergencyHospitalSearch: { key: "", at: 0 },
+    emergencyRefreshTimer: null, emergencyStartPromise: null,
+    emergencyEl: (id: string) => id === "emergency-help" ? modal : { hidden: true, focus() {}, replaceChildren() {} },
+    loadEmergencyCallingRegion: () => {}, loadPatientEmergencyEvents: () => {}, refreshEmergencyEvent: () => { calls.push("refresh"); },
+    emergencyApi: async (path: string) => { calls.push(path); return { events: [{ id: "existing-event", status: "ACTIVE" }] }; },
+    stopEmergencyLocationWatch: () => {}, clearInterval: () => {}, setInterval: () => 1, crypto: { randomUUID: () => "new-event" },
+    acquireEmergencyLocation: () => {}, emergencyStatus: () => {} });
+  vm.runInContext(code, ctx);
+  await vm.runInContext("openEmergencyHelp(null, true)", ctx);
+  assert.equal(vm.runInContext("activeEmergencyId", ctx), "existing-event");
+  assert.deepEqual(calls, ["events", "refresh", "refresh"]);
 });
 
 test("location permission denial leaves a clear status without blocking emergency actions", async () => {

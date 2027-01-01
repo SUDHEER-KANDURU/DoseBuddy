@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
-    <link rel="stylesheet" href="app.min.css?v=0b07481b36d8">
+    <link rel="stylesheet" href="app.min.css?v=815548d91aa1">
 </head>
 <body>
 
@@ -829,6 +829,16 @@
                 AI Assistant
             </button>
 
+            <button class="nav-btn menu-link sidebar-link" data-view="caregiver-chat-view" type="button">
+                <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 11h9m-9 3h6"/></svg>
+                <span id="caregiver-chat-nav-label">Caregiver Chat</span><span id="caregiver-chat-badge" class="caregiver-chat-badge" hidden></span>
+            </button>
+
+            <button type="button" class="sidebar-link emergency-help-trigger" data-emergency-open>
+                <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3 2.5 20h19L12 3Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v5m0 3h.01"/></svg>
+                Emergency Help
+            </button>
+
         </nav>
 
         <div class="sidebar-footer">
@@ -842,7 +852,6 @@
                 </span>
             </button>
 
-            <button type="button" class="sidebar-link emergency-help-trigger" data-emergency-open>Emergency Help</button>
             <button id="menu-logout-btn" class="sidebar-link logout-btn">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
@@ -871,6 +880,7 @@
                 </div>
             </div>
             <aside id="refill-dock" class="refill-dock" hidden aria-live="polite"></aside>
+            <button id="caregiver-chat-dashboard" class="caregiver-chat-entry" type="button"><span class="caregiver-chat-entry-icon" aria-hidden="true">✉</span><span><strong id="caregiver-chat-dashboard-title">Caregiver Chat</strong><small>Messages with your linked caregiver or patient</small></span><span id="caregiver-chat-dashboard-badge" class="caregiver-chat-badge" hidden></span><span aria-hidden="true">→</span></button>
             <div class="stats-row">
                 <div class="stat-card stat-blue">
                     <div class="stat-icon-wrap blue-bg">
@@ -2323,6 +2333,11 @@
             <p class="urgent-help-note"><strong>Immediate danger?</strong> Call your local emergency services now. DoseBuddy and its AI are not emergency services.</p>
         </section>
 
+        <section id="caregiver-chat-view" class="view app-view" aria-labelledby="caregiver-chat-title">
+            <div class="page-header"><div><h1 id="caregiver-chat-title" class="page-title">Caregiver Chat</h1><p class="page-subtitle">Private messages with your linked care partner</p></div></div>
+            <div class="caregiver-chat-shell card"><div id="caregiver-chat-threads" class="caregiver-chat-threads" hidden></div><div class="caregiver-chat-conversation"><header class="caregiver-chat-header"><strong id="caregiver-chat-peer">Loading conversation…</strong><span id="caregiver-chat-state" role="status" aria-live="polite"></span></header><button id="caregiver-chat-older" class="caregiver-chat-older" type="button" hidden>Load older messages</button><div id="caregiver-chat-messages" class="caregiver-chat-messages" role="log" aria-label="Conversation messages" aria-live="polite"></div><form id="caregiver-chat-form" class="caregiver-chat-form"><label class="sr-only" for="caregiver-chat-input">Message</label><textarea id="caregiver-chat-input" maxlength="2000" rows="2" placeholder="Write a message" required></textarea><button id="caregiver-chat-send" class="primary-btn" type="submit">Send</button></form></div></div>
+        </section>
+
         <section id="ai-view" class="view app-view">
 
             <div class="page-header ai-page-header">
@@ -2937,7 +2952,7 @@
         apiBase: `${dosebuddyApiOrigin}/api`
     };
 </script>
-<script type="module" src="app.min.js?v=b121c2829d53"></script>
+<script type="module" src="app.min.js?v=b2779bc92286"></script>
 
 <!-- ═══════════════════════════════════════════════════════
      PRESCRIPTION REVIEW MODAL
@@ -3029,18 +3044,17 @@
         <p><strong>Possible medical emergency?</strong> Contact emergency services immediately. Do not wait for DoseBuddy or a caregiver alert.</p>
         <div class="emergency-call-actions"><a id="emergency-call-services" href="#" hidden>Call emergency services</a><a id="emergency-call-ambulance" href="#" hidden>Call ambulance</a></div>
         <p id="emergency-call-note" role="status">Finding the local emergency number. If no call button appears, use your local emergency number. A desktop browser may not be able to place a call.</p>
-        <section id="emergency-patient-panel"><h3>Caregiver alerts</h3><p>Emergency Help contacts approved caregivers automatically when you open it. Available location is shared when enabled in emergency setup and allowed by your browser. Call emergency services directly if you need urgent help.</p><div id="emergency-patient-events"></div>
-            <p id="emergency-alert-status" role="status" aria-live="polite"></p><div id="emergency-delivery-list"></div>
-            <h3>Current location</h3><p id="emergency-location-status" role="status">Location has not been requested.</p>
-            <button type="button" id="emergency-location-retry">Retry location</button><details><summary>Add a location description</summary><label for="emergency-location-note">Location description</label><input id="emergency-location-note" maxlength="160" placeholder="Building and floor"><button type="button" id="emergency-location-save">Share description</button></details>
+        <section id="emergency-patient-panel"><div id="emergency-patient-events"></div>
+            <p id="emergency-alert-status" role="status" aria-live="polite"></p><button type="button" class="caregiver-chat-entry emergency-chat-entry" data-chat-open><span class="caregiver-chat-entry-icon" aria-hidden="true">✉</span><span><strong>Caregiver Chat</strong><small>Message your linked caregiver</small></span><span aria-hidden="true">→</span></button>
+            <h3>Current location</h3><p id="emergency-location-status" role="status">Getting your location…</p>
             <p id="emergency-sharing-status"></p><button type="button" id="emergency-stop-sharing" hidden>Stop sharing location</button><button type="button" id="emergency-resolve" hidden>Resolve event</button>
 
         </section>
         <section id="emergency-caregiver-panel" hidden><h3>Linked patient emergencies</h3><div id="emergency-caregiver-events"></div>
             <div id="emergency-caregiver-detail" hidden><p id="emergency-caregiver-summary"></p><p id="emergency-caregiver-location"></p>
                 <div id="emergency-caregiver-map"></div><a id="emergency-caregiver-directions" target="_blank" rel="noopener noreferrer" hidden>Open directions</a>
-                <a id="emergency-call-patient" hidden>Call patient</a><button type="button" id="emergency-acknowledge">Acknowledge</button><button type="button" id="emergency-responding">I am responding</button>
-                <p id="emergency-caregiver-profile"></p>
+                <a id="emergency-call-patient" hidden>Call patient</a><button type="button" id="emergency-acknowledge">Acknowledge</button><button type="button" id="emergency-responding">I am responding</button><p id="emergency-caregiver-action-status" role="status" aria-live="polite"></p><button type="button" class="caregiver-chat-entry emergency-chat-entry" data-chat-open><span class="caregiver-chat-entry-icon" aria-hidden="true">✉</span><span><strong>Patient Chat</strong><small>Message this patient</small></span><span aria-hidden="true">→</span></button>
+                <details class="emergency-medical-profile"><summary>Patient medical profile</summary><p id="emergency-caregiver-profile"></p></details>
             </div>
         </section>
         <section><h3>Nearby hospitals</h3><p id="emergency-hospital-status">Finding nearby hospitals from your current location…</p><div id="emergency-hospital-results"></div><button type="button" id="emergency-hospital-fallback" hidden>Search hospitals by city</button></section>

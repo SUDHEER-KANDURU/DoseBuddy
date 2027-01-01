@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createConnection } from "mysql2/promise";
 import { disposableMysqlConfig, disposableMysqlUrl } from "./safe-db.ts";
 import { dispatchEmergency, saveEmergencySettings } from "../../cloudflare-worker/emergency-sharing.ts";
-import { createEmergencyEvent, dispatchEmergencyEvent, emergencyEventForActor, updateEmergencyLocation, stopEmergencySharing } from "../../cloudflare-worker/emergency-workflow.ts";
+import { createEmergencyEvent, dispatchEmergencyEvent, emergencyEventForActor, updateEmergencyLocation, stopEmergencySharing, respondToEmergency } from "../../cloudflare-worker/emergency-workflow.ts";
 import { applyEmergencyLocationAccuracy } from "../../scripts/migration/emergency-location-accuracy.mjs";
 
 const url = disposableMysqlUrl();
@@ -97,7 +97,13 @@ test("emergency migration is repeatable and existing users remain opted out", { 
     assert.equal(await updateEmergencyLocation(db as any, manual.event.id, 1, { latitude: 12.5, longitude: 77.6, accuracyMeters: 28 }), true);
     assert.equal(Number((await emergencyEventForActor(db as any, manual.event.id, 3)).latitude), 12.5);
     assert.equal(Number((await emergencyEventForActor(db as any, manual.event.id, 3)).accuracyMeters), 28);
+    assert.equal(await respondToEmergency(db as any, manual.event.id, 2, "ACKNOWLEDGED"), true);
+    assert.equal((await emergencyEventForActor(db as any, manual.event.id, 1)).delivery.find((row: any) => Number(row.caregiverId) === 2).responseStatus, "ACKNOWLEDGED");
+    assert.equal(await respondToEmergency(db as any, manual.event.id, 2, "RESPONDING"), true);
+    assert.equal(await respondToEmergency(db as any, manual.event.id, 2, "ACKNOWLEDGED"), true);
+    assert.equal((await emergencyEventForActor(db as any, manual.event.id, 1)).delivery.find((row: any) => Number(row.caregiverId) === 2).responseStatus, "RESPONDING", "a later acknowledge cannot downgrade a response");
     await db.query("UPDATE caregiver_relationships SET status='REVOKED' WHERE patient_id=1 AND caregiver_user_id=3");
+    assert.equal(await respondToEmergency(db as any, manual.event.id, 3, "ACKNOWLEDGED"), false);
     assert.equal(await emergencyEventForActor(db as any, manual.event.id, 3), null);
     assert.equal(await stopEmergencySharing(db as any, manual.event.id, 1), true);
     assert.equal((await emergencyEventForActor(db as any, manual.event.id, 1)).latitude, null);

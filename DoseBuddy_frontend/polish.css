@@ -215,6 +215,35 @@ body.dark-mode .emergency-call-actions a, body.dark-mode .emergency-help-trigger
 .emergency-help a[hidden] { display: none; }
 .emergency-help [hidden] { display: none !important; }
 .emergency-help-trigger { cursor: pointer; }
+.caregiver-chat-entry { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin: 12px 0; border: 1px solid var(--border-color,#777); border-radius: 14px; background: var(--bg-primary,#fff); color: var(--text-primary,#222); text-align: start; cursor: pointer; }
+.caregiver-chat-entry span:nth-child(2) { flex: 1; display: grid; gap: 3px; }
+.caregiver-chat-entry small { color: var(--text-secondary,#777); font-size: .875rem; }
+.caregiver-chat-entry-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: rgba(0,190,190,.14); color: var(--primary-color,#00aaaa); font-size: 1.25rem; }
+.caregiver-chat-badge { min-width: 22px; min-height: 22px; padding: 2px 6px; border-radius: 20px; color: white; background: #c24142; font-size: .75rem; text-align: center; }
+.caregiver-chat-badge[hidden] { display: none; }
+.caregiver-chat-shell { padding: 0; overflow: hidden; max-width: 900px; margin: 0 auto; display: flex; min-height: 440px; }
+.caregiver-chat-threads { width: 210px; border-right: 1px solid var(--border-color,#777); padding: 10px; }
+.caregiver-chat-threads[hidden] { display: none; }
+.caregiver-chat-thread { display: block; width: 100%; padding: 12px; margin-bottom: 5px; text-align: start; border-radius: 10px; background: transparent; color: inherit; border: 1px solid transparent; cursor: pointer; }
+.caregiver-chat-thread[aria-current="true"] { border-color: var(--primary-color,#00aaaa); background: rgba(0,190,190,.12); }
+.caregiver-chat-conversation { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.caregiver-chat-header { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border-color,#777); }
+.caregiver-chat-header #caregiver-chat-state { color: var(--text-secondary,#777); font-size: .85rem; }
+.caregiver-chat-messages { flex: 1; min-height: 260px; max-height: min(55vh,540px); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.caregiver-chat-older { align-self: center; margin: 8px; padding: 6px 12px; border-radius: 9px; border: 1px solid var(--border-color,#777); background: transparent; color: inherit; cursor: pointer; }
+.caregiver-chat-older[hidden] { display: none; }
+.caregiver-chat-message { max-width: min(78%,520px); padding: 9px 12px; border-radius: 14px; background: var(--bg-secondary,#eee); overflow-wrap: anywhere; }
+.caregiver-chat-message.own { align-self: flex-end; background: rgba(0,190,190,.16); }
+.caregiver-chat-message.peer { align-self: flex-start; }
+.caregiver-chat-message p { margin: 0 0 4px; white-space: pre-wrap; }
+.caregiver-chat-message small { color: var(--text-secondary,#777); font-size: .75rem; }
+.caregiver-chat-message.failed small { color: #c24142; }
+.caregiver-chat-form { display: flex; gap: 8px; align-items: end; padding: 12px 16px; border-top: 1px solid var(--border-color,#777); }
+.caregiver-chat-form textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 100px; border-radius: 10px; padding: 10px; resize: vertical; }
+.caregiver-chat-form button { min-height: 44px; }
+.emergency-chat-entry { margin: 8px 0 !important; min-height: 60px !important; }
+@media (max-width: 600px) { .caregiver-chat-shell { flex-direction: column; min-height: 350px; } .caregiver-chat-threads { display: flex; width: 100%; gap: 5px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border-color,#777); } .caregiver-chat-thread { flex: 0 0 auto; width: auto; } .caregiver-chat-messages { max-height: 52dvh; } .caregiver-chat-message { max-width: 88%; } }
+@media (max-width: 768px) { .sidebar-nav .emergency-help-trigger { min-height: 44px !important; } }
 #emergency-caregiver-map, #caregiver-account-emergency-map { min-height: 220px; margin-block: 12px; border-radius: 12px; overflow: hidden; }
 #caregiver-account-emergencies { display: grid; gap: 8px; margin-block: 12px; }
 #caregiver-account-emergency-detail { margin-block: 12px; }

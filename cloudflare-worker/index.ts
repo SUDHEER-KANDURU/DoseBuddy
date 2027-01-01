@@ -9,6 +9,7 @@ import { buildCaregiverMissedDosePayload, buildPatientApprovedUpdatePayload, car
 import { mysqlUtcDateTime, parseQuickSymptomInput } from "./quick-symptoms.ts";
 import { detectEmergencyRisk } from "./emergency-risk.ts";
 import { emergencyRegionForCountry } from "./emergency-region.ts";
+import { chatThreads, chatMessages, sendChatMessage, markChatRead, validChatId, validChatRequestId } from "./relationship-chat.ts";
 import { emergencySettings, saveEmergencySettings, validEmergencyLocation, EMERGENCY_CONSENT_VERSION } from "./emergency-sharing.ts";
 import { createEmergencyEvent, dispatchEmergencyEvent, emergencyEventForActor, emergencyEventId, emergencyRequestIdForConversation, emergencyUtcIso, updateEmergencyLocation, stopEmergencySharing, resolveEmergencyEvent, respondToEmergency, expireEmergencyLocations, missingEmergencyAccuracyColumn } from "./emergency-workflow.ts";
 import { calendarDate, changeStock, deductTakenStock, dueRefillReminders, insertTracking, parseTrackingInput, STOCK_UNITS } from "./medicine-stock.ts";
@@ -3226,11 +3227,19 @@ const worker = {
           if (b.acceptedTerms !== true) { await db.commit(); return json({ message: "Accept the Terms & Conditions before creating an account" }, 400); }
           const unavailablePassword = await bcrypt.hash(crypto.randomUUID() + crypto.randomUUID(), 10);
           const signupZone = canonicalTimeZone(b.timeZone) ?? "UTC";
+          const signupLanguage = accountLanguage(b.language);
           stage = "user_create";
           const [created] = await query<Json>(db, `INSERT INTO users
             (name,email,password_hash,role,patient_email,phone,dob,gender,emergency_contact,accepted_terms,time_zone,accepted_terms_timestamp,email_verified_at,created_at,updated_at)
             VALUES (?,?,?,?,NULL,?,?,?,?,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
             [name, identity.email, unavailablePassword, role, phone || null, dob || null, gender || null, emergencyContact || null, signupZone]);
+          if (signupLanguage !== "en") {
+            try {
+              await query(db, "UPDATE users SET language_code=? WHERE id=?", [signupLanguage, created.insertId]);
+            } catch (languageError) {
+              if (!columnMissing(languageError, "language_code")) throw languageError;
+            }
+          }
           stage = "identity_create";
           await query(db, "INSERT INTO auth_external_identities(user_id,provider,provider_subject,provider_email) VALUES (?,'GOOGLE',?,?)", [created.insertId, identity.sub, identity.email]);
           const user = await getUser(db, Number(created.insertId));
@@ -3275,6 +3284,7 @@ const worker = {
           acceptedTerms = b.acceptedTerms === true,
           // Default a non-null time zone so no user is left NULL; honor the signup body's zone if valid.
           signupZone = canonicalTimeZone(b.timeZone) ?? "UTC";
+        const signupLanguage = accountLanguage(b.language);
 
         if (!normalizedEmail(email) || !password || !name) return json({ message: "Name, email and password are required" }, 400);
         if (name.length > 100 || !["PATIENT", "CAREGIVER"].includes(role)) return json({ message: "Invalid account details" }, 400);
@@ -3302,6 +3312,14 @@ const worker = {
             "INSERT INTO users (name,email,password_hash,role,patient_email,phone,dob,gender,emergency_contact,accepted_terms,time_zone,accepted_terms_timestamp,email_verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
             [name, email, passwordHash, role, patientEmail, b.phone || null, b.dob || null, b.gender || null, b.emergencyContact || null, acceptedTerms, signupZone]
           );
+
+          if (signupLanguage !== "en") {
+            try {
+              await query(db, "UPDATE users SET language_code=? WHERE id=?", [signupLanguage, result.insertId]);
+            } catch (languageError) {
+              if (!columnMissing(languageError, "language_code")) throw languageError;
+            }
+          }
 
           phase = "fetch_created_user";
           const [users] = await query<User[]>(db, "SELECT * FROM users WHERE id=? LIMIT 1", [result.insertId]);
@@ -3724,6 +3742,45 @@ const worker = {
           if (optionalTableMissing(err, "caregiver_invitations") || optionalTableMissing(err, "caregiver_relationships")) return json({ message: "Caregiver support database migration is required" }, 503);
           throw err;
         } finally { await db.end(); }
+      }
+
+      if (path === "/api/caregiver/chat/threads" && request.method === "GET") {
+        if (!["PATIENT", "CAREGIVER"].includes(actor.role?.toUpperCase() || "")) return json({ message: "Patient or caregiver account required" }, 403);
+        const db = await getDbConnection(env);
+        try { return json({ threads: await chatThreads(db, actor.id) }); }
+        catch (err) { if (optionalTableMissing(err, "caregiver_chat_messages")) return json({ message: "Caregiver chat migration is required" }, 503); throw err; }
+        finally { await db.end(); }
+      }
+      const chatThread = path.match(/^\/api\/caregiver\/chat\/threads\/(\d+)(?:\/(messages|read))?$/);
+      if (chatThread) {
+        if (!["PATIENT", "CAREGIVER"].includes(actor.role?.toUpperCase() || "")) return json({ message: "Patient or caregiver account required" }, 403);
+        const relationshipId = Number(chatThread[1]);
+        if (!validChatId(relationshipId)) return json({ message: "Invalid conversation" }, 400);
+        const action = chatThread[2];
+        const db = await getDbConnection(env);
+        try {
+          const [authorized] = await query<Json[]>(db, `SELECT id FROM caregiver_relationships
+            WHERE id=? AND (patient_id=? OR caregiver_user_id=?) AND status='ACTIVE' AND patient_consent_at IS NOT NULL LIMIT 1`,
+            [relationshipId, actor.id, actor.id]);
+          if (!authorized.length) return json({ message: "Conversation unavailable" }, 404);
+          if (action === "messages" && request.method === "GET") {
+            const after = Number(url.searchParams.get("after") || 0);
+            const before = Number(url.searchParams.get("before") || 0);
+            if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(before) || before < 0 || (after && before)) return json({ message: "Invalid message cursor" }, 400);
+            return json({ messages: await chatMessages(db, relationshipId, actor.id, after, before) });
+          }
+          if (action === "messages" && request.method === "POST") {
+            const { body: b, error } = await requestBody(request);
+            if (error || !validChatRequestId(b.requestId) || typeof b.message !== "string" ||
+                !b.message.trim() || b.message.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(b.message))
+              return json({ message: "Enter a message up to 2000 characters" }, 400);
+            const message = await sendChatMessage(db, relationshipId, actor.id, b.requestId, b.message.trim());
+            return message ? json({ message }, 201) : json({ message: "Conversation unavailable" }, 404);
+          }
+          if (action === "read" && request.method === "POST") return json({ marked: await markChatRead(db, relationshipId, actor.id) });
+          return json({ message: "Unsupported conversation action" }, 405);
+        } catch (err) { if (optionalTableMissing(err, "caregiver_chat_messages")) return json({ message: "Caregiver chat migration is required" }, 503); throw err; }
+        finally { await db.end(); }
       }
 
       if (path === "/api/caregiver/relationships" && request.method === "GET") {

@@ -2,13 +2,14 @@
 
 The production `dosebuddy` database was created on TiDB Cloud before the December 22, 2026 Worker cutover. The active API is `cloudflare-worker/index.ts`; it uses `@tidbcloud/serverless` through `cloudflare-worker/tidb-db.ts` and a private `DATABASE_URL` Worker secret. The frontend does not connect to TiDB directly. The Spring Boot project remains in the repository as legacy code.
 
-`tidb-fresh-schema.sql` is the **fresh, empty database** definition. It creates 36 tables and contains DDL only, with no user or patient rows. **Do not run it against populated production.** A new disaster-recovery instance must be created from a TiDB snapshot rather than by replaying this empty schema when account data needs recovery. The account-language preference has a separate additive migration; the fresh schema is not its production migration.
+`tidb-fresh-schema.sql` is the **fresh, empty database** definition. It creates 37 tables and contains DDL only, with no user or patient rows. **Do not run it against populated production.** A new disaster-recovery instance must be created from a TiDB snapshot rather than by replaying this empty schema when account data needs recovery. The account-language preference and caregiver chat each have separate additive migrations; the fresh schema is not a production migration.
 
 | Area | Tables |
 | --- | --- |
 | Accounts | `users`, `auth_external_identities`, `auth_otp_challenges`, `auth_otp_rate_limits` |
 | Medicines and notifications | `medications`, `medication_times`, `intake_logs`, `dose_occurrences`, `push_subscriptions`, `push_delivery_attempts`, `medicine_tracking`, `medicine_stock_transactions`, `medicine_refill_reminders`, `missed_notifications`, `in_app_notifications` |
 | Caregiver and emergency sharing | `caregiver_invitations`, `caregiver_relationships`, `caregiver_alert_attempts`, `emergency_sharing_settings`, `emergency_events`, `emergency_delivery_attempts` |
+| Shared caregiver chat | `caregiver_chat_messages` |
 | Health history | `activities`, `symptom_entries`, `bmi_records`, `vital_records`, `user_streaks`, `streak_dose_history`, `streak_legacy_evidence` |
 | AI conversations | `ai_conversations`, `ai_messages` |
 | Water tracker | `water_intake_preferences`, `water_intake_entries`, `water_reminder_dispatches` |

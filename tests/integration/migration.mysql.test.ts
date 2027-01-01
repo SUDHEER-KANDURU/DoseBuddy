@@ -61,7 +61,7 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
         symptom VARCHAR(120) NOT NULL, severity TINYINT NOT NULL, onset_at DATETIME(3) NOT NULL
       );
       INSERT INTO users (id,name,email,password_hash,role) VALUES (1,'fixture','fixture@example.test','${await bcrypt.hash("legacy-fixture-password", 10)}','PATIENT');
-      INSERT INTO medications (id,user_id,name,dosage,instructions,start_date,end_date) VALUES (1,1,'Existing','1mg',NULL,'2026-01-01','2026-12-31');
+      INSERT INTO medications (id,user_id,name,dosage,instructions,start_date,end_date) VALUES (1,1,'Existing','1mg',NULL,'${dateOffset(-365)}','${dateOffset(365)}');
       INSERT INTO medication_times VALUES (1,1,'08:00:00');
       INSERT INTO push_subscriptions (id,user_id,endpoint,subscription_data,active) VALUES (1,1,'https://push.example/1','{}',1);
       INSERT INTO push_delivery_attempts (event_id,user_id,subscription_id,attempted_at,outcome,processing_lag_ms,delivery_latency_ms)

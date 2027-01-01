@@ -19,7 +19,7 @@ test("emergency setup stores location consent outside the emergency dialog", asy
   assert.match(app, /shareLocation, confirmed: enabled \|\| shareLocation, consentVersion: 1/);
 });
 
-test("emergency dialog keeps calling available while alert providers are uncertain", async () => {
+test("emergency dialog keeps calling available without exposing provider details", async () => {
   const [html, app] = await Promise.all([
     readFile(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8"),
     readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8")
@@ -27,6 +27,8 @@ test("emergency dialog keeps calling available while alert providers are uncerta
   assert.match(html, /id="emergency-call-services"/);
   assert.match(html, /id="emergency-alert-status"/);
   assert.match(app, /showEmergencyAssistance\(data\.emergencyAlert\)/);
-  assert.match(app, /Delivery and reading are not confirmed/);
+  assert.doesNotMatch(html.slice(html.indexOf('id="emergency-help"')), /Push provider accepted|email provider accepted|Add a location description|Retry location/);
+  assert.match(html, /data-chat-open/);
+  assert.match(app, /We are trying to notify your linked caregivers/);
   assert.match(html, /Contact emergency services immediately/);
 });

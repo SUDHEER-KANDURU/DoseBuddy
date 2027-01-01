@@ -12,7 +12,7 @@ const user = '2bXkmDryt4wPNNP.root';
 const schema = `dosebuddy_tidb_smoke_${randomBytes(4).toString('hex')}`;
 const sourcePath = new URL('./tidb-fresh-schema.sql', import.meta.url);
 const caPath = new URL('../../.secrets/tidb-setup/isrgrootx1.pem', import.meta.url);
-const schemaHash = 'E62877C7A0856E486C9F42AEE75F297D63EE0AD73C960EC6F69C8BD1D6527CEF';
+const schemaHash = '71DCC1F8BB211C14D0FA898A64C7EA12D3FD3711CB769DAD6FBCDB3B3061A050';
 let stage = 'preflight';
 let step = 'start';
 let native;
@@ -35,7 +35,7 @@ try {
     'Reviewed schema changed; stop before creating a disposable database');
   const statements = source.toString('utf8').replace(/^--.*$/gm, '').split(/;\s*(?:\r?\n|$)/)
     .map(value => value.trim()).filter(Boolean);
-  assert.equal(statements.length, 36);
+  assert.equal(statements.length, 37);
   assert.ok(statements.every(value => /^CREATE TABLE IF NOT EXISTS\s+/i.test(value)));
   const connectionOptions = { host, port: 4000, database: 'dosebuddy', user, password,
     ssl: { ca, rejectUnauthorized: true, verifyIdentity: true, minVersion: 'TLSv1.2' },
@@ -56,8 +56,8 @@ try {
   await native.query(`USE \`${schema}\``);
   for (const statement of statements) await native.query(statement);
   const [[tableCount]] = await native.query('SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type=\'BASE TABLE\'');
-  assert.equal(Number(tableCount.n), 36);
-  console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_READY tables=36');
+  assert.equal(Number(tableCount.n), 37);
+  console.log('TIDB_DISPOSABLE_WRITE_SCHEMA_READY tables=37');
 
   // Recreate the already-deployed water dispatch table shape, then rehearse
   // the additive migration before any Worker flow can use its new columns.
