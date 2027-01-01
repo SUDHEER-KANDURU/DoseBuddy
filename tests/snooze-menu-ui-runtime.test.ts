@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import english from "../DoseBuddy_frontend/locales/en.json" with { type: "json" };
+
+const translate = (key: string, params: Record<string, unknown> = {}) => {
+  const value = key.split('.').reduce((part: any, name) => part?.[name], english as any);
+  assert.equal(typeof value, 'string', `known translation key ${key}`);
+  return value.replace(/\{(\w+)\}/g, (_: string, name: string) => String(params[name] ?? ''));
+};
 
 class Element {
   tag: string;
@@ -40,8 +47,8 @@ const statusCode = source.slice(statusStart, statusEnd);
 
 test("an early Snooze window still labels the dose Upcoming until its scheduled time", () => {
   for (const [diff, expected] of [[30, "Upcoming"], [16, "Upcoming"], [0, "Due now"], [-29, "Due now"], [-31, "Overdue"]] as const) {
-    const statusSpan = { textContent: "", classList: { add() {} } };
-    runInNewContext(statusCode, { doseStatus: "PENDING", diff, statusSpan });
+    const statusSpan = { textContent: "", dataset: {} as Record<string, string>, classList: { add() {} } };
+    runInNewContext(statusCode, { doseStatus: "PENDING", diff, statusSpan, translate });
     assert.equal(statusSpan.textContent, expected, `status at ${diff} minutes before scheduled time`);
   }
 });
@@ -61,7 +68,7 @@ function renderMenu(diff: number, occurrenceId: number | null, skipAction: () =>
     authFetch: async () => { calls.push("prepare"); return { ok: true, json: async () => ({ occurrenceId: 18 }) }; },
     showToast() {},
     snoozeDose: async (_id: number, minutes: number) => { calls.push(`snooze:${minutes}`); return { ok: false }; },
-    invalidateDataCache() {}, renderDashboard: async () => {}, console
+    invalidateDataCache() {}, renderDashboard: async () => {}, translate, console
   };
   runInNewContext(menuCode, context);
   return { actionWrapper, calls };

@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
-    <link rel="stylesheet" href="app.min.css?v=815548d91aa1">
+    <link rel="stylesheet" href="app.min.css?v=7e8176ecf2bc">
 </head>
 <body>
 
@@ -173,8 +173,6 @@
 
         <!-- ── Right Authentication Panel ───────────────────────── -->
         <div class="auth-card">
-            <div class="auth-language-control"><label for="auth-language" data-i18n="profile.language">Language</label><select id="auth-language" aria-label="Language"></select></div>
-            <small class="auth-language-note" data-i18n="profile.authLanguageNote">Draft translations. Medical text remains in English.</small>
             <div id="login-header">
                 <h2 id="auth-title" data-i18n="auth.welcome">Welcome back!</h2>
                 <p class="auth-subtitle">Sign in to continue your health journey.</p>
@@ -185,8 +183,8 @@
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                     </div>
                     <div>
-                        <h2 class="signup-main-title">Create your account</h2>
-                        <p class="signup-main-sub">Join DoseBuddy — your personal health companion</p>
+                        <h2 class="signup-main-title" data-i18n="auth.createAccount">Create your account</h2>
+                        <p class="signup-main-sub" data-i18n="auth.signupSubtitle">Join DoseBuddy — your personal health companion</p>
                     </div>
 
                 </div>
@@ -194,17 +192,17 @@
                 <div class="signup-steps" id="signup-steps">
                     <div class="signup-step active" data-step="1">
                         <div class="step-circle">1</div>
-                        <span class="step-label">Account</span>
+                        <span class="step-label" data-i18n="auth.accountStep">Account</span>
                     </div>
                     <div class="step-connector"></div>
                     <div class="signup-step" data-step="2">
                         <div class="step-circle">2</div>
-                        <span class="step-label">Profile</span>
+                        <span class="step-label" data-i18n="auth.profileStep">Profile</span>
                     </div>
                     <div class="step-connector"></div>
                     <div class="signup-step" data-step="3">
                         <div class="step-circle">3</div>
-                        <span class="step-label">Role</span>
+                        <span class="step-label" data-i18n="auth.roleStep">Role</span>
                     </div>
                 </div>
             </div>
@@ -237,7 +235,7 @@
                 <button type="submit" class="primary-btn full-width auth-submit-btn" id="auth-submit-btn">
                     <span data-i18n="auth.signIn">Sign In</span>
                 </button>
-                <p class="small-text center-text auth-switch-text">Don't have an account? <button type="button" class="auth-link-btn" id="go-signup-btn" data-i18n="auth.signUp">Sign Up</button></p>
+                <p class="small-text center-text auth-switch-text"><span data-i18n="auth.noAccount">Don't have an account?</span> <button type="button" class="auth-link-btn" id="go-signup-btn" data-i18n="auth.signUp">Sign Up</button></p>
                 <p class="error-text" id="auth-error"></p>
             </form>
 
@@ -247,29 +245,29 @@
                     <div class="auth-flow-icon" aria-hidden="true">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" width="44" height="44" style="color:var(--primary);"><path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/></svg>
                     </div>
-                    <h2 style="color:var(--text-primary)">Verify your email</h2>
-                    <p id="otp-subtitle" style="color:var(--text-muted)">If this address can register, check your email and Spam for a 6-digit code.</p>
+                    <h2 style="color:var(--text-primary)" data-i18n="auth.verifyEmail">Verify your email</h2>
+                    <p id="otp-subtitle" style="color:var(--text-muted)" data-i18n="auth.checkEmail">If this address can register, check your email and Spam for a 6-digit code.</p>
                 </div>
 
                 <div class="form-group">
-                    <label for="otp-input">Verification Code</label>
+                    <label for="otp-input" data-i18n="auth.verificationCode">Verification Code</label>
                     <div class="otp-input-wrap">
                         <input type="text" id="otp-input" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" autocomplete="one-time-code">
                     </div>
                     <span class="field-error" id="otp-error"></span>
                 </div>
 
-                <button type="submit" class="primary-btn full-width" id="otp-submit-btn">
+                <button type="submit" class="primary-btn full-width" id="otp-submit-btn" data-i18n="auth.verifyEmailAction">
                     Verify Email
                 </button>
 
                 <p class="small-text center-text" style="margin-top:12px;">
-                    Didn't receive the code?
-                    <button type="button" class="auth-link-btn" id="resend-otp-btn">Resend OTP</button>
+                    <span data-i18n="auth.didntReceiveCode">Didn't receive the code?</span>
+                    <button type="button" class="auth-link-btn" id="resend-otp-btn" data-i18n="auth.resendCode">Resend OTP</button>
                     <span id="otp-resend-countdown" aria-live="polite"></span>
                 </p>
                 <p class="small-text center-text" style="margin-top:4px;">
-                    <button type="button" class="auth-link-btn" id="otp-back-to-login-btn">Back to Login</button>
+                    <button type="button" class="auth-link-btn" id="otp-back-to-login-btn" data-i18n="auth.backToLogin">Back to Login</button>
                 </p>
                 <p class="error-text" id="otp-form-error"></p>
             </form>
@@ -280,12 +278,12 @@
                     <div class="auth-flow-icon" aria-hidden="true">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" width="44" height="44" style="color:var(--primary);"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
                     </div>
-                    <h2 style="color:var(--text-primary)">Reset your password</h2>
-                    <p style="color:var(--text-muted)">Enter your email to receive a reset code.</p>
+                    <h2 style="color:var(--text-primary)" data-i18n="auth.resetPassword">Reset your password</h2>
+                    <p style="color:var(--text-muted)" data-i18n="auth.resetSubtitle">Enter your email to receive a reset code.</p>
                 </div>
 
                 <div class="form-group" id="fp-email-group">
-                    <label for="fp-email">Email Address</label>
+                    <label for="fp-email" data-i18n="auth.email">Email Address</label>
                     <div class="input-icon-wrap">
                         <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                         <input type="email" id="fp-email" placeholder="you@example.com" autocomplete="email">
@@ -295,12 +293,12 @@
 
                 <div id="fp-otp-section" style="display:none;">
                     <div class="form-group">
-                        <label for="fp-otp">Verification Code</label>
+                        <label for="fp-otp" data-i18n="auth.verificationCode">Verification Code</label>
                         <input type="text" id="fp-otp" maxlength="6" inputmode="numeric" placeholder="000000" autocomplete="one-time-code">
                         <span class="field-error" id="fp-otp-error"></span>
                     </div>
                     <div class="form-group">
-                        <label for="fp-new-password">New Password</label>
+                        <label for="fp-new-password" data-i18n="auth.newPassword">New Password</label>
                         <div class="input-icon-wrap">
                             <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
                             <input type="password" id="fp-new-password" placeholder="At least 8 characters" autocomplete="new-password">
@@ -308,7 +306,7 @@
                         <span class="field-error" id="fp-pw-error"></span>
                     </div>
                     <div class="form-group">
-                        <label for="fp-confirm-password">Confirm Password</label>
+                        <label for="fp-confirm-password" data-i18n="auth.confirmPassword">Confirm Password</label>
                         <div class="input-icon-wrap">
                             <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
                             <input type="password" id="fp-confirm-password" placeholder="Re-enter password" autocomplete="new-password">
@@ -317,12 +315,12 @@
                     </div>
                 </div>
 
-                <button type="submit" class="primary-btn full-width" id="fp-submit-btn">
+                <button type="submit" class="primary-btn full-width" id="fp-submit-btn" data-i18n="auth.sendResetCode">
                     Send Reset Code
                 </button>
 
                 <p class="small-text center-text" style="margin-top:12px;">
-                    <button type="button" class="auth-link-btn" id="fp-back-to-login-btn">Back to Login</button>
+                    <button type="button" class="auth-link-btn" id="fp-back-to-login-btn" data-i18n="auth.backToLogin">Back to Login</button>
                 </p>
                 <p class="error-text" id="fp-form-error"></p>
             </form>
@@ -330,22 +328,26 @@
             <form id="signup-form" style="display:none;" novalidate>
 
                 <div class="signup-step-panel active" id="signup-step-1">
-                    <div class="step-section-label">
+                    <div class="signup-language-choice">
+                        <div class="auth-language-control"><label for="auth-language" data-i18n="profile.language">Language</label><select id="auth-language" aria-describedby="signup-language-help"></select></div>
+                        <small class="auth-language-note" id="signup-language-help" data-i18n="profile.signupLanguageHelp">Your preferred app language. You can change it later in Profile Settings. Translations are drafts.</small>
+                    </div>
+                    <div class="step-section-label" data-i18n-text-node="auth.basicInfo">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                         Basic Information
                     </div>
 
                     <div class="form-group">
-                        <label for="su-name">Full Name <span class="req-star">*</span></label>
+                        <label for="su-name" data-i18n-text-node="profile.fullName">Full Name <span class="req-star">*</span></label>
                         <div class="input-icon-wrap">
                             <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-                            <input type="text" id="su-name" placeholder="Your full name" autocomplete="name">
+                            <input type="text" id="su-name" placeholder="Your full name" data-i18n-placeholder="auth.namePlaceholder" autocomplete="name">
                         </div>
                         <span class="field-error" id="su-name-error"></span>
                     </div>
 
                     <div class="form-group">
-                        <label for="su-email">Email Address <span class="req-star">*</span></label>
+                        <label for="su-email" data-i18n-text-node="auth.email">Email Address <span class="req-star">*</span></label>
                         <div class="input-icon-wrap">
                             <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                             <input type="email" id="su-email" placeholder="you@example.com" autocomplete="email">
@@ -355,7 +357,7 @@
 
                     <div id="signup-password-fields" hidden>
                     <div class="form-group" style="margin-bottom: 12px;">
-                        <label for="su-password">Password <span class="req-star">*</span></label>
+                        <label for="su-password" data-i18n-text-node="auth.password">Password <span class="req-star">*</span></label>
                         <div class="input-icon-wrap">
                             <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
                             <input type="password" id="su-password" placeholder="At least 8 characters" autocomplete="new-password">
@@ -371,7 +373,7 @@
                     </div>
 
                     <div class="form-group">
-                        <label for="su-confirm-password">Confirm Password <span class="req-star">*</span></label>
+                        <label for="su-confirm-password" data-i18n-text-node="auth.confirmPassword">Confirm Password <span class="req-star">*</span></label>
                         <div class="input-icon-wrap">
                             <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
                             <input type="password" id="su-confirm-password" placeholder="Re-enter password" autocomplete="new-password">
@@ -380,20 +382,20 @@
                     </div>
 
                     </div>
-                    <button type="button" class="primary-btn full-width step-next-btn" id="step1-next-btn">
+                    <button type="button" class="primary-btn full-width step-next-btn" id="step1-next-btn" data-i18n-text-node="auth.sendCode">
                         Send verification code
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/></svg>
                     </button>
                 </div>
 
                 <div class="signup-step-panel" id="signup-step-2" style="display:none;">
-                    <div class="step-section-label">
+                    <div class="step-section-label" data-i18n-text-node="auth.healthProfile">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
                         Health Profile
                     </div>
 
                     <div class="form-group">
-                        <label for="su-phone">Phone Number</label>
+                        <label for="su-phone" data-i18n="auth.phoneNumber">Phone Number</label>
                         <div class="intl-phone-group">
                             <div class="intl-country-picker" id="su-phone-picker" data-target="su-phone-code">
                                 <input type="hidden" id="su-phone-code" value="+91" data-country="IN">
@@ -416,7 +418,7 @@
                     </div>
 
                     <div class="form-group">
-                        <label for="su-dob">Date of Birth</label>
+                        <label for="su-dob" data-i18n="auth.dateOfBirth">Date of Birth</label>
                         <div class="input-icon-wrap">
                             <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                             <input type="date" id="su-dob" autocomplete="bday" placeholder="dd-mm-yyyy">
@@ -425,19 +427,19 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Gender</label>
+                        <label data-i18n="auth.gender">Gender</label>
                         <div class="gender-cards" id="gender-cards">
                             <button type="button" class="gender-card" data-value="Male">
-                                <span class="gender-card-label">Male</span>
+                                <span class="gender-card-label" data-i18n="auth.male">Male</span>
                             </button>
                             <button type="button" class="gender-card" data-value="Female">
-                                <span class="gender-card-label">Female</span>
+                                <span class="gender-card-label" data-i18n="auth.female">Female</span>
                             </button>
                             <button type="button" class="gender-card" data-value="Other">
-                                <span class="gender-card-label">Other</span>
+                                <span class="gender-card-label" data-i18n="auth.other">Other</span>
                             </button>
                             <button type="button" class="gender-card" data-value="Prefer not to say">
-                                <span class="gender-card-label">Prefer not to say</span>
+                                <span class="gender-card-label" data-i18n="auth.preferNotToSay">Prefer not to say</span>
                             </button>
                         </div>
                         <input type="hidden" id="su-gender" value="">
@@ -470,11 +472,11 @@
                     </div>
 
                     <div class="step-nav-row">
-                        <button type="button" class="secondary-btn step-back-btn" id="step2-back-btn">
+                        <button type="button" class="secondary-btn step-back-btn" id="step2-back-btn" data-i18n-text-node="auth.back">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/></svg>
                             Back
                         </button>
-                        <button type="button" class="primary-btn step-next-btn" id="step2-next-btn">
+                        <button type="button" class="primary-btn step-next-btn" id="step2-next-btn" data-i18n-text-node="auth.continue">
                             Continue
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/></svg>
                         </button>
@@ -482,7 +484,7 @@
                 </div>
 
                 <div class="signup-step-panel" id="signup-step-3" style="display:none;">
-                    <div class="step-section-label">
+                    <div class="step-section-label" data-i18n-text-node="auth.accountRole">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                         Account Role
                     </div>
@@ -493,8 +495,8 @@
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                             </div>
                             <div class="role-card-body">
-                                <div class="role-card-title">Patient</div>
-                                <div class="role-card-desc">Manage your own medicines, reminders, and health reports.</div>
+                                <div class="role-card-title" data-i18n="global.patient">Patient</div>
+                                <div class="role-card-desc" data-i18n="auth.patientRoleDescription">Manage your own medicines, reminders, and health reports.</div>
                             </div>
                             <div class="role-card-check">
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
@@ -506,8 +508,8 @@
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                             </div>
                             <div class="role-card-body">
-                                <div class="role-card-title">Caregiver</div>
-                                <div class="role-card-desc">Track and manage medicines for someone else in your care.</div>
+                                <div class="role-card-title" data-i18n="global.caregiver">Caregiver</div>
+                                <div class="role-card-desc" data-i18n="auth.caregiverRoleDescription">Track and manage medicines for someone else in your care.</div>
                             </div>
                             <div class="role-card-check">
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
@@ -516,7 +518,7 @@
                     </div>
                     <input type="hidden" id="su-role" value="PATIENT">
 
-                    <p class="auth-help-text" id="caregiver-signup-note" hidden>After creating your account, a patient can invite you and choose exactly what you may see.</p>
+                    <p class="auth-help-text" id="caregiver-signup-note" data-i18n="auth.caregiverSignupNote" hidden>After creating your account, a patient can invite you and choose exactly what you may see.</p>
                     <div class="form-group" id="su-caregiver-email-group">
                         <label for="su-caregiver-email">Caregiver email <span class="label-hint">Optional</span></label>
                         <div class="input-icon-wrap">
@@ -544,11 +546,11 @@
                     </div>
 
                     <div class="step-nav-row">
-                        <button type="button" class="secondary-btn step-back-btn" id="step3-back-btn">
+                        <button type="button" class="secondary-btn step-back-btn" id="step3-back-btn" data-i18n-text-node="auth.back">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/></svg>
                             Back
                         </button>
-                        <button type="submit" class="primary-btn signup-submit-btn" id="signup-submit-btn">
+                        <button type="submit" class="primary-btn signup-submit-btn" id="signup-submit-btn" data-i18n-text-node="auth.createAccount">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                             Create Account
                         </button>
@@ -559,15 +561,15 @@
             </form>
 
             <p class="small-text center-text auth-switch-text" id="signup-switch-text" style="display:none;">
-                Already have an account? <button type="button" class="auth-link-btn" id="go-login-btn">Sign In</button>
+                <span data-i18n="auth.haveAccount">Already have an account?</span> <button type="button" class="auth-link-btn" id="go-login-btn" data-i18n="auth.signIn">Sign In</button>
             </p>
 
             <div id="google-auth-area" class="google-auth-area" hidden>
                 <div class="google-email-divider" aria-hidden="true">or</div>
-                <p id="google-flow-label" class="google-flow-label">Sign in with Google</p>
+                <p id="google-flow-label" class="google-flow-label" data-i18n="auth.google">Sign in with Google</p>
                 <div id="google-signin-button"></div>
-                <button type="button" id="google-unavailable-button" class="google-unavailable-button" disabled hidden>Continue with Google</button>
-                <p id="google-auth-unavailable" class="google-auth-unavailable" hidden>Google sign-in is temporarily unavailable.</p>
+                <button type="button" id="google-unavailable-button" class="google-unavailable-button" data-i18n="auth.continueWithGoogle" disabled hidden>Continue with Google</button>
+                <p id="google-auth-unavailable" class="google-auth-unavailable" data-i18n="auth.googleUnavailable" hidden>Google sign-in is temporarily unavailable.</p>
                 <div class="google-consent">
                     <label class="google-terms"><input id="google-terms" type="checkbox"> I accept the Terms &amp; Conditions to create an account with Google.</label>
                     <button type="button" class="auth-link-btn" id="google-open-terms-btn">Read Terms &amp; Conditions</button>
@@ -966,15 +968,15 @@
                     <div class="card-header">
                         <div>
                             <h3 class="card-title" data-i18n="dashboard.weeklyAdherence">Weekly Adherence</h3>
-                            <p class="card-subtitle">Doses taken in the last 7 days</p>
+                            <p class="card-subtitle" data-i18n="dashboard.lastSevenDays">Doses taken in the last 7 days</p>
                         </div>
-                        <span class="card-badge">7 Days</span>
+                        <span class="card-badge" data-i18n="dashboard.sevenDays">7 Days</span>
                     </div>
                     <div class="chart-container">
                         <canvas id="weekly-chart"></canvas>
                     </div>
                     <p class="small-text" id="reports-empty" style="margin-top:0.5rem; display:none;">
-                        Chart will appear after you mark some doses as taken.
+                        <span data-i18n="dashboard.chartEmpty">Chart will appear after you mark some doses as taken.</span>
                     </p>
                 </div>
             </div>
@@ -993,10 +995,10 @@
             <section id="water-card" class="card water-card" aria-labelledby="water-title">
                 <div class="card-header water-header">
                     <div class="water-title-wrap"><span class="water-icon" aria-hidden="true">💧</span><div>
-                        <h2 class="card-title" id="water-title">Hydration Tracker</h2>
-                        <p class="card-subtitle">Track today's water against your daily target</p>
+                        <h2 class="card-title" id="water-title" data-i18n="dashboard.hydrationTracker">Hydration Tracker</h2>
+                        <p class="card-subtitle" data-i18n="dashboard.hydrationDescription">Track today's water against your daily target</p>
                     </div></div>
-                    <div class="water-header-actions"><span id="water-reminder-badge" class="water-reminder-badge">Reminders off</span>
+                    <div class="water-header-actions"><span id="water-reminder-badge" class="water-reminder-badge" data-i18n="dashboard.remindersOff">Reminders off</span>
                         <button id="water-settings-open" class="water-settings-open" type="button" aria-label="Hydration settings" aria-haspopup="dialog" aria-controls="water-settings-modal" disabled><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"/><path d="M19.4 15.1a1.8 1.8 0 0 0 .36 1.98l.07.07-2.68 2.68-.07-.07a1.8 1.8 0 0 0-1.98-.36 1.8 1.8 0 0 0-1.1 1.66V21h-3.8v-.11a1.8 1.8 0 0 0-1.1-1.66 1.8 1.8 0 0 0-1.98.36l-.07.07-2.68-2.68.07-.07a1.8 1.8 0 0 0 .36-1.98A1.8 1.8 0 0 0 3.14 14H3v-3.8h.14A1.8 1.8 0 0 0 4.8 9.1a1.8 1.8 0 0 0-.36-1.98l-.07-.07 2.68-2.68.07.07a1.8 1.8 0 0 0 1.98.36A1.8 1.8 0 0 0 10.2 3.14V3H14v.14a1.8 1.8 0 0 0 1.1 1.66 1.8 1.8 0 0 0 1.98-.36l.07-.07 2.68 2.68-.07.07a1.8 1.8 0 0 0-.36 1.98 1.8 1.8 0 0 0 1.66 1.1H21V14h-.14a1.8 1.8 0 0 0-1.66 1.1Z"/></svg><span>Settings</span></button>
                     </div>
                 </div>
@@ -1006,7 +1008,7 @@
                         <span id="water-glass-percent" class="water-glass-percent">0%</span>
                     </div>
                     <div class="water-details">
-                        <p class="water-overline">TODAY'S WATER</p>
+                        <p class="water-overline" data-i18n="dashboard.todaysWater">TODAY'S WATER</p>
                         <p class="water-amount"><strong id="water-total">— ml</strong><span> / <span id="water-goal">— ml</span></span></p>
                         <p id="water-goal-source" class="water-goal-source"></p>
                         <div class="water-progress" role="progressbar" aria-label="Daily water goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="water-progress-fill"></span></div>
@@ -1017,11 +1019,11 @@
                             <button type="button" data-water-add="150">+150 ml</button>
                             <button type="button" data-water-add="250">+250 ml</button>
                             <button type="button" data-water-add="500">+500 ml</button>
-                            <button type="button" id="water-custom-open">Custom</button>
+                            <button type="button" id="water-custom-open" data-i18n="dashboard.custom">Custom</button>
                         </div>
                         <form id="water-custom-form" class="water-custom-form" hidden>
-                            <label for="water-custom-amount">Amount in ml</label><input id="water-custom-amount" type="number" min="1" max="2000" step="1" inputmode="numeric" required>
-                            <button type="submit">Add water</button><button type="button" id="water-custom-cancel">Cancel</button>
+                            <label for="water-custom-amount" data-i18n="dashboard.amountMl">Amount in ml</label><input id="water-custom-amount" type="number" min="1" max="2000" step="1" inputmode="numeric" required>
+                            <button type="submit" data-i18n="dashboard.addWater">Add water</button><button type="button" id="water-custom-cancel" data-i18n="global.cancel">Cancel</button>
                         </form>
                         <p id="water-status" class="water-status" role="status" aria-live="polite">Loading your water records…</p>
                     </div>
@@ -1040,23 +1042,23 @@
                             <div class="streak-fire-glow" id="streak-fire-glow"></div>
                         </div>
                         <div class="streak-info">
-                            <p class="streak-label">Current Streak</p>
+                            <p class="streak-label" data-i18n="dashboard.currentStreak">Current Streak</p>
                             <div class="streak-count-row">
                                 <span class="streak-count" id="streak-current">0</span>
-                                <span class="streak-unit">days</span>
+                                <span class="streak-unit" data-i18n="dashboard.days">days</span>
                             </div>
                             <p class="streak-sub" id="streak-sub-text">Loading streak progress…</p>
                         </div>
                         <div class="streak-best-wrap">
-                            <p class="streak-best-label">Best</p>
+                            <p class="streak-best-label" data-i18n="dashboard.best">Best</p>
                             <p class="streak-best-val" id="streak-longest">0</p>
                         </div>
                     </div>
                     <p class="streak-load-status" id="streak-load-status" role="status" aria-live="polite" hidden></p>
-                    <button class="secondary-btn streak-retry" id="streak-retry" type="button" hidden>Retry streak</button>
-                    <p class="streak-rule">A perfect day means every scheduled dose was taken. Missed or skipped doses break the run.</p>
+                    <button class="secondary-btn streak-retry" id="streak-retry" type="button" hidden data-i18n="dashboard.retryStreak">Retry streak</button>
+                    <p class="streak-rule" data-i18n="dashboard.streakRule">A perfect day means every scheduled dose was taken. Missed or skipped doses break the run.</p>
                     <div class="streak-week-dots" id="streak-week-dots">
-                        <span class="streak-dot-label">This week</span>
+                        <span class="streak-dot-label" data-i18n="dashboard.thisWeek">This week</span>
                         <div class="streak-dots-row" id="streak-dots-row">
                             <span class="streak-dot" title="Mon"></span>
                             <span class="streak-dot" title="Tue"></span>
@@ -1073,8 +1075,8 @@
                 <div class="card streak-progress-card">
                     <div class="card-header" style="padding-bottom:12px;">
                         <div>
-                            <h3 class="card-title">Milestone Progress</h3>
-                            <p class="card-subtitle">Track your consistency goals</p>
+                            <h3 class="card-title" data-i18n="dashboard.milestoneProgress">Milestone Progress</h3>
+                            <p class="card-subtitle" data-i18n="dashboard.consistencyGoals">Track your consistency goals</p>
                         </div>
                     </div>
                     <div class="milestone-list" id="milestone-list">
@@ -2707,6 +2709,16 @@
                 <div class="form-group"><label for="ps-gender">Gender</label><select id="ps-gender"><option value="">Select gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option><option value="Prefer not to say">Prefer not to say</option></select></div>
                 <div class="form-group"><label for="ps-emergency">Emergency Contact <span class="vitals-optional">(optional)</span></label><input type="tel" id="ps-emergency" placeholder="Include country code"><small>Used only for the care and safety features you enable.</small></div>
             </div>
+            <section class="profile-preferences" aria-labelledby="profile-preferences-title">
+                <h4 class="modal-section-label" id="profile-preferences-title" data-i18n="profile.appPreferences">App Preferences</h4>
+                <div class="form-group language-settings">
+                    <label for="language-select" data-i18n="profile.language">Language</label>
+                    <input id="language-search" type="search" autocomplete="off" aria-label="Search languages" data-i18n-placeholder="profile.searchLanguage" data-i18n-aria-label="profile.searchLanguage" placeholder="Search languages">
+                    <select id="language-select" aria-describedby="language-coverage-note language-save-status"></select>
+                    <small id="language-coverage-note" data-i18n="profile.languageHelp">Available translations are incomplete. Medical and safety instructions remain in English until reviewed.</small>
+                    <p id="language-save-status" role="status" aria-live="polite"></p>
+                </div>
+            </section>
         </div>
         <div class="modal-footer"><button class="modal-btn-secondary" data-modal="modal-profile">Cancel</button><button class="modal-btn-primary" id="ps-save-btn">Save Changes</button></div>
     </div>
@@ -2952,7 +2964,7 @@
         apiBase: `${dosebuddyApiOrigin}/api`
     };
 </script>
-<script type="module" src="app.min.js?v=b2779bc92286"></script>
+<script type="module" src="app.min.js?v=5f2e2ba71493"></script>
 
 <!-- ═══════════════════════════════════════════════════════
      PRESCRIPTION REVIEW MODAL

@@ -204,7 +204,9 @@ test("language selection reports an unapplied migration without changing the acc
   const response = await worker.fetch(authorized('/api/user/language', session.accessToken, 'PUT', { language: 'ur' }), env(db));
   assert.equal(response.status, 503);
   assert.equal(db.actor.language_code, undefined);
-  assert.match((await response.json() as any).message, /migration/);
+  const problem = await response.json() as any;
+  assert.equal(problem.code, 'LANGUAGE_MIGRATION_REQUIRED');
+  assert.match(problem.message, /migration/);
 });
 
 test("refresh keeps a fixed 30-day login window", async () => {
@@ -1450,6 +1452,7 @@ test("GET /api/user/time-zone returns the stored zone instead of a 500", async (
 test("signup defaults time_zone to UTC and honors a valid body zone", async () => {
   // The signup path first checks for an existing email; this adapter reports none so the INSERT runs.
   class SignupAdapter extends RouteDbAdapter {
+    selectedLanguage = "en";
     async query(statement: string, values: unknown[] = []): Promise<any> {
       if (statement.startsWith("SELECT id FROM users WHERE email=?")) {
         this.calls.push([statement, values]);
@@ -1461,7 +1464,15 @@ test("signup defaults time_zone to UTC and honors a valid body zone", async () =
       }
       if (statement.startsWith("SELECT * FROM users WHERE id=?")) {
         this.calls.push([statement, values]);
-        return [[{ ...patient, id: 42, time_zone: String(values[0]) }], undefined];
+        const createdUser: any = { ...patient, id: 42, time_zone: String(values[0]) };
+        if (!this.missingLanguageColumn) createdUser.language_code = this.selectedLanguage;
+        return [[createdUser], undefined];
+      }
+      if (statement.startsWith("UPDATE users SET language_code=")) {
+        this.calls.push([statement, values]);
+        if (this.missingLanguageColumn) throw Object.assign(new Error("Unknown column 'language_code'"), { code: "ER_BAD_FIELD_ERROR" });
+        this.selectedLanguage = String(values[0]);
+        return [{ affectedRows: 1 }, undefined];
       }
       return super.query(statement, values);
     }
@@ -1490,6 +1501,25 @@ test("signup defaults time_zone to UTC and honors a valid body zone", async () =
   assert.equal(zoned.status, 200);
   const zonedInsert = db2.calls.find(([sql]) => sql.startsWith("INSERT INTO users"));
   assert.equal(zonedInsert?.[1][10], "America/New_York");
+
+  const db3 = new SignupAdapter();
+  const localized = await worker.fetch(new Request("https://dosebuddy.test/api/auth/signup", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "New", email: "new3@example.test", password: "password123", language: "te", registrationTicket: "verified-ticket", acceptedTerms: true })
+  }), env(db3, { OTP_HMAC_SECRET: "disposable-test-secret" }));
+  assert.equal(localized.status, 200);
+  assert.equal((await localized.json() as any).language, "te");
+  assert.equal(db3.selectedLanguage, "te");
+
+  const db4 = new SignupAdapter();
+  db4.missingLanguageColumn = true;
+  const legacy = await worker.fetch(new Request("https://dosebuddy.test/api/auth/signup", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "New", email: "new4@example.test", password: "password123", language: "te", registrationTicket: "verified-ticket", acceptedTerms: true })
+  }), env(db4, { OTP_HMAC_SECRET: "disposable-test-secret" }));
+  assert.equal(legacy.status, 200);
+  assert.equal(db4.selectedLanguage, "en", "legacy schema does not pretend the preference synchronized");
+  assert.equal((await legacy.json() as any).languageSyncAvailable, false);
 });
 
 test("medication create retries with the legacy schema after notification-column failure", async () => {

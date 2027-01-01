@@ -134,6 +134,15 @@ body.dark-mode :is(button, a, [role="button"]):focus-visible {
 .auth-language-control label { font-size: .85rem; }
 .auth-language-control select { max-width: min(13rem, 65%); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .auth-language-note { display: block; text-align: end; opacity: .75; margin: -.5rem 0 .75rem; line-height: 1.35; }
+.signup-language-choice { margin: 0 0 1.25rem; padding: .75rem .9rem; border: 1px solid var(--border); border-radius: .85rem; background: var(--surface); }
+.signup-language-choice .auth-language-control { justify-content: space-between; margin: 0; }
+.signup-language-choice .auth-language-control label { font-weight: 650; }
+.signup-language-choice .auth-language-control select { width: min(14rem, 65%); max-width: 65%; }
+.signup-language-choice .auth-language-note { margin: .35rem 0 0; text-align: start; font-size: .78rem; }
+.profile-preferences { margin-block-start: 1.5rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
+.profile-preferences .modal-section-label { margin-block: 0 .85rem; }
+.profile-preferences .language-settings { max-width: 28rem; margin-bottom: 0; }
+@media (max-width: 430px) { .signup-language-choice .auth-language-control { align-items: stretch; flex-direction: column; gap: .35rem; } .signup-language-choice .auth-language-control select { width: 100%; max-width: 100%; } }
 .language-settings { display: grid; gap: .5rem; margin-bottom: 1.25rem; }
 .language-settings input, .language-settings select { width: 100%; max-width: 100%; }
 .language-settings small { line-height: 1.5; }

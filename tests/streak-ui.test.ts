@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import english from "../DoseBuddy_frontend/locales/en.json" with { type: "json" };
+
+const translate = (key: string, params: Record<string, unknown> = {}) => {
+  const value = key.split('.').reduce((part: any, name) => part?.[name], english as any);
+  assert.equal(typeof value, 'string', `known translation key ${key}`);
+  return value.replace(/\{(\w+)\}/g, (_: string, name: string) => String(params[name] ?? ''));
+};
 
 const app = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
 const code = app.slice(app.indexOf("function applyStreakToUI("), app.indexOf("async function renderReportsStreak()"));
@@ -24,7 +31,7 @@ test("dashboard refreshes its streak independently and shares the cached reports
     fetchJsonCached: async (...args: unknown[]) => { calls.push(args); return { currentStreak: 4, weekDays: [] }; },
     applyStreakToUI: (data: any, animate: boolean) => { applied = { data, animate }; },
     announceStreakBadge: () => {},
-    document: { getElementById: () => ({ hidden: false, textContent: "" }) },
+    document: { getElementById: () => ({ hidden: false, textContent: "" }) }, translate,
     console
   });
   await vm.runInContext(`${panel}; renderStreakPanel()`, context);
@@ -40,7 +47,7 @@ test("streak request failure shows a retry instead of silently leaving zeroes", 
   const context = vm.createContext({
     currentUser: { id: 17 }, API_BASE: "/api",
     document: { getElementById: (id: string) => id === "streak-retry" ? retry : status },
-    fetchJsonCached: async () => { throw new Error("offline"); },
+    fetchJsonCached: async () => { throw new Error("offline"); }, translate,
     console: { warn() {} }
   });
   await vm.runInContext(`${panel}; renderStreakPanel()`, context);
@@ -70,7 +77,7 @@ test("streak UI uses server weekday states and clamps milestone progress", () =>
     ids[id] = { textContent: "", style: {}, innerHTML: "" };
   ids["streak-dots-row"] = { querySelectorAll: () => dots };
   const unit = { textContent: "days" };
-  const context = vm.createContext({ document: { getElementById: (id: string) => ids[id], querySelector: () => unit }, escapeHtml: String });
+  const context = vm.createContext({ document: { getElementById: (id: string) => ids[id], querySelector: () => unit }, escapeHtml: String, translate });
   vm.runInContext(code, context);
   const weekDays = ["perfect", "failed", "incomplete", "future", "future", "future", "future"].map((state, i) => ({
     date: `2026-12-${String(i + 14).padStart(2, "0")}`, state

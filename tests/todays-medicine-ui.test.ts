@@ -101,7 +101,7 @@ test("Snooze matches the other actions on desktop and mobile", () => {
 test("Today's Medicines renders an accessible compact trash action", () => {
   assert.match(app, /deleteBtn\.innerHTML = DELETE_ICON_SVG/);
   assert.match(app, /deleteBtn\.setAttribute\("title", "Delete medicine"\)/);
-  assert.match(app, /deleteBtn\.setAttribute\("aria-label", `Delete medicine/);
+  assert.match(app, /deleteBtn\.setAttribute\("aria-label", translate\("dashboard\.deleteMedicine", \{ medicine: med\.name \}\)\)/);
   assert.match(style, /\.schedule-table \.medicine-delete-icon\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px/);
   assert.match(responsive, /#schedule-table tbody td:nth-child\(6\) \.medicine-delete-icon\s*\{[^}]*flex:\s*0 0 32px/);
 });

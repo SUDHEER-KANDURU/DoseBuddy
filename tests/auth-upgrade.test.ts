@@ -93,7 +93,8 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
       requests.push({ url, body: JSON.parse(options.body), authorized: true });
       return { ok: true, json: async () => ({ linked: true }) };
     },
-    completeLoginFromResponse: (value: any) => completed.push(value)
+    completeLoginFromResponse: (value: any) => completed.push(value),
+    getLanguage: () => 'te'
   };
   const setup = runInNewContext(`${app.slice(start, end)}\nsetupGoogleSignIn`, context) as () => Promise<void>;
   await setup();
@@ -132,6 +133,7 @@ test("Continue with Google renders both buttons and routes credentials to sign-i
   await submit({ preventDefault() {} });
   assert.equal(requests.at(-1)?.body.completeRegistration, true);
   assert.equal(requests.at(-1)?.body.role, "CAREGIVER");
+  assert.equal(requests.at(-1)?.body.language, "te");
   assert.equal(completed.length, 2, "new Google account completes only after role and profile review");
 });
 
@@ -221,6 +223,10 @@ test("fresh Google identity must choose a role and linked sign-ins cannot change
           time_zone: values[8], auth_version: 0, accepted_terms: 1, patient_email: null };
         return [{ insertId: 61 }, undefined];
       }
+      if (sql.startsWith("UPDATE users SET language_code=")) {
+        user.language_code = values[0];
+        return [{ affectedRows: 1 }, undefined];
+      }
       if (sql.startsWith("INSERT INTO auth_external_identities")) { linked = true; return [{ insertId: 1 }, undefined]; }
       if (sql.includes("FROM users WHERE id=")) return [[user], undefined];
       throw new Error(`Unexpected test query: ${sql}`);
@@ -239,13 +245,18 @@ test("fresh Google identity must choose a role and linked sign-ins cannot change
   assert.equal((await post({ completeRegistration: true, name: "Caregiver", acceptedTerms: true })).status, 400);
   assert.equal(user, null, "missing role cannot create an account");
   const created = await post({ completeRegistration: true, role: "CAREGIVER", name: "Caregiver",
-    acceptedTerms: true, dob: "1990-01-02", phone: "5550100" });
+    acceptedTerms: true, dob: "1990-01-02", phone: "5550100", language: "te" });
   assert.equal(created.status, 200);
-  assert.equal((await created.json() as any).role, "CAREGIVER");
+  const createdAccount = await created.json() as any;
+  assert.equal(createdAccount.role, "CAREGIVER");
+  assert.equal(createdAccount.language, "te");
+  assert.equal(createdAccount.languageSyncAvailable, true);
   assert.equal(user.phone, "5550100");
-  const signedIn = await post({ completeRegistration: true, role: "PATIENT", name: "Changed", acceptedTerms: true });
+  const signedIn = await post({ completeRegistration: true, role: "PATIENT", name: "Changed", acceptedTerms: true, language: "hi" });
   assert.equal(signedIn.status, 200);
-  assert.equal((await signedIn.json() as any).role, "CAREGIVER");
+  const existingAccount = await signedIn.json() as any;
+  assert.equal(existingAccount.role, "CAREGIVER");
+  assert.equal(existingAccount.language, "te", "a saved account preference wins on another device");
   assert.equal(user.role, "CAREGIVER");
   assert.equal(statements.filter(sql => sql.startsWith("INSERT INTO users")).length, 1);
 });

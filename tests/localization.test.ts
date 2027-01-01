@@ -3,11 +3,13 @@ import test from 'node:test';
 import languages from '../shared/languages.json' with { type: 'json' };
 import { formatCurrency, formatDate, formatMeasurement, formatNumber, getLanguage, getLanguageInfo, initialLanguage, normalizeLanguage, setLanguage, translate } from '../DoseBuddy_frontend/localization.js';
 
-test('the ten-language registry uses native labels and limits RTL to Urdu', () => {
-  assert.equal(languages.length, 10);
-  assert.deepEqual(languages.map(language => language.code), ['en', 'bn', 'gu', 'hi', 'kn', 'ml', 'mr', 'ta', 'te', 'ur']);
+test('the scheduled-language registry uses native labels and RTL where needed', () => {
+  assert.equal(languages.length, 23);
+  assert.deepEqual(languages.map(language => language.code), ['en', 'as', 'bn', 'brx', 'doi', 'gu', 'hi', 'kn', 'kok', 'ks', 'mai', 'ml', 'mni', 'mr', 'ne', 'or', 'pa', 'sa', 'sat', 'sd', 'ta', 'te', 'ur']);
   assert.equal(getLanguageInfo('te').nativeName, 'తెలుగు');
   assert.equal(getLanguageInfo('ur').direction, 'rtl');
+  assert.equal(getLanguageInfo('ks').direction, 'rtl');
+  assert.equal(getLanguageInfo('sd').direction, 'rtl');
   assert.equal(getLanguageInfo('ta').direction, 'ltr');
   assert.equal(normalizeLanguage('unsupported'), 'en');
 });

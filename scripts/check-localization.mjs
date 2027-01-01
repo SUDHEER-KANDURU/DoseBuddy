@@ -6,9 +6,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const frontend = path.join(root, 'DoseBuddy_frontend');
 const languages = JSON.parse(readFileSync(path.join(root, 'shared/languages.json'), 'utf8'));
 const readPack = code => JSON.parse(readFileSync(path.join(frontend, 'locales', `${code}.json`), 'utf8'));
+const isPlural = value => value && typeof value === 'object' && !Array.isArray(value) &&
+  'other' in value && Object.keys(value).every(key => ['zero', 'one', 'two', 'few', 'many', 'other'].includes(key));
 const flatten = (object, prefix = '') => Object.fromEntries(Object.entries(object).flatMap(([name, value]) => {
   const key = prefix ? `${prefix}.${name}` : name;
-  return typeof value === 'string' || (value && typeof value === 'object' && 'other' in value)
+  return typeof value === 'string' || isPlural(value)
     ? [[key, value]] : Object.entries(flatten(value, key));
 }));
 const placeholders = value => [...new Set(String(value).match(/\{[a-zA-Z][a-zA-Z0-9]*\}/g) || [])].sort();
@@ -28,6 +30,8 @@ const report = languages.map(language => {
     const source = english[key];
     const sourceParts = typeof source === 'string' ? [source] : Object.values(source);
     const parts = typeof value === 'string' ? [value] : Object.values(value);
+    if (parts.some(part => typeof part !== 'string' || !part.trim()))
+      throw new Error(`${language.code}: empty or invalid translation at ${key}`);
     if (typeof source !== typeof value || parts.length !== sourceParts.length)
       throw new Error(`${language.code}: plural shape mismatch at ${key}`);
     for (let index = 0; index < parts.length; index++) {
@@ -36,12 +40,17 @@ const report = languages.map(language => {
     }
   }
   const translatedKeys = Object.keys(pack).length;
+  if (language.status === 'complete' && translatedKeys !== keys.length)
+    throw new Error(`${language.code}: a complete language pack has ${keys.length - translatedKeys} missing keys`);
   return {
     code: language.code, name: language.name, status: language.status || 'draft',
     totalKeys: keys.length, translatedKeys, missingKeys: keys.length - translatedKeys,
     fallbackKeys: keys.length - translatedKeys,
     machineDraftKeys: language.code === 'en' ? 0 : translatedKeys,
     humanReviewedKeys: 0,
+    clinicalReview: language.code === 'en'
+      ? { status: 'source', reviewer: null, approvedAt: null, revision: 1 }
+      : { status: 'awaiting_review', reviewer: null, approvedAt: null, revision: 1 },
     catalogueCoveragePercent: Math.round(100 * translatedKeys / keys.length * 10) / 10,
     applicationCoverage: 'not measured; most interface strings are not yet catalogued'
   };

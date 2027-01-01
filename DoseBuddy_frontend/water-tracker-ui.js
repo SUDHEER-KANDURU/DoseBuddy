@@ -1,3 +1,5 @@
+import { getLanguageInfo, translate } from "./localization.js";
+
 export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, openModal, closeModal }) {
     let state = null, initialized = false, busy = false, pending = null, stateUserId = null, loadGeneration = 0;
     const el = id => document.getElementById(id);
@@ -61,30 +63,30 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
         const visualPercent = Math.min(100, Math.max(0, total / goal * 100));
         el("water-total").textContent = `${total} ml`;
         el("water-goal").textContent = `${goal} ml`;
-        el("water-goal-source").textContent = isLimit ? "Clinician-provided limit" : state.goalCustomized ? "Your chosen goal" : "Editable starting estimate";
+        el("water-goal-source").textContent = translate(isLimit ? "water.clinicianLimit" : state.goalCustomized ? "water.chosenGoal" : "water.startingEstimate");
         el("water-glass-percent").textContent = `${percent}%`;
-        el("water-progress-text").textContent = `${percent}% of your ${isLimit ? "clinician-provided limit" : "daily goal"}`;
+        el("water-progress-text").textContent = translate(isLimit ? "water.limitProgress" : "water.goalProgress", { percent });
         el("water-remaining").textContent = isLimit
-            ? total >= goal ? "At or above your recorded limit" : `${goal - total} ml before your recorded limit`
-            : total >= goal ? "Your chosen goal is reached" : `${goal - total} ml remaining`;
+            ? total >= goal ? translate("water.limitReached") : translate("water.beforeLimit", { amount: goal - total })
+            : total >= goal ? translate("water.goalReached") : translate("water.remaining", { amount: goal - total });
         el("water-fill").style.height = `${visualPercent}%`;
         el("water-progress-fill").style.width = `${visualPercent}%`;
         const progress = card().querySelector(".water-progress");
-        progress.setAttribute("aria-label", isLimit ? "Clinician-provided water limit" : "Daily water goal");
+        progress.setAttribute("aria-label", translate(isLimit ? "water.limitLabel" : "water.goalLabel"));
         progress.setAttribute("aria-valuenow", String(Math.round(visualPercent)));
-        progress.setAttribute("aria-valuetext", `${total} of ${goal} milliliters ${isLimit ? "recorded limit" : "goal"}`);
-        card().querySelector(".water-visual").setAttribute("aria-label", `Water glass, ${percent} percent of ${isLimit ? "recorded limit" : "daily goal"}`);
+        progress.setAttribute("aria-valuetext", translate(isLimit ? "water.limitValue" : "water.goalValue", { total, goal }));
+        card().querySelector(".water-visual").setAttribute("aria-label", translate(isLimit ? "water.limitGlass" : "water.goalGlass", { percent }));
         const p = state.preferences;
-        el("water-reminder-badge").textContent = p.clinicianLimit ? "Clinician limit" : p.remindersEnabled ? p.pausedLocalDate === state.localDate ? "Paused today" : "Reminders on" : "Reminders off";
+        el("water-reminder-badge").textContent = translate(p.clinicianLimit ? "water.clinicianBadge" : p.remindersEnabled ? p.pausedLocalDate === state.localDate ? "water.pausedToday" : "water.remindersOn" : "dashboard.remindersOff");
         const snoozed = p.snoozedUntil && Date.parse(p.snoozedUntil) > Date.now();
         const next = state.nextReminderAt ? new Date(state.nextReminderAt) : null;
-        el("water-next-reminder").textContent = p.clinicianLimit ? "Reminders stay off for a clinician-provided fluid limit." :
-            !p.remindersEnabled ? "Water reminders are off." : total >= goal ? "Goal reached; no more reminders today." :
-            p.pausedLocalDate === state.localDate ? "Reminders paused for today." :
-            snoozed ? `Snoozed until ${new Date(p.snoozedUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` :
-            next && !Number.isNaN(next.getTime()) ? `Next planned reminder: ${next.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}.` : "No reminder is scheduled in this waking window.";
+        el("water-next-reminder").textContent = p.clinicianLimit ? translate("water.limitReminderOff") :
+            !p.remindersEnabled ? translate("water.remindersOff") : total >= goal ? translate("water.goalReminderOff") :
+            p.pausedLocalDate === state.localDate ? translate("water.pausedReminder") :
+            snoozed ? translate("water.snoozedUntil", { time: new Date(p.snoozedUntil).toLocaleTimeString(getLanguageInfo().locale, { hour: "numeric", minute: "2-digit" }) }) :
+            next && !Number.isNaN(next.getTime()) ? translate("water.nextReminder", { time: next.toLocaleString(getLanguageInfo().locale, { weekday: "short", hour: "numeric", minute: "2-digit" }) }) : translate("water.noReminder");
         el("water-snooze").disabled = busy || !p.remindersEnabled || p.clinicianLimit;
-        el("water-snooze").textContent = snoozed ? "Resume reminders" : "Snooze reminders for 1 hour";
+        el("water-snooze").textContent = translate(snoozed ? "water.resume" : "water.snoozeOneHour");
         if (!el("water-settings-modal")?.classList.contains("modal-open")) {
             el("water-goal-input").value = String(goal);
             el("water-goal-input").min = p.clinicianLimit ? "50" : "250";
@@ -229,5 +231,5 @@ export function createWaterTracker({ apiBase, authFetch, getUser, enablePush, op
         el("water-settings-status").textContent = "";
         openModal?.("water-settings-modal");
     };
-    return { init, load, openSettings };
+    return { init, load, openSettings, refreshLanguage: () => render() };
 }

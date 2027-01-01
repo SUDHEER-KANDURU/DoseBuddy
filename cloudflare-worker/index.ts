@@ -6749,7 +6749,7 @@ const worker = {
           await query(env, "UPDATE users SET language_code=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?", [body.language, actor.id]);
         } catch (error) {
           if (error && typeof error === "object" && "code" in error && error.code === "ER_BAD_FIELD_ERROR")
-            return json({ message: "Language preference is not available until the database migration is applied." }, 503);
+            return json({ code: "LANGUAGE_MIGRATION_REQUIRED", message: "Language preference is not available until the database migration is applied." }, 503);
           throw error;
         }
         return json({ language: body.language });

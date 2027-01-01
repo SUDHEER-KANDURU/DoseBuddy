@@ -1450,8 +1450,10 @@ function switchToLoginMode() {
     document.getElementById("google-complete-form").hidden = true;
     const googleArea = document.getElementById("google-auth-area");
     if (googleArea?.dataset.ready) googleArea.hidden = false;
-    document.getElementById("google-flow-label").textContent = "Sign in with Google";
-    document.getElementById("google-auth-unavailable").textContent = "Google sign-in is temporarily unavailable.";
+    document.getElementById("google-flow-label").dataset.i18n = "auth.google";
+    document.getElementById("google-flow-label").textContent = translate("auth.google");
+    document.getElementById("google-auth-unavailable").dataset.i18n = "auth.googleUnavailable";
+    document.getElementById("google-auth-unavailable").textContent = translate("auth.googleUnavailable");
     document.getElementById("login-header").style.display = "block";
     document.getElementById("signup-header").style.display = "none";
     document.getElementById("login-form").style.display = "block";
@@ -1470,8 +1472,10 @@ function switchToSignupMode() {
     document.getElementById("google-complete-form").hidden = true;
     const googleArea = document.getElementById("google-auth-area");
     if (googleArea?.dataset.ready) googleArea.hidden = false;
-    document.getElementById("google-flow-label").textContent = "Sign up with Google";
-    document.getElementById("google-auth-unavailable").textContent = "Google sign-up is temporarily unavailable.";
+    document.getElementById("google-flow-label").dataset.i18n = "auth.googleSignUp";
+    document.getElementById("google-flow-label").textContent = translate("auth.googleSignUp");
+    document.getElementById("google-auth-unavailable").dataset.i18n = "auth.googleSignupUnavailable";
+    document.getElementById("google-auth-unavailable").textContent = translate("auth.googleSignupUnavailable");
     document.getElementById("login-header").style.display = "none";
     document.getElementById("signup-header").style.display = "block";
     document.getElementById("login-form").style.display = "none";
@@ -1484,7 +1488,9 @@ function switchToSignupMode() {
     goToSignupStep(1);
     document.getElementById("su-email").readOnly = false;
     document.getElementById("signup-password-fields").hidden = !registrationTicket;
-    document.getElementById("step1-next-btn").textContent = registrationTicket ? "Continue" : "Send verification code";
+    const step1Button = document.getElementById("step1-next-btn");
+    step1Button.dataset.i18nTextNode = registrationTicket ? "auth.continue" : "auth.sendCode";
+    step1Button.textContent = translate(step1Button.dataset.i18nTextNode);
 }
 
 function setupSignupSteps() {
@@ -1571,6 +1577,7 @@ function setupSignupSteps() {
                 gender: document.getElementById("su-gender")?.value || "",
                 emergencyContact,
                 acceptedTerms: document.getElementById("su-terms")?.checked || false,
+                language: getLanguage(),
                 timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
             };
             body.registrationTicket = registrationTicket;
@@ -2286,6 +2293,7 @@ async function setupGoogleSignIn() {
                 dob: document.getElementById("google-complete-dob").value,
                 gender: document.getElementById("google-complete-gender").value,
                 emergencyContact: document.getElementById("google-complete-emergency").value.trim(),
+                language: getLanguage(),
                 timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
             }) });
             const data = await response.json().catch(() => ({}));
@@ -2445,8 +2453,9 @@ function showOtpVerificationForm(email) {
     // Show OTP form
     const otpForm = document.getElementById("otp-verify-form");
     otpForm.style.display = "block";
-    document.getElementById("otp-subtitle").textContent =
-        `If this address can register, check ${email} (including Spam) for a 6-digit code. Already registered? Sign in or use Forgot password.`;
+    const otpSubtitle = document.getElementById("otp-subtitle");
+    otpSubtitle.removeAttribute("data-i18n");
+    otpSubtitle.textContent = translate("auth.checkEmailAddress", { email });
     document.getElementById("otp-input").value = "";
     document.getElementById("otp-error").textContent = "";
     document.getElementById("otp-form-error").textContent = "";
@@ -2479,7 +2488,7 @@ function setupOtpVerification() {
 
         const btn = document.getElementById("otp-submit-btn");
         btn.disabled = true;
-        btn.textContent = "Verifying...";
+        btn.textContent = translate("auth.verifying");
 
         try {
             const res = await fetch(`${API_BASE}/auth/verify-email`, {
@@ -2505,7 +2514,8 @@ function setupOtpVerification() {
             document.getElementById("signup-header").style.display = "block";
             document.getElementById("su-email").readOnly = true;
             document.getElementById("signup-password-fields").hidden = false;
-            document.getElementById("step1-next-btn").textContent = "Continue";
+            document.getElementById("step1-next-btn").dataset.i18nTextNode = "auth.continue";
+            document.getElementById("step1-next-btn").textContent = translate("auth.continue");
             document.querySelector(".auth-card")?.classList.add("auth-card-wide");
             goToSignupStep(1);
             document.getElementById("su-password").focus();
@@ -2514,7 +2524,7 @@ function setupOtpVerification() {
             errorElem.textContent = "Something went wrong. Please try again.";
         } finally {
             btn.disabled = false;
-            btn.textContent = "Verify Email";
+            btn.textContent = translate("auth.verifyEmailAction");
         }
     });
 
@@ -2567,7 +2577,8 @@ function showForgotPasswordForm() {
     document.getElementById("fp-email").value = "";
     document.getElementById("fp-email-group").style.display = "block";
     document.getElementById("fp-otp-section").style.display = "none";
-    document.getElementById("fp-submit-btn").textContent = "Send Reset Code";
+    document.getElementById("fp-submit-btn").dataset.i18n = "auth.sendResetCode";
+    document.getElementById("fp-submit-btn").textContent = translate("auth.sendResetCode");
     document.getElementById("fp-form-error").textContent = "";
     document.getElementById("fp-email-error").textContent = "";
 
@@ -2607,7 +2618,7 @@ function setupForgotPassword() {
 
             const btn = document.getElementById("fp-submit-btn");
             btn.disabled = true;
-            btn.textContent = "Sending...";
+            btn.textContent = translate("auth.sending");
 
             try {
                 const res = await fetch(`${API_BASE}/auth/forgot-password`, {
@@ -2627,14 +2638,15 @@ function setupForgotPassword() {
                 forgotPasswordStep = "reset";
                 document.getElementById("fp-email-group").style.display = "none";
                 document.getElementById("fp-otp-section").style.display = "block";
-                document.getElementById("fp-submit-btn").textContent = "Reset Password";
+                document.getElementById("fp-submit-btn").dataset.i18n = "auth.resetPasswordAction";
+                document.getElementById("fp-submit-btn").textContent = translate("auth.resetPasswordAction");
                 showToast("Check your email for a reset code. If none arrives, try again later.", "info", 4000);
                 document.getElementById("fp-otp").focus();
             } catch (err) {
                 errorElem.textContent = "Something went wrong. Please try again.";
             } finally {
                 btn.disabled = false;
-                if (forgotPasswordStep === "email") btn.textContent = "Send Reset Code";
+                if (forgotPasswordStep === "email") btn.textContent = translate("auth.sendResetCode");
             }
         } else {
             // Step 2: Verify OTP and reset password
@@ -2659,7 +2671,7 @@ function setupForgotPassword() {
 
             const btn = document.getElementById("fp-submit-btn");
             btn.disabled = true;
-            btn.textContent = "Resetting...";
+            btn.textContent = translate("auth.resetting");
 
             try {
                 const res = await fetch(`${API_BASE}/auth/reset-password`, {
@@ -2684,7 +2696,7 @@ function setupForgotPassword() {
                 errorElem.textContent = "Something went wrong. Please try again.";
             } finally {
                 btn.disabled = false;
-                btn.textContent = "Reset Password";
+                btn.textContent = translate("auth.resetPasswordAction");
             }
         }
     });
@@ -3293,17 +3305,17 @@ function updateGreeting() {
     let greetingText;
 
     if (hour >= 5 && hour < 12) {
-        greetingText = "Good Morning";
+        greetingText = translate("dashboard.morning");
     } else if (hour >= 12 && hour < 17) {
-        greetingText = "Good Afternoon";
+        greetingText = translate("dashboard.afternoon");
     } else if (hour >= 17 && hour < 21) {
-        greetingText = "Good Evening";
+        greetingText = translate("dashboard.evening");
     } else {
-        greetingText = "Good Night";
+        greetingText = translate("dashboard.night");
     }
 
     // Format today's date as "Thursday, June 4, 2026"
-    const formattedDate = now.toLocaleDateString(undefined, {
+    const formattedDate = now.toLocaleDateString(getLanguageInfo().locale, {
         weekday: "long",
         year:    "numeric",
         month:   "long",
@@ -3517,7 +3529,7 @@ async function renderDashboard() {
             noMedsMsg.style.display = "block";
             noMedsMsg.textContent = medsRes.status === "rejected"
                 ? "Could not load medicines from server."
-                : "No medicines scheduled for today.";
+                : translate("dashboard.noMedicines");
             scheduleTable.style.display = "none";
             if (statsElem) statsElem.textContent = "";
             clearScheduledTimeouts();
@@ -3595,27 +3607,34 @@ async function renderDashboard() {
                 const diff = (reminderInstant(todayStr, displayTime, context.timeZone || reminderZone()) - Date.now()) / 60000;
                 if (caregiver && !context.viewAdherenceHistory) {
                     statusSpan.classList.add("status-pending");
-                    statusSpan.textContent = "Status not shared";
+                    statusSpan.dataset.i18n = "dashboard.statusNotShared";
+                    statusSpan.textContent = translate("dashboard.statusNotShared");
                 } else if (doseStatus === "TAKEN") {
                     statusSpan.classList.add("status-taken");
-                    statusSpan.textContent = "Taken";
+                    statusSpan.dataset.i18n = "dashboard.taken";
+                    statusSpan.textContent = translate("dashboard.taken");
                 } else if (doseStatus === "SKIPPED") {
                     statusSpan.classList.add("status-skipped");
-                    statusSpan.textContent = "Skipped";
+                    statusSpan.dataset.i18n = "dashboard.skipped";
+                    statusSpan.textContent = translate("dashboard.skipped");
                 } else if (doseStatus === "MISSED") {
                     statusSpan.classList.add("status-missed");
-                    statusSpan.textContent = "Missed";
+                    statusSpan.dataset.i18n = "dashboard.missed";
+                    statusSpan.textContent = translate("dashboard.missed");
                 } else {
                     statusSpan.classList.add("status-pending");
                     if (diff > 0) {
-                        statusSpan.textContent = "Upcoming";
+                        statusSpan.dataset.i18n = "dashboard.upcoming";
+                        statusSpan.textContent = translate("dashboard.upcoming");
                     } else if (diff >= -30) {
-                        statusSpan.textContent = "Due now";
+                        statusSpan.dataset.i18n = "dashboard.dueNow";
+                        statusSpan.textContent = translate("dashboard.dueNow");
                     } else {
                         // The browser's wall clock is not the authoritative
                         // dose state. The server performs the MISSED transition;
                         // keep late pending doses actionable until then.
-                        statusSpan.textContent = "Overdue";
+                        statusSpan.dataset.i18n = "dashboard.overdue";
+                        statusSpan.textContent = translate("dashboard.overdue");
                     }
                 }
                 statusCell.appendChild(statusSpan);
@@ -3626,7 +3645,7 @@ async function renderDashboard() {
                     if (!isNaN(snoozeDate.getTime()) && snoozeDate.getTime() > Date.now()) {
                         snoozeBadge = document.createElement("span");
                         snoozeBadge.className = "snooze-badge";
-                        snoozeBadge.textContent = "Snoozed " + snoozeDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+                        snoozeBadge.textContent = translate("dashboard.snoozed", { time: snoozeDate.toLocaleTimeString(getLanguageInfo().locale, { hour: "2-digit", minute: "2-digit" }) });
                         statusCell.appendChild(snoozeBadge);
                     }
                 }
@@ -3639,31 +3658,31 @@ async function renderDashboard() {
 
                 if (doseStatus === "TAKEN") {
                     const takenBtn = document.createElement("button");
-                    takenBtn.textContent = "Taken";
+                    takenBtn.textContent = translate("dashboard.taken");
                     takenBtn.className = "action-btn action-btn-disabled";
                     takenBtn.disabled = true;
                     actionWrapper.appendChild(takenBtn);
                 } else if (doseStatus === "SKIPPED") {
                     const skippedBtn = document.createElement("button");
-                    skippedBtn.textContent = "Skipped";
+                    skippedBtn.textContent = translate("dashboard.skipped");
                     skippedBtn.className = "action-btn action-btn-disabled";
                     skippedBtn.disabled = true;
                     actionWrapper.appendChild(skippedBtn);
                 } else if (doseStatus === "MISSED") {
                     const missedBtn = document.createElement("button");
-                    missedBtn.textContent = "Missed";
+                    missedBtn.textContent = translate("dashboard.missed");
                     missedBtn.className = "action-btn action-btn-disabled";
                     missedBtn.disabled = true;
                     actionWrapper.appendChild(missedBtn);
                 } else if (caregiver) {
                     const viewLabel = document.createElement("span");
                     viewLabel.className = "action-btn action-btn-disabled";
-                    viewLabel.textContent = "Patient controls dose";
+                    viewLabel.textContent = translate("dashboard.patientControlsDose");
                     actionWrapper.appendChild(viewLabel);
                 } else {
                     // PENDING: Mark taken and a single dose-action menu.
                     const takeBtn = document.createElement("button");
-                    takeBtn.textContent = diff > 0 ? "Upcoming" : "Mark taken";
+                    takeBtn.textContent = translate(diff > 0 ? "dashboard.upcoming" : "dashboard.markTaken");
                     takeBtn.className = diff > 0 ? "action-btn action-btn-disabled" : "action-btn action-btn-take";
                     takeBtn.disabled = diff > 0;
                     if (diff <= 0) takeBtn.addEventListener("click", async (event) => {
@@ -3681,10 +3700,10 @@ async function renderDashboard() {
                         const canSnooze = true;
                         const snoozeSelect = document.createElement("select");
                         snoozeSelect.className = "snooze-select";
-                        snoozeSelect.setAttribute("aria-label", `Dose action for ${med.name} at ${displayTime}`);
+                        snoozeSelect.setAttribute("aria-label", translate("dashboard.doseAction", { medicine: med.name, time: displayTime }));
                         const placeholder = document.createElement("option");
                         placeholder.value = "";
-                        placeholder.textContent = canSnooze ? "Snooze" : "Dose actions";
+                        placeholder.textContent = canSnooze ? translate("dashboard.snooze") : "Dose actions";
                         snoozeSelect.appendChild(placeholder);
                         if (canSnooze) [10, 20, 30, 60].forEach((mins) => {
                             const opt = document.createElement("option");
@@ -3694,7 +3713,7 @@ async function renderDashboard() {
                         });
                         const skipOption = document.createElement("option");
                         skipOption.value = "skip";
-                        skipOption.textContent = "Skip dose";
+                        skipOption.textContent = translate("dashboard.skipDose");
                         snoozeSelect.appendChild(skipOption);
                         let actionInFlight = false;
                         snoozeSelect.addEventListener("change", async () => {
@@ -3726,7 +3745,7 @@ async function renderDashboard() {
                                             snoozeBadge.className = "snooze-badge";
                                             statusCell.appendChild(snoozeBadge);
                                         }
-                                        snoozeBadge.textContent = "Snoozed " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+                                        snoozeBadge.textContent = translate("dashboard.snoozed", { time: d.toLocaleTimeString(getLanguageInfo().locale, { hour: "2-digit", minute: "2-digit" }) });
                                         snoozeBadge.style.display = "";
                                         invalidateDataCache("/logs/today/");
                                         renderDashboard().catch(err => console.warn("Dashboard refresh after snooze failed:", err));
@@ -3749,7 +3768,7 @@ async function renderDashboard() {
                     detailsBtn.type = "button";
                     detailsBtn.textContent = "i";
                     detailsBtn.className = "medicine-info-button";
-                    detailsBtn.setAttribute("aria-label", `View and edit details for ${med.name}`);
+                    detailsBtn.setAttribute("aria-label", translate("dashboard.viewMedicine", { medicine: med.name }));
                     detailsBtn.setAttribute("title", "View and edit medicine details");
                     detailsBtn.addEventListener("click", () => openStockModal(Number(med.id), med));
                     actionWrapper.appendChild(detailsBtn);
@@ -3761,7 +3780,7 @@ async function renderDashboard() {
                     deleteBtn.type = "button";
                     deleteBtn.innerHTML = DELETE_ICON_SVG;
                     deleteBtn.className = "action-btn action-btn-delete medicine-delete-icon";
-                    deleteBtn.setAttribute("aria-label", `Delete medicine ${med.name}`);
+                    deleteBtn.setAttribute("aria-label", translate("dashboard.deleteMedicine", { medicine: med.name }));
                     deleteBtn.setAttribute("title", "Delete medicine");
                     deleteBtn.dataset.medId = med.id;
 
@@ -3797,9 +3816,9 @@ async function renderDashboard() {
         const percent = completedDoses === 0 ? 0 : Math.round((takenDoses / completedDoses) * 100);
 
         if (statsElem && totalDoses > 0) {
-            statsElem.textContent =
-                caregiver && !context.viewAdherenceHistory ? `Today: ${totalDoses} scheduled doses · outcomes not shared` :
-                `Today: ${totalDoses} doses · ${takenDoses} taken · ${missedDoses > 0 ? missedDoses + " missed · " : ""}${skippedDoses > 0 ? skippedDoses + " skipped · " : ""}${pending} pending`;
+            statsElem.textContent = caregiver && !context.viewAdherenceHistory
+                ? translate("dashboard.sharedSummary", { total: totalDoses })
+                : translate("dashboard.todaySummary", { total: totalDoses, taken: takenDoses, missed: missedDoses, skipped: skippedDoses, pending });
         }
 
         if (totalElem)    totalElem.textContent    = meds.length;
@@ -4490,7 +4509,7 @@ async function renderReports(preloadedHistory, preloadedContext) {
         if (dashboardIsVisible) {
             if (dashEmpty) {
                 dashEmpty.style.display = hasData ? "none" : "block";
-                if (!hasData) dashEmpty.textContent = "No taken or missed doses in this period.";
+                if (!hasData) dashEmpty.textContent = translate("dashboard.chartNoData");
             }
             if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
             const _existingDash = chartReady ? Chart.getChart(dashCtx) : null;
@@ -4501,7 +4520,7 @@ async function renderReports(preloadedHistory, preloadedContext) {
                     labels,
                     datasets: [
                         {
-                            label: "Taken",
+                            label: translate("dashboard.taken"),
                             data: takenValues,
                             backgroundColor: "rgba(0,161,155,0.18)",
                             borderColor: "#00A19B",
@@ -11556,12 +11575,13 @@ function setupLanguageControls() {
     const profileSelect = document.getElementById("language-select");
     const search = document.getElementById("language-search");
     const status = document.getElementById("language-save-status");
-    const optionLabel = language => `${language.nativeName} (${language.name})`;
+    const optionLabel = language => `${language.nativeName} (${language.name})${language.status === "pending" ? ` — ${translate("profile.translationPending")}` : ""}`;
     const populate = (select, query = "") => {
         if (!select) return;
         const chosen = getLanguage();
         select.replaceChildren(...languages.filter(language =>
-            `${language.nativeName} ${language.name} ${language.code}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()) || language.code === chosen
+            (language.status !== "pending" || language.code === chosen) &&
+            (`${language.nativeName} ${language.name} ${language.code}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()) || language.code === chosen)
         ).map(language => new Option(optionLabel(language), language.code)));
         select.value = chosen;
     };
@@ -11571,10 +11591,26 @@ function setupLanguageControls() {
     document.addEventListener("dosebuddy:languagechange", () => {
         populate(authSelect);
         populate(profileSelect, search?.value.trim());
+        const otpForm = document.getElementById("otp-verify-form");
+        if (otpForm?.style.display === "block" && pendingOtpEmail) {
+            document.getElementById("otp-subtitle").textContent = translate("auth.checkEmailAddress", { email: pendingOtpEmail });
+        }
+        if (currentUser) {
+            updateGreeting();
+            waterTracker.refreshLanguage();
+            if (lastStreakData) applyStreakToUI(lastStreakData, false);
+            if (weeklyChart) {
+                weeklyChart.data.datasets[0].label = translate("dashboard.taken");
+                weeklyChart.data.datasets[1].label = translate("dashboard.missed");
+                weeklyChart.update("none");
+            }
+        }
     });
     authSelect?.addEventListener("change", () => setLanguage(authSelect.value).catch(() => {}));
     profileSelect?.addEventListener("change", async () => {
         if (!currentUser) return;
+        languagePreferenceRevision++;
+        const accountId = currentUser.id;
         const previous = getLanguage();
         const selected = profileSelect.value;
         if (!currentUser.languageSyncAvailable) {
@@ -11586,31 +11622,35 @@ function setupLanguageControls() {
         }
         languageSavePending = true;
         profileSelect.disabled = true;
-        await setLanguage(selected);
-        if (status) status.textContent = "Saving language preference...";
         try {
+            await setLanguage(selected);
+            if (status) status.textContent = translate("profile.saving");
             const response = await authFetch(`${API_BASE}/user/language`, {
                 method: "PUT", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ language: selected })
             });
             if (!response.ok) {
-                const result = await response.json().catch(() => ({}));
-                if (response.status === 503) {
+                const problem = await response.json().catch(() => ({}));
+                if (response.status === 503 && problem.code === "LANGUAGE_MIGRATION_REQUIRED") {
+                    if (currentUser?.id !== accountId) return;
                     currentUser.languageSyncAvailable = false;
                     currentUser.language = selected;
                     saveToLS(LS_CURRENT_USER_KEY, currentUser);
                     if (status) status.textContent = translate("profile.deviceOnly");
                     return;
                 }
-                throw new Error(result.message || "Could not save language preference.");
+                throw new Error("Language save failed");
             }
+            const saved = await response.json().catch(() => ({}));
+            if (saved.language !== selected || currentUser?.id !== accountId) throw new Error("Language save was not confirmed");
             currentUser.language = selected;
             _profileFetchedAt = Date.now();
             saveToLS(LS_CURRENT_USER_KEY, currentUser);
-            if (status) status.textContent = selected === "en" ? "Language saved." : translate("profile.englishFallback");
+            if (status) status.textContent = translate("profile.languageSaved");
         } catch (error) {
+            if (currentUser?.id !== accountId) return;
             await setLanguage(previous);
-            if (status) status.textContent = error.message;
+            if (status) status.textContent = translate("profile.languageSaveFailed");
         } finally {
             languageSavePending = false;
             profileSelect.disabled = false;
@@ -11687,15 +11727,19 @@ async function openProfileSettingsModal() {
 
     // Step 2 — background refresh: silently re-fetch and update the form
     // if the server has newer data. Never blocks the modal from opening.
+    const profileAccountId = currentUser.id;
+    const languageRevisionAtFetch = languagePreferenceRevision;
     try {
-        const res = await authFetch(`${API_BASE}/user/profile/${currentUser.id}`);
+        const res = await authFetch(`${API_BASE}/user/profile/${profileAccountId}`);
         if (!res.ok) return; // stale data already shown — that's fine
         const profile = await res.json();
+        if (currentUser?.id !== profileAccountId) return;
         _profileFetchedAt = Date.now();
 
         currentUser = { ...currentUser, ...profile,
-            language: languageSavePending ? currentUser.language : profile.languageSyncAvailable ? profile.language : initialLanguage() };
-        if (!languageSavePending) setLanguage(currentUser.language).catch(() => {});
+            language: languageSavePending || languageRevisionAtFetch !== languagePreferenceRevision
+                ? currentUser.language : profile.languageSyncAvailable ? profile.language : initialLanguage() };
+        if (!languageSavePending && languageRevisionAtFetch === languagePreferenceRevision) setLanguage(currentUser.language).catch(() => {});
         saveToLS(LS_CURRENT_USER_KEY, currentUser);
 
         // Only update the form if the modal is still open
@@ -13388,6 +13432,7 @@ function generateVitalsInsights(records) {
 }
 
 const announcedStreakBadges = new Set();
+let lastStreakData = null;
 function announceStreakBadge(data) {
     const key = data?.newlyUnlockedBadge;
     const identity = `${currentUser?.id}:${key}`;
@@ -13404,7 +13449,7 @@ async function renderStreakPanel() {
     const accountId = currentUser.id;
     const status = document.getElementById("streak-load-status");
     const retry = document.getElementById("streak-retry");
-    if (status) { status.hidden = false; status.textContent = "Updating streak…"; }
+    if (status) { status.hidden = false; status.textContent = translate("dashboard.updatingStreak"); }
     if (retry) retry.hidden = true;
 
     try {
@@ -13419,7 +13464,7 @@ async function renderStreakPanel() {
     } catch (err) {
         console.warn("Streak panel load failed:", err);
         if (currentUser?.id !== accountId) return;
-        if (status) { status.hidden = false; status.textContent = "Streak progress is unavailable. Your dose records are unchanged."; }
+        if (status) { status.hidden = false; status.textContent = translate("dashboard.streakUnavailable"); }
         if (retry) retry.hidden = false;
     }
 }
@@ -13432,6 +13477,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function applyStreakToUI(data, animate) {
+    lastStreakData = data;
     const currentStreak  = data.currentStreak  || 0;
     const longestStreak  = Math.max(data.longestStreak || 0, currentStreak);
     const perfectWeek    = data.perfectDaysThisWeek  || 0;
@@ -13451,18 +13497,18 @@ function applyStreakToUI(data, animate) {
     }
     if (bestEl)  bestEl.textContent  = longestStreak;
     const unitEl = document.querySelector("#streak-main-card .streak-unit");
-    if (unitEl) unitEl.textContent = currentStreak === 1 ? "day" : "days";
+    if (unitEl) unitEl.textContent = translate(currentStreak === 1 ? "dashboard.day" : "dashboard.days");
     if (subEl) {
         const progress = data.todayProgress;
         if (progress && progress.total > 0) {
             const note = progress.missed || progress.skipped
-                ? "A missed or skipped dose breaks today's run"
-                : progress.pending || progress.unknown ? "Complete the remaining doses to finish today" : "All scheduled doses taken today";
-            subEl.textContent = `${progress.taken} of ${progress.total} doses taken today · ${note}`;
+                ? translate("dashboard.streakMissedNote")
+                : progress.pending || progress.unknown ? translate("dashboard.streakPendingNote") : translate("dashboard.streakCompleteNote");
+            subEl.textContent = translate("dashboard.streakTakenProgress", { taken: progress.taken, total: progress.total, note });
         } else if (currentStreak === 0) {
-            subEl.textContent = "No doses scheduled today. A streak starts after a perfect day.";
+            subEl.textContent = translate("dashboard.streakNoDoses");
         } else if (currentStreak > 0) {
-            subEl.textContent = "No doses scheduled today. Your last perfect day remains recorded.";
+            subEl.textContent = translate("dashboard.streakRestDay");
         }
     }
     if (fireEl) {
@@ -13470,7 +13516,7 @@ function applyStreakToUI(data, animate) {
     }
 
     const weekCount = document.getElementById("streak-week-count");
-    if (weekCount) weekCount.textContent = `${perfectWeek}/7 perfect days`;
+    if (weekCount) weekCount.textContent = translate("dashboard.perfectDays", { count: perfectWeek });
 
     const dotsRow = document.getElementById("streak-dots-row");
     if (dotsRow) {
@@ -13495,7 +13541,7 @@ function applyStreakToUI(data, animate) {
     renderBadgesGrid("badges-grid", allBadges, data.newlyUnlockedBadge);
 
     const badgesCountEl = document.getElementById("badges-unlocked-count");
-    if (badgesCountEl) badgesCountEl.textContent = `${unlockedBadges.length} badge${unlockedBadges.length !== 1 ? "s" : ""} earned`;
+    if (badgesCountEl) badgesCountEl.textContent = translate(unlockedBadges.length === 1 ? "dashboard.badgesEarnedOne" : "dashboard.badgesEarned", { count: unlockedBadges.length });
 }
 
 function setMilestoneBar(barId, pctId, current, target) {

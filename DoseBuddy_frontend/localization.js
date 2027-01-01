@@ -67,6 +67,19 @@ export function localizeStatic(root = document) {
     });
 }
 
+// Diagnostics only: return element locations, never user text or attribute values.
+// This complements the source audit when checking a rendered screen.
+export function auditRenderedLocalization(root = document) {
+    const selectors = 'h1,h2,h3,h4,button,label,th,option,.card-subtitle,.stat-label';
+    const candidates = [...root.querySelectorAll(selectors)].filter(element => {
+        if (element.closest('[hidden],[aria-hidden="true"],svg,[data-i18n],[data-i18n-text-node]')) return false;
+        if (element.children.length && [...element.children].some(child => child.matches?.('[data-i18n],[data-i18n-text-node]'))) return false;
+        return [...element.childNodes].some(node => node.nodeType === 3 && /[A-Za-z]{2}/.test(node.textContent || ''));
+    });
+    return candidates.map(element => ({ tag: element.tagName.toLowerCase(), id: element.id || null,
+        className: typeof element.className === 'string' ? element.className.slice(0, 100) : '' }));
+}
+
 export async function setLanguage(requested, { persist = true, loader } = {}) {
     const code = normalizeLanguage(requested);
     const number = ++changeNumber;
