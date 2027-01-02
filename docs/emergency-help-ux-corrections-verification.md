@@ -1,0 +1,24 @@
+# Emergency Help UX correction and verification
+
+## Changes and causes
+
+- **Chat navigation:** The prior implementation added `caregiver-chat-view` to the sidebar and a dashboard card, even though Emergency Help already contained chat. The sidebar and dashboard entries are removed. Patients open chat inside Emergency Help. Caregivers see chat there only for a selected active patient emergency, scoped to that patient's authorized relationship; a resolved event hides it. The existing relationship-scoped API, database table, messages, receipts, polling, and pagination are retained.
+- **Chat reliability:** Repeated form submissions could race while the first send was pending. A send guard prevents duplicate in-flight requests; the existing client request ID and server idempotency remain. A transient message-loading error no longer clears the visible conversation. The backend still returns a setup error if the chat migration is absent.
+- **AI routing:** Typed messages and selected assistant answers use `/api/emergency/assess` before the ordinary AI request. The Worker uses testable risk rules with negation, educational-question, and hypothetical-context exclusions. Clear active emergencies open the existing Emergency Help dialog and start its existing assistance path without waiting for model output or a location prompt. A concise call-services message is shown. The app does not place a call automatically. An already-open dialog is not reopened. If assessment cannot be reached, the ordinary AI path remains available; this is a limitation, not a guarantee of emergency detection offline.
+- **Caregiver and location configuration:** Emergency events continue to use active, consented caregiver relationships and the previously saved sharing settings on the Worker. No caregiver or location selector was added. When the browser has already granted geolocation, opening Emergency Help can reuse it for hospitals. A denied or missing permission is explained without blocking calling or chat. The backend checks consent before persisting shared coordinates. Closing the dialog preserves an active patient's location watch; resolving or stopping sharing stops it. Browser background restrictions still apply.
+- **Hospital timeout:** The emergency client had a 12-second deadline, while the Worker could fetch up to three Google pages and then try three OpenStreetMap servers sequentially, each with its own timeout. Emergency coordinate searches now request only Google's first page and try Google and the existing OpenStreetMap fallback concurrently. The OpenStreetMap path has a total nine-second budget. The client keeps the 12-second deadline, deduplicates in-flight searches, shows real results with distance when supplied and directions, and schedules a retry after provider failure. This source-level cause matches the reported timeout; live provider latency and configuration were not inspected.
+- **Theme and layout:** Emergency Help buttons, links, chat controls, hospital rows, hover and disabled states now use existing light/dark tokens. Calling and resolve/share actions retain distinct emphasis. The modal and embedded chat have compact mobile spacing and bounded scrolling.
+
+## Verification
+
+- `npm run test:unit`: **813 passed, 0 failed, 0 skipped** in the isolated release worktree. Includes emergency routing, active-event chat, dashboard startup, Google first-page, and provider fallback checks. Existing database integration tests were not rerun in this task because local MySQL credentials are entered only by the user; the earlier disposable chat tests passed before these changes.
+- `npm run build`: passed, including JavaScript syntax, TypeScript checking, and frontend asset generation.
+- `npm run i18n:check`: passed.
+- `git diff --check`: passed.
+- The earlier Phase 3 synthetic browser fixture verified chat, alert, and theme flows. A later read-only inspection of the live Chrome dashboard found the missing `getLanguageInfo` import and a 503 chat response. The corrected build has not been deployed or verified against live patient data. Mobile appearance, live Places availability, real caregiver delivery, and the live chat database state remain unverified.
+
+## Files changed for this correction
+
+`DoseBuddy_frontend/app.js`, `DoseBuddy_frontend/index.html`, `DoseBuddy_frontend/polish.css`, generated `app.min.js` and `app.min.css`, `cloudflare-worker/caregiver-support.ts`, `cloudflare-worker/emergency-risk.ts`, `cloudflare-worker/index.ts`, and the relevant AI, chat, caregiver, emergency, and Worker route tests (including `tests/emergency-auto-route-ui.test.ts`). The working tree also contains separate pre-existing localization edits; they were preserved.
+
+No production database migration, deployment, or production data change was performed during these checks.

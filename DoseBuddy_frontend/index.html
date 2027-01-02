@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
-    <link rel="stylesheet" href="app.min.css?v=7e8176ecf2bc">
+    <link rel="stylesheet" href="app.min.css?v=f030eff0c631">
 </head>
 <body>
 
@@ -175,7 +175,7 @@
         <div class="auth-card">
             <div id="login-header">
                 <h2 id="auth-title" data-i18n="auth.welcome">Welcome back!</h2>
-                <p class="auth-subtitle">Sign in to continue your health journey.</p>
+                <p class="auth-subtitle" data-i18n="auth.signInSubtitle">Sign in to continue your health journey.</p>
             </div>
             <div id="signup-header" style="display:none;">
                 <div class="signup-header-row">
@@ -831,12 +831,7 @@
                 AI Assistant
             </button>
 
-            <button class="nav-btn menu-link sidebar-link" data-view="caregiver-chat-view" type="button">
-                <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 11h9m-9 3h6"/></svg>
-                <span id="caregiver-chat-nav-label">Caregiver Chat</span><span id="caregiver-chat-badge" class="caregiver-chat-badge" hidden></span>
-            </button>
-
-            <button type="button" class="sidebar-link emergency-help-trigger" data-emergency-open>
+            <button type="button" class="sidebar-link emergency-help-trigger" data-emergency-open data-i18n-text-node="global.emergencyHelp">
                 <svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3 2.5 20h19L12 3Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v5m0 3h.01"/></svg>
                 Emergency Help
             </button>
@@ -881,8 +876,12 @@
                     </div>
                 </div>
             </div>
+            <aside id="caregiver-emergency-popup" class="caregiver-emergency-popup" role="alert" aria-live="assertive" hidden>
+                <h2>Patient emergency alert</h2>
+                <p id="caregiver-emergency-popup-text"></p>
+                <div><button id="caregiver-emergency-popup-open" type="button">View emergency</button><button id="caregiver-emergency-popup-dismiss" type="button">Dismiss</button></div>
+            </aside>
             <aside id="refill-dock" class="refill-dock" hidden aria-live="polite"></aside>
-            <button id="caregiver-chat-dashboard" class="caregiver-chat-entry" type="button"><span class="caregiver-chat-entry-icon" aria-hidden="true">✉</span><span><strong id="caregiver-chat-dashboard-title">Caregiver Chat</strong><small>Messages with your linked caregiver or patient</small></span><span id="caregiver-chat-dashboard-badge" class="caregiver-chat-badge" hidden></span><span aria-hidden="true">→</span></button>
             <div class="stats-row">
                 <div class="stat-card stat-blue">
                     <div class="stat-icon-wrap blue-bg">
@@ -934,25 +933,25 @@
             </div>
 
             <div class="two-col-grid dashboard-main-grid">
-                <div class="card">
+                <div class="card" id="today-medicines-card">
                     <div class="card-header">
                         <div>
                             <h3 class="card-title" data-i18n="dashboard.todayMedicines">Today's Medicines</h3>
-                            <p class="card-subtitle">Your scheduled doses for today</p>
+                            <p class="card-subtitle" data-i18n="dashboard.scheduledToday">Your scheduled doses for today</p>
                         </div>
-                        <span class="card-badge">Today</span>
+                        <span class="card-badge" data-i18n="dashboard.today">Today</span>
                     </div>
 
                     <div class="table-wrapper">
-                        <table id="schedule-table" class="schedule-table" aria-label="Today's medication schedule">
+                        <table id="schedule-table" class="schedule-table" aria-label="Today's medication schedule" data-i18n-aria-label="dashboard.scheduleLabel">
                             <thead>
                                 <tr>
-                                    <th scope="col">Time</th>
-                                    <th scope="col">Medicine</th>
-                                    <th scope="col">Dosage</th>
-                                    <th scope="col">Instructions</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col">Action</th>
+                                    <th scope="col" data-i18n="dashboard.time">Time</th>
+                                    <th scope="col" data-i18n="dashboard.medicine">Medicine</th>
+                                    <th scope="col" data-i18n="dashboard.dosage">Dosage</th>
+                                    <th scope="col" data-i18n="dashboard.instructions">Instructions</th>
+                                    <th scope="col" data-i18n="dashboard.status">Status</th>
+                                    <th scope="col" data-i18n="dashboard.action">Action</th>
                                 </tr>
                             </thead>
                             <tbody id="schedule-body"></tbody>
@@ -964,7 +963,7 @@
                     </p>
                 </div>
 
-                <div class="card">
+                <div class="card dashboard-card-empty" id="weekly-adherence-card">
                     <div class="card-header">
                         <div>
                             <h3 class="card-title" data-i18n="dashboard.weeklyAdherence">Weekly Adherence</h3>
@@ -972,12 +971,10 @@
                         </div>
                         <span class="card-badge" data-i18n="dashboard.sevenDays">7 Days</span>
                     </div>
-                    <div class="chart-container">
+                    <div class="chart-container" id="weekly-chart-container" hidden>
                         <canvas id="weekly-chart"></canvas>
                     </div>
-                    <p class="small-text" id="reports-empty" style="margin-top:0.5rem; display:none;">
-                        <span data-i18n="dashboard.chartEmpty">Chart will appear after you mark some doses as taken.</span>
-                    </p>
+                    <p class="small-text" id="reports-empty" role="status" style="margin-top:0.5rem;">Loading adherence…</p>
                 </div>
             </div>
 
@@ -2335,11 +2332,6 @@
             <p class="urgent-help-note"><strong>Immediate danger?</strong> Call your local emergency services now. DoseBuddy and its AI are not emergency services.</p>
         </section>
 
-        <section id="caregiver-chat-view" class="view app-view" aria-labelledby="caregiver-chat-title">
-            <div class="page-header"><div><h1 id="caregiver-chat-title" class="page-title">Caregiver Chat</h1><p class="page-subtitle">Private messages with your linked care partner</p></div></div>
-            <div class="caregiver-chat-shell card"><div id="caregiver-chat-threads" class="caregiver-chat-threads" hidden></div><div class="caregiver-chat-conversation"><header class="caregiver-chat-header"><strong id="caregiver-chat-peer">Loading conversation…</strong><span id="caregiver-chat-state" role="status" aria-live="polite"></span></header><button id="caregiver-chat-older" class="caregiver-chat-older" type="button" hidden>Load older messages</button><div id="caregiver-chat-messages" class="caregiver-chat-messages" role="log" aria-label="Conversation messages" aria-live="polite"></div><form id="caregiver-chat-form" class="caregiver-chat-form"><label class="sr-only" for="caregiver-chat-input">Message</label><textarea id="caregiver-chat-input" maxlength="2000" rows="2" placeholder="Write a message" required></textarea><button id="caregiver-chat-send" class="primary-btn" type="submit">Send</button></form></div></div>
-        </section>
-
         <section id="ai-view" class="view app-view">
 
             <div class="page-header ai-page-header">
@@ -2692,14 +2684,6 @@
         <div class="modal-header"><div class="modal-header-icon blue-bg"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg></div><div><h3 class="modal-title" id="modal-profile-title" data-i18n="global.profile">Profile Settings</h3><p class="modal-subtitle" data-i18n="profile.subtitle">Manage your personal information</p></div><button class="modal-close" data-modal="modal-profile" aria-label="Close">&times;</button></div>
         <div class="modal-body">
             <div class="profile-avatar-row"><div class="profile-avatar-preview" id="profile-avatar-preview">U</div><div><p class="profile-avatar-name" id="profile-avatar-name">User</p><p class="profile-avatar-role" id="profile-avatar-role">Patient</p></div></div>
-            <div class="modal-section-label" data-i18n="profile.language">Language</div>
-            <div class="form-group language-settings">
-                <label for="language-search" data-i18n="profile.searchLanguage">Search languages</label>
-                <input id="language-search" type="search" autocomplete="off" data-i18n-placeholder="profile.searchLanguage" placeholder="Search languages">
-                <select id="language-select" aria-label="Language"></select>
-                <small id="language-coverage-note" data-i18n="profile.languageHelp">Available translations are incomplete. Medical and safety instructions remain in English until reviewed.</small>
-                <p id="language-save-status" role="status" aria-live="polite"></p>
-            </div>
             <div class="modal-section-label">Personal Information</div>
             <div class="modal-form-grid">
                 <div class="form-group"><label for="ps-name">Full Name</label><input type="text" id="ps-name" autocomplete="name" placeholder="Your full name"></div>
@@ -2761,7 +2745,7 @@
                         <h4 class="card-title">Invitations</h4><div id="caregiver-invitations-list" class="caregiver-list"></div>
                         <h4 class="card-title">Linked patients</h4><div id="caregiver-patients-list" class="caregiver-list"></div>
                         <h4 class="card-title">Active patient emergencies</h4><div id="caregiver-account-emergencies" class="caregiver-list" aria-live="polite"></div>
-                        <div id="caregiver-account-emergency-detail" hidden><p id="caregiver-account-emergency-status"></p><div id="caregiver-account-emergency-map"></div><a id="caregiver-account-emergency-directions" target="_blank" rel="noopener noreferrer" hidden>Directions to patient</a><button type="button" id="caregiver-account-emergency-open" class="secondary-btn">Open emergency details</button></div>
+                        <div id="caregiver-account-emergency-detail" hidden><p id="caregiver-account-emergency-status"></p><div id="caregiver-account-emergency-map"></div><a id="caregiver-account-emergency-directions" target="_blank" rel="noopener noreferrer" hidden>Directions to patient</a></div>
                     </div>
                 </div>
             </details>
@@ -2964,7 +2948,7 @@
         apiBase: `${dosebuddyApiOrigin}/api`
     };
 </script>
-<script type="module" src="app.min.js?v=459e5ce8cbea"></script>
+<script type="module" src="app.min.js?v=b1f4007794a4"></script>
 
 <!-- ═══════════════════════════════════════════════════════
      PRESCRIPTION REVIEW MODAL
@@ -3057,7 +3041,7 @@
         <div class="emergency-call-actions"><a id="emergency-call-services" href="#" hidden>Call emergency services</a><a id="emergency-call-ambulance" href="#" hidden>Call ambulance</a></div>
         <p id="emergency-call-note" role="status">Finding the local emergency number. If no call button appears, use your local emergency number. A desktop browser may not be able to place a call.</p>
         <section id="emergency-patient-panel"><div id="emergency-patient-events"></div>
-            <p id="emergency-alert-status" role="status" aria-live="polite"></p><button type="button" class="caregiver-chat-entry emergency-chat-entry" data-chat-open><span class="caregiver-chat-entry-icon" aria-hidden="true">✉</span><span><strong>Caregiver Chat</strong><small>Message your linked caregiver</small></span><span aria-hidden="true">→</span></button>
+            <p id="emergency-alert-status" role="status" aria-live="polite"></p><button type="button" class="caregiver-chat-entry emergency-chat-entry" data-chat-open aria-controls="emergency-chat-panel" aria-expanded="false"><span class="caregiver-chat-entry-icon" aria-hidden="true">✉</span><span><strong>Caregiver Chat</strong><small>Message your linked caregiver</small></span><span class="caregiver-chat-badge" data-chat-badge hidden></span><span aria-hidden="true">→</span></button>
             <h3>Current location</h3><p id="emergency-location-status" role="status">Getting your location…</p>
             <p id="emergency-sharing-status"></p><button type="button" id="emergency-stop-sharing" hidden>Stop sharing location</button><button type="button" id="emergency-resolve" hidden>Resolve event</button>
 
@@ -3065,9 +3049,13 @@
         <section id="emergency-caregiver-panel" hidden><h3>Linked patient emergencies</h3><div id="emergency-caregiver-events"></div>
             <div id="emergency-caregiver-detail" hidden><p id="emergency-caregiver-summary"></p><p id="emergency-caregiver-location"></p>
                 <div id="emergency-caregiver-map"></div><a id="emergency-caregiver-directions" target="_blank" rel="noopener noreferrer" hidden>Open directions</a>
-                <a id="emergency-call-patient" hidden>Call patient</a><button type="button" id="emergency-acknowledge">Acknowledge</button><button type="button" id="emergency-responding">I am responding</button><p id="emergency-caregiver-action-status" role="status" aria-live="polite"></p><button type="button" class="caregiver-chat-entry emergency-chat-entry" data-chat-open><span class="caregiver-chat-entry-icon" aria-hidden="true">✉</span><span><strong>Patient Chat</strong><small>Message this patient</small></span><span aria-hidden="true">→</span></button>
+                <a id="emergency-call-patient" hidden>Call patient</a><button type="button" id="emergency-acknowledge">Acknowledge</button><button type="button" id="emergency-responding">I am responding</button><p id="emergency-caregiver-action-status" role="status" aria-live="polite"></p>
                 <details class="emergency-medical-profile"><summary>Patient medical profile</summary><p id="emergency-caregiver-profile"></p></details>
             </div>
+        </section>
+        <section id="emergency-chat-panel" aria-labelledby="caregiver-chat-title" hidden>
+            <h3 id="caregiver-chat-title">Caregiver Chat</h3>
+            <div class="caregiver-chat-shell card"><div id="caregiver-chat-threads" class="caregiver-chat-threads" hidden></div><div class="caregiver-chat-conversation"><header class="caregiver-chat-header"><strong id="caregiver-chat-peer">Loading conversation…</strong><span id="caregiver-chat-state" role="status" aria-live="polite"></span></header><button id="caregiver-chat-older" class="caregiver-chat-older" type="button" hidden>Load older messages</button><div id="caregiver-chat-messages" class="caregiver-chat-messages" role="log" aria-label="Conversation messages" aria-live="polite"></div><form id="caregiver-chat-form" class="caregiver-chat-form"><label class="sr-only" for="caregiver-chat-input">Message</label><textarea id="caregiver-chat-input" maxlength="2000" rows="2" placeholder="Write a message" required></textarea><button id="caregiver-chat-send" class="primary-btn" type="submit">Send</button></form></div></div>
         </section>
         <section><h3>Nearby hospitals</h3><p id="emergency-hospital-status">Finding nearby hospitals from your current location…</p><div id="emergency-hospital-results"></div><button type="button" id="emergency-hospital-fallback" hidden>Search hospitals by city</button></section>
     </div>

@@ -61,7 +61,7 @@ test('a delayed AI reply cannot appear in a different signed-in session', async 
     document: { getElementById: (id: string) => id === 'ai-chat-messages' ? messages : id === 'ai-chat-input' ? input : null },
     updateSendButton() {}, syncChatInputHeight() {}, addChatMessage: (_role: string, message: string) => added.push(message),
     saveAiConversationLocally() {}, showChatThinking() {}, hideChatThinking() {}, wireStarterPrompts() {},
-    availableEmergencyLocation: async () => null, setTimeout() {},
+    assessImmediateEmergency: async () => false, setTimeout() {},
     authFetch: () => { began(); return new Promise(resolve => { finish = resolve; }); },
     handleAiResponse: (data: any) => added.push(data.message), addRetryButton() {}, console
   };

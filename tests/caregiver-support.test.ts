@@ -121,6 +121,16 @@ test("hospital Text Search follows provider page tokens once and removes duplica
   assert.deepEqual(hospitals.map(row => row.name), ["A", "B"]);
 });
 
+test("urgent hospital lookup returns the first Google page without waiting for pagination", async () => {
+  let calls = 0;
+  const hospitals = await searchGoogleHospitals("key", { latitude: 13.2, longitude: 79.1 }, async () => {
+    calls++;
+    return Response.json({ places: [{ id: "ChIJ1234567890", displayName: { text: "A" }, location: { latitude: 13.2, longitude: 79.1 } }], nextPageToken: "second-page" });
+  }, 1);
+  assert.equal(calls, 1);
+  assert.equal(hospitals[0].name, "A");
+});
+
 test("caregiver notification payloads disclose only generic missed-dose text or an explicit patient update", () => {
   const missed = buildCaregiverMissedDosePayload(45);
   assert.equal(missed.body, "A linked person has a dose that may need attention.");

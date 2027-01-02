@@ -2099,6 +2099,43 @@ test("hospital route returns map-ready OpenStreetMap results when Google Places 
   }
 });
 
+test("emergency coordinate lookup returns a first-page listing without serial provider pagination", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  const requested: string[] = [];
+  globalThis.fetch = async input => {
+    const url = String(input); requested.push(url);
+    return url.includes("places.googleapis.com")
+      ? Response.json({ places: [{ id: "ChIJ1234567890", displayName: { text: "Urgent Hospital" }, location: { latitude: 13.1, longitude: 80.3 } }], nextPageToken: "more" })
+      : Response.json({ elements: [] });
+  };
+  try {
+    const response = await worker.fetch(authorized("/api/locations/hospitals?urgent=1", accessToken, "POST", { latitude: 13.08, longitude: 80.27 }), env(db, { GOOGLE_PLACES_API_KEY: "mock-only" }));
+    assert.equal(response.status, 200);
+    const data = await response.json() as any;
+    assert.equal(data.hospitals[0].name, "Urgent Hospital");
+    assert.equal(data.provider, "google-places");
+    assert.equal(requested.filter(url => url.includes("places.googleapis.com")).length, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("emergency hospital lookup uses existing map fallback when Google fails", async () => {
+  const db = new RouteDbAdapter();
+  const { accessToken } = await login(db);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("places.googleapis.com")
+    ? new Response("", { status: 503 })
+    : Response.json({ elements: [{ type: "node", id: 73, lat: 13.1, lon: 80.3, tags: { name: "Fallback Hospital" } }] });
+  try {
+    const response = await worker.fetch(authorized("/api/locations/hospitals?urgent=1", accessToken, "POST", { latitude: 13.08, longitude: 80.27 }), env(db, { GOOGLE_PLACES_API_KEY: "mock-only" }));
+    assert.equal(response.status, 200);
+    const data = await response.json() as any;
+    assert.equal(data.provider, "openstreetmap");
+    assert.equal(data.hospitals[0].name, "Fallback Hospital");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("hospital route geocodes a manually typed village and searches by the selected coordinates", async () => {
   const db = new RouteDbAdapter();
   const { accessToken } = await login(db);

@@ -143,13 +143,13 @@ test('signed-in navigation does not initialize Google before the linking panel o
   const document = {
     body: { classList: { toggle: () => {} } },
     querySelectorAll: () => [],
-    getElementById: () => ({ classList: { add: () => {} } })
+    getElementById: () => ({ classList: { add: () => {} }, setAttribute: () => {} })
   };
   const switchView = new Function('document', 'currentUser', 'getRefreshToken',
-    'stopReminderAudio', 'renderDashboard', 'setupGoogleSignIn',
+    'stopReminderAudio', 'renderDashboard', 'setupGoogleSignIn', 'refreshCaregiverDashboardEmergency',
     `${switchSource}; return switchView;`)(
     document, { id: 1 }, () => 'refresh-token', () => {},
-    () => { dashboardRenders++; }, () => { googleInitializations++; }
+    () => { dashboardRenders++; }, () => { googleInitializations++; }, () => {}
   );
   switchView('dashboard-view');
   assert.equal(dashboardRenders, 1);

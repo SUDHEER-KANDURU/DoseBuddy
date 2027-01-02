@@ -3940,6 +3940,25 @@ const worker = {
         if (!search) return json({ message: "Enter a city or neighborhood, or allow location access for a nearby search" }, 400);
         if (search.placeId && !env.GOOGLE_PLACES_API_KEY) return json({ code: "PLACES_NOT_CONFIGURED", message: "Selected Google place cannot be resolved on this server. Search by its name instead." }, 503);
         try {
+          // Emergency coordinate lookups must not wait for Google's second and
+          // third pages, then three serial Overpass hosts. Try the existing
+          // providers concurrently and return the first real listing.
+          const urgent = new URL(request.url).searchParams.get("urgent") === "1" &&
+            search.latitude !== undefined && search.longitude !== undefined && !search.query && !search.placeId;
+          if (urgent) {
+            type UrgentHospital = Awaited<ReturnType<typeof searchOpenStreetMapHospitals>>[number]
+              | Awaited<ReturnType<typeof searchGoogleHospitals>>[number];
+            const lookup: Array<Promise<{ hospitals: UrgentHospital[]; provider: string }>> =
+              [searchOpenStreetMapHospitals(search, fetch, 9_000).then(hospitals => ({ hospitals, provider: "openstreetmap" }))];
+            if (env.GOOGLE_PLACES_API_KEY) lookup.push(searchGoogleHospitals(env.GOOGLE_PLACES_API_KEY, search, fetch, 1)
+              .then(hospitals => ({ hospitals, provider: "google-places" })));
+            const usable = lookup.map(task => task.then(result => {
+              if (!result.hospitals.length) throw new Error("HOSPITALS_NO_RESULTS");
+              return result;
+            }));
+            const result = await Promise.any(usable);
+            return json({ ...result, searchLocation: { latitude: search.latitude, longitude: search.longitude } });
+          }
           let hospitals;
           let provider: string | undefined;
           let searchLocation: { latitude: number; longitude: number; label?: string } | undefined;

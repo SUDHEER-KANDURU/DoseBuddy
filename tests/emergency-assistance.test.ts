@@ -14,6 +14,11 @@ test("reported urgent symptoms produce a structured signal; ordinary and negated
   assert.equal(detectEmergencyRisk("Imagine someone with chest pain"), null);
   assert.equal(detectEmergencyRisk("I am bleeding heavily" )?.level, "POSSIBLE_EMERGENCY");
   assert.equal(detectEmergencyRisk("My mother is unresponsive")?.level, "POSSIBLE_EMERGENCY");
+  for (const report of ["I am having severe chest pain", "I cannot breathe", "Someone has collapsed",
+    "I am experiencing severe bleeding", "I think I am having a stroke", "I need urgent medical assistance",
+    "I am having a serious medical emergency"]) assert.equal(detectEmergencyRisk(report)?.level, "POSSIBLE_EMERGENCY", report);
+  for (const question of ["Why does severe bleeding happen?", "In a hypothetical case, someone collapsed",
+    "How can I recognize a stroke?", "For research, what is a medical emergency?"]) assert.equal(detectEmergencyRisk(question), null, question);
 });
 
 test("one Emergency Help action starts location search immediately and sends one alert", async () => {
@@ -86,7 +91,7 @@ test("location permission denial leaves a clear status without blocking emergenc
   const code = app.slice(app.indexOf("function acquireEmergencyLocation("), app.indexOf("async function discoverEmergencyHospitals("));
   const statuses: string[] = [];
   const fallback = { hidden: true };
-  const ctx = vm.createContext({ emergencyPendingPosition: null, navigator: { geolocation: { getCurrentPosition: (_success: unknown, error: (value: unknown) => void) => error({ code: 1 }) } },
+  const ctx = vm.createContext({ emergencyPendingPosition: null, emergencyPermissionDenied: false, navigator: { geolocation: { getCurrentPosition: (_success: unknown, error: (value: unknown) => void) => error({ code: 1 }) } },
     emergencyStatus: (_id: string, message: string) => statuses.push(message), emergencyEl: () => fallback, sendEmergencyLocation: () => {}, stopEmergencyLocationWatch: () => {} });
   vm.runInContext(code, ctx);
   vm.runInContext("acquireEmergencyLocation(false)", ctx);

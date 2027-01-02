@@ -15,7 +15,7 @@ test("emergency setup stores location consent outside the emergency dialog", asy
   assert.match(html, /id="emergency-setting-status" role="status" aria-live="polite"/);
   assert.doesNotMatch(html.slice(html.indexOf('id="emergency-help"')), /id="emergency-setting-location"/);
   assert.match(html, /id="emergency-stop-sharing"/);
-  assert.match(app, /availableEmergencyLocation\(message\)/);
+  assert.match(app, /assessImmediateEmergency\(message\)/);
   assert.match(app, /shareLocation, confirmed: enabled \|\| shareLocation, consentVersion: 1/);
 });
 

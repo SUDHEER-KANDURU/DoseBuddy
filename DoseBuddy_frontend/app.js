@@ -8,7 +8,7 @@ import { createWaterTracker } from "./water-tracker-ui.js";
 import { createHydrationChart } from "./water-chart.js";
 import { ensurePdfTools, ensureLeaflet, ensureCharts } from "./optional-assets.js";
 import { setupPolishInteractions } from "./polish-interactions.js";
-import { languages, initialLanguage, setLanguage, getLanguage, translate } from "./localization.js";
+import { languages, initialLanguage, setLanguage, getLanguage, getLanguageInfo, translate } from "./localization.js";
 
 const API_BASE = resolveApiBase(typeof window !== "undefined" ? window.APP_CONFIG : undefined);
 const DELETE_ICON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>';
@@ -263,6 +263,7 @@ function _handleAuthExpiry() {
 
 let currentUser = null;
 let languageSavePending = false;
+let languagePreferenceRevision = 0;
 const waterTracker = createWaterTracker({ apiBase: API_BASE, authFetch, getUser: () => currentUser, enablePush: () => enableDoseBuddyPush(), openModal, closeModal });
 let logs = [];
 let medsCache = [];
@@ -1273,7 +1274,7 @@ function switchView(viewId) {
     const protectedViews = [
         "dashboard-view", "add-medicine-view", "reports-view",
         "history-view", "bmi-view", "vitals-view",
-        "ai-view", "caregiver-chat-view", "resources-view", "profile-view", "notifications-view"
+        "ai-view", "resources-view", "profile-view", "notifications-view"
     ];
     if (protectedViews.includes(viewId) && (!currentUser || !getRefreshToken())) {
         showAuthView();
@@ -1291,6 +1292,7 @@ function switchView(viewId) {
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
     const target = document.getElementById(viewId);
     if (target) target.classList.add("active");
+    if (viewId !== "dashboard-view") document.getElementById("caregiver-emergency-popup")?.setAttribute("hidden", "");
     if (target && ["history-view", "reports-view"].includes(viewId)) {
         document.getElementById("main-content")?.scrollTo({ top: 0, behavior: "instant" });
         const heading = target.querySelector(".page-title");
@@ -1299,15 +1301,8 @@ function switchView(viewId) {
 
     if (!currentUser) return;
 
-    if (viewId === "caregiver-chat-view") {
-        const heading = caregiverChatNode("caregiver-chat-title");
-        heading?.setAttribute("tabindex", "-1");
-        heading?.focus({ preventScroll: true });
-        void loadCaregiverChat(true);
-        return;
-    }
-
     if (viewId === "dashboard-view") {
+        void refreshCaregiverDashboardEmergency();
         return renderDashboard();
     } else if (viewId === "history-view") {
         renderHistory();
@@ -1320,6 +1315,8 @@ function switchView(viewId) {
 
 function showAuthView() {
     if (document.getElementById("emergency-help")?.hidden === false) closeEmergencyHelp();
+    document.getElementById("caregiver-emergency-popup")?.setAttribute("hidden", "");
+    caregiverDashboardEmergencyEvent = null;
     const authView = document.getElementById("auth-view");
     const appShell = document.getElementById("app-shell");
     document.querySelector(".skip-link")?.setAttribute("href", "#auth-view");
@@ -1361,7 +1358,7 @@ function showAppViews() {
     setHamburgerVisible(true);
     setThemeToggleVisible(true);
     updateProfileDropdown();
-    void loadCaregiverChat();
+    void refreshCaregiverDashboardEmergency();
     void resumeEmergencyForeground();
     setTimeout(startOnboarding, 800);
 
@@ -3432,6 +3429,17 @@ async function renderDashboard() {
     const statsElem = document.getElementById("today-stats");
 
     if (!dateElem || !tbody || !scheduleTable || !noMedsMsg) return false;
+    const showScheduleError = message => {
+        tbody.replaceChildren();
+        scheduleTable.style.display = "none";
+        noMedsMsg.style.display = "block";
+        noMedsMsg.textContent = message;
+        if (statsElem) statsElem.textContent = "Schedule unavailable";
+        for (const id of ["totalDoses", "takenDoses", "pendingDoses", "adherence"]) {
+            const value = document.getElementById(id);
+            if (value) value.textContent = "—";
+        }
+    };
 
     const today = new Date();
     let todayStr = reminderLocalParts(today, reminderZone()).date;
@@ -3440,8 +3448,7 @@ async function renderDashboard() {
     let context;
     try { context = await resolveDashboardPatient(); }
     catch (error) {
-        tbody.replaceChildren(); scheduleTable.style.display = "none"; noMedsMsg.style.display = "block";
-        noMedsMsg.textContent = error.message || "Could not check patient sharing.";
+        showScheduleError(error.message || "Could not check patient sharing.");
         return false;
     }
     if (renderId !== _dashboardRenderId || currentUser?.id !== accountId) return null;
@@ -3461,6 +3468,8 @@ async function renderDashboard() {
         if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
         const empty = document.getElementById("reports-empty");
         if (empty) { empty.style.display = "block"; empty.textContent = "Patient adherence has not been shared."; }
+        document.getElementById("weekly-chart-container")?.setAttribute("hidden", "");
+        document.getElementById("weekly-adherence-card")?.classList.add("dashboard-card-empty");
         if (context?.viewAdherenceHistory) {
             renderReports(undefined, context).catch(error => console.warn("Shared adherence could not load:", error));
             renderRecentActivity(context);
@@ -3472,7 +3481,14 @@ async function renderDashboard() {
         if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
         const empty = document.getElementById("reports-empty");
         if (empty) { empty.style.display = "block"; empty.textContent = "Patient adherence has not been shared."; }
+        document.getElementById("weekly-chart-container")?.setAttribute("hidden", "");
+        document.getElementById("weekly-adherence-card")?.classList.add("dashboard-card-empty");
     }
+    // These sections have their own endpoints. A failed today's-medicines read
+    // must not leave the rest of the dashboard empty.
+    if (!caregiver) loadLatestBmi();
+    renderRecentActivity(context);
+    if (context.viewAdherenceHistory) renderReports(undefined, context).catch(error => console.warn("[Dashboard] weekly chart failed:", error));
     todayStr = reminderLocalParts(today, context.timeZone || reminderZone()).date;
     if (!caregiver) {
         const patientNote = document.getElementById("caregiver-patient-note");
@@ -3488,7 +3504,8 @@ async function renderDashboard() {
         if (tbody && scheduleTable) {
             scheduleTable.style.display = "";
             tbody.innerHTML = [1,2,3].map(() => `<tr class="schedule-skeleton"><td><span style="width:70%"></span></td><td><span style="width:50%"></span></td><td><span style="width:60%"></span></td><td><span style="width:40%"></span></td><td><span style="width:30%"></span></td></tr>`).join("");
-            noMedsMsg.style.display = "none";
+            noMedsMsg.style.display = "block";
+            noMedsMsg.textContent = "Loading today's medicines…";
         }
         if (caregiver) {
             if (statsElem) statsElem.textContent = "Refreshing the patient's schedule…";
@@ -3511,8 +3528,7 @@ async function renderDashboard() {
         const medsLoadOk = (medsRes.status === "fulfilled" && Array.isArray(medsRes.value));
         if (!medsLoadOk) {
             console.error("[DoseBuddy] Today's medicines could not be loaded.");
-            noMedsMsg.style.display = "block";
-            noMedsMsg.textContent = "Could not load medicines from server. Your saved medicines are unchanged. Please try again.";
+            showScheduleError("Could not load medicines from server. Your saved medicines are unchanged. Please try again.");
             return false;
         }
         const meds = medsRes.value;
@@ -3534,10 +3550,6 @@ async function renderDashboard() {
             if (statsElem) statsElem.textContent = "";
             clearScheduledTimeouts();
 
-            // Load peripheral widgets even when user has 0 scheduled medications
-            if (!caregiver) loadLatestBmi();
-            renderRecentActivity(context);
-            if (context.viewAdherenceHistory) renderReports(logs, context).catch(e => console.warn("[Dashboard] weekly-chart renderReports error:", e));
             return true;
         }
 
@@ -3836,13 +3848,6 @@ async function renderDashboard() {
             logMissedDoseActivities(meds, todayStr);
         }
 
-        if (!caregiver) loadLatestBmi();
-
-        renderRecentActivity(context);
-        // renderReports() loads the streak once and updates both the visible
-        // streak panel and Analytics from that same response.
-        if (context.viewAdherenceHistory) renderReports(logs, context).catch(e => console.warn("[Dashboard] weekly-chart renderReports error:", e));
-
         // Report whether today's medications actually loaded. Callers (e.g. the
         // add-medicine flow) use this to avoid showing a successful-but-empty
         // schedule when the medication fetch itself failed.
@@ -3850,9 +3855,7 @@ async function renderDashboard() {
     } catch (err) {
         console.error(err);
         if (renderId !== _dashboardRenderId || currentUser?.id !== accountId) return null;
-        noMedsMsg.style.display = "block";
-        noMedsMsg.textContent = "Could not load medicines from server.";
-        scheduleTable.style.display = "none";
+        showScheduleError("Could not load medicines from server. Your saved medicines are unchanged. Please try again.");
         clearScheduledTimeouts();
         return false;
     }
@@ -4436,6 +4439,8 @@ async function renderReports(preloadedHistory, preloadedContext) {
         if (empty) { empty.style.display = "flex"; empty.textContent = "This patient has not shared adherence history."; }
         const dashboardEmpty = document.getElementById("reports-empty");
         if (dashboardEmpty) { dashboardEmpty.style.display = "block"; dashboardEmpty.textContent = "Patient adherence is not shared."; }
+        document.getElementById("weekly-chart-container")?.setAttribute("hidden", "");
+        document.getElementById("weekly-adherence-card")?.classList.add("dashboard-card-empty");
         if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
         const reportChart = document.getElementById("weekly-chart-reports");
         if (reportChart) window.Chart?.getChart?.(reportChart)?.destroy();
@@ -4461,6 +4466,8 @@ async function renderReports(preloadedHistory, preloadedContext) {
 
     const dashEmpty = document.getElementById("reports-empty");
     const dashCtx   = document.getElementById("weekly-chart");
+    const dashChartContainer = document.getElementById("weekly-chart-container");
+    const dashCard = document.getElementById("weekly-adherence-card");
     const rptCtx    = document.getElementById("weekly-chart-reports");
     const rptEmpty  = document.getElementById("reports-empty-page");
     const dashboardIsVisible = document.getElementById("dashboard-view")?.classList.contains("active");
@@ -4507,14 +4514,17 @@ async function renderReports(preloadedHistory, preloadedContext) {
         // causes Chart.js to produce a 0×0 chart AND can throw an error that
         // aborts the rest of renderReports() (including the stat-card writes).
         if (dashboardIsVisible) {
+            const showChart = hasData && chartReady;
+            if (dashChartContainer) dashChartContainer.hidden = !showChart;
+            dashCard?.classList.toggle("dashboard-card-empty", !showChart);
             if (dashEmpty) {
-                dashEmpty.style.display = hasData ? "none" : "block";
-                if (!hasData) dashEmpty.textContent = translate("dashboard.chartNoData");
+                dashEmpty.style.display = showChart ? "none" : "block";
+                if (!showChart) dashEmpty.textContent = hasData ? "The chart is unavailable right now. Your dose records are unchanged." : translate("dashboard.chartNoData");
             }
             if (weeklyChart) { weeklyChart.destroy(); weeklyChart = null; }
             const _existingDash = chartReady ? Chart.getChart(dashCtx) : null;
             if (_existingDash) _existingDash.destroy();
-            if (chartReady) weeklyChart = new Chart(dashCtx, {
+            if (showChart) weeklyChart = new Chart(dashCtx, {
                 type: "bar",
                 data: {
                     labels,
@@ -4529,7 +4539,7 @@ async function renderReports(preloadedHistory, preloadedContext) {
                             borderSkipped: false,
                         },
                         {
-                            label: "Missed",
+                            label: translate("dashboard.missed"),
                             data: missedValues,
                             backgroundColor: "rgba(220,38,38,0.15)",
                             borderColor: "#dc2626",
@@ -4696,6 +4706,8 @@ async function renderReports(preloadedHistory, preloadedContext) {
     } catch (err) {
         console.error("[renderReports]", err);
         if (dashEmpty) { dashEmpty.style.display = "block"; dashEmpty.textContent = "Could not load report data."; }
+        if (dashChartContainer) dashChartContainer.hidden = true;
+        dashCard?.classList.add("dashboard-card-empty");
         if (rptEmpty)  { rptEmpty.style.display  = "flex"; }
         // Do not attempt to render the analytics dashboard when the primary
         // data fetch failed — it would fire 2–4 more network requests against
@@ -7099,8 +7111,17 @@ async function sendChatMessage(overrideMessage) {
         // 30s > the backend's 20s callAi cap, so the Worker always responds first
         // (a real answer or a recoverable error) instead of the browser aborting
         // at the 15s authFetch default and masking the real failure.
-        const emergencyLocation = await availableEmergencyLocation(message);
+        const immediateEmergency = await assessImmediateEmergency(message);
         if (requestGeneration !== aiConversationGeneration) return;
+        if (immediateEmergency) {
+            hideChatThinking();
+            const guidance = "This may be an emergency. Call emergency services now. Emergency Help is open with calling and caregiver options.";
+            addChatMessage("assistant", guidance);
+            aiConversationState.history.push({ role: "assistant", content: guidance });
+            saveAiConversationLocally();
+            if (document.getElementById("emergency-help")?.hidden !== false) void openEmergencyHelp(null, true);
+            return;
+        }
         const response = await authFetch(`${API_BASE}/ai/chat`, {
             timeout: 30000,
             method: "POST",
@@ -7109,8 +7130,7 @@ async function sendChatMessage(overrideMessage) {
                 message: message,
                 conversationId: aiConversationState.conversationId,
                 conversationState: aiConversationState.state,
-                history: aiConversationState.history,
-                emergencyLocation
+                history: aiConversationState.history
             })
         });
 
@@ -7214,22 +7234,15 @@ async function loadEmergencySettings() {
     } catch (error) { emergencySettingsLoaded = false; status.textContent = error.message; }
 }
 
-async function availableEmergencyLocation(message) {
-    // This preflight never triggers an alert. The Worker evaluates the same
-    // conservative rules before we ask the browser for coordinates.
-    if (!/\b(chest pain|chest pressure|difficulty breathing|can'?t breathe|cannot breathe|trouble breathing|severe headache|worst headache|sudden headache|facial drooping|face drooping|slurred speech|can't speak|weakness|numbness|paralysis|anaphylaxis|throat swelling|overdose|took too much|double dose|high fever|severe bleeding|bleeding heavily|unconscious|unresponsive|passed out|loss of consciousness)\b/i.test(message)) return undefined;
+async function assessImmediateEmergency(message) {
+    if (currentUser?.role?.toUpperCase() !== "PATIENT") return false;
     try {
-        const assessment = await authFetch(`${API_BASE}/emergency/assess`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
-        if (!assessment.ok || !(await assessment.json()).possibleEmergency) return undefined;
-        void openEmergencyHelp();
-        const settingsResponse = await authFetch(`${API_BASE}/emergency/settings`);
-        const settings = settingsResponse.ok ? (await settingsResponse.json()).settings : null;
-        if (!navigator.geolocation) return undefined;
-        return await new Promise(resolve => navigator.geolocation.getCurrentPosition(
-            position => { void sendEmergencyLocation(position); resolve(Number(settings?.enabled) && Number(settings?.shareLocation)
-                ? { latitude: position.coords.latitude, longitude: position.coords.longitude } : undefined); },
-            () => resolve(undefined), { timeout: 5000, maximumAge: 30000 }));
-    } catch { return undefined; }
+        // The authenticated Worker runs the same structured rules used by AI
+        // alerts. No model call or location permission is needed to show help.
+        const assessment = await authFetch(`${API_BASE}/emergency/assess`, { method: "POST", timeout: 4000,
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
+        return assessment.ok && (await assessment.json()).possibleEmergency === true;
+    } catch { return false; }
 }
 
 function showEmergencyAssistance(alert) {
@@ -7269,18 +7282,23 @@ let caregiverChatOwnerId = null;
 let caregiverChatThreads = [];
 let caregiverChatSelectedId = null;
 let caregiverChatTargetPatientId = null;
+let caregiverChatEventId = null;
 let caregiverChatMessages = [];
 let caregiverChatHasOlder = false;
 let caregiverChatPending = null;
 let caregiverChatLoading = false;
+let caregiverChatLoadQueued = false;
+let caregiverChatSending = false;
 
 function caregiverChatNode(id) { return document.getElementById(id); }
-function caregiverChatIsOpen() { return caregiverChatNode("caregiver-chat-view")?.classList.contains("active"); }
+function caregiverChatIsOpen() { return caregiverChatNode("emergency-help")?.hidden === false && caregiverChatNode("emergency-chat-panel")?.hidden === false; }
 function caregiverChatReset() {
     caregiverChatOwnerId = currentUser?.id ?? null;
-    caregiverChatThreads = []; caregiverChatSelectedId = null; caregiverChatMessages = []; caregiverChatHasOlder = false; caregiverChatPending = null;
+    caregiverChatThreads = []; caregiverChatSelectedId = null; caregiverChatTargetPatientId = null; caregiverChatEventId = null;
+    caregiverChatMessages = []; caregiverChatHasOlder = false; caregiverChatPending = null; caregiverChatLoadQueued = false; caregiverChatSending = false;
     caregiverChatNode("caregiver-chat-messages")?.replaceChildren();
     caregiverChatNode("caregiver-chat-older").hidden = true;
+    caregiverChatNode("caregiver-chat-send").disabled = false;
     renderCaregiverChatBadge();
     caregiverChatNode("caregiver-chat-input").value = "";
 }
@@ -7292,8 +7310,7 @@ async function caregiverChatApi(path, options = {}) {
 }
 function renderCaregiverChatBadge() {
     const count = caregiverChatThreads.reduce((sum, thread) => sum + Number(thread.unreadCount || 0), 0);
-    for (const id of ["caregiver-chat-badge", "caregiver-chat-dashboard-badge"]) {
-        const badge = caregiverChatNode(id);
+    for (const badge of document.querySelectorAll("[data-chat-badge]")) {
         badge.hidden = !count;
         badge.textContent = count > 99 ? "99+" : String(count);
     }
@@ -7355,13 +7372,14 @@ async function loadCaregiverChatMessages(reset = false) {
         caregiverChatNode("caregiver-chat-state").textContent = "";
     } catch (error) {
         if (currentUser?.id !== owner) return;
-        if (/unavailable/i.test(error.message)) { caregiverChatSelectedId = null; caregiverChatMessages = []; caregiverChatThreads = []; caregiverChatNode("caregiver-chat-older").hidden = true; renderCaregiverChatBadge(); renderCaregiverChatThreads(); renderCaregiverChatMessages(); }
         caregiverChatNode("caregiver-chat-state").textContent = error.message;
     }
 }
 async function loadCaregiverChat(force = false) {
     if (!currentUser || !["PATIENT", "CAREGIVER"].includes(currentUser.role?.toUpperCase())) return;
-    if (caregiverChatLoading) return;
+    if (!caregiverChatIsOpen()) return;
+    if (currentUser.role?.toUpperCase() === "CAREGIVER" && !caregiverChatTargetPatientId) return;
+    if (caregiverChatLoading) { if (force) caregiverChatLoadQueued = true; return; }
     if (caregiverChatOwnerId !== currentUser.id) caregiverChatReset();
     const owner = currentUser.id;
     caregiverChatLoading = true;
@@ -7369,20 +7387,19 @@ async function loadCaregiverChat(force = false) {
     try {
         const { threads } = await caregiverChatApi("threads");
         if (currentUser?.id !== owner) return;
-        caregiverChatThreads = Array.isArray(threads) ? threads : [];
+        caregiverChatThreads = (Array.isArray(threads) ? threads : []).filter(thread =>
+            currentUser?.role?.toUpperCase() !== "CAREGIVER" || Number(thread.patientId) === caregiverChatTargetPatientId);
         const targetThread = caregiverChatThreads.find(thread => Number(thread.patientId) === caregiverChatTargetPatientId);
         if (targetThread) {
             if (caregiverChatSelectedId !== Number(targetThread.relationshipId)) { caregiverChatMessages = []; caregiverChatHasOlder = false; }
-            caregiverChatSelectedId = Number(targetThread.relationshipId); caregiverChatTargetPatientId = null; force = true;
+            caregiverChatSelectedId = Number(targetThread.relationshipId); force = true;
         }
         if (!caregiverChatThreads.some(thread => Number(thread.relationshipId) === caregiverChatSelectedId)) {
             caregiverChatSelectedId = Number(caregiverChatThreads[0]?.relationshipId) || null;
             caregiverChatMessages = []; caregiverChatHasOlder = false;
             force = true;
         }
-        caregiverChatNode("caregiver-chat-nav-label").textContent = currentUser.role?.toUpperCase() === "CAREGIVER" ? "Patient Chat" : "Caregiver Chat";
-        caregiverChatNode("caregiver-chat-dashboard-title").textContent = caregiverChatNode("caregiver-chat-nav-label").textContent;
-        caregiverChatNode("caregiver-chat-title").textContent = caregiverChatNode("caregiver-chat-nav-label").textContent;
+        caregiverChatNode("caregiver-chat-title").textContent = currentUser.role?.toUpperCase() === "CAREGIVER" ? "Patient Chat" : "Caregiver Chat";
         const selected = caregiverChatThreads.find(thread => Number(thread.relationshipId) === caregiverChatSelectedId);
         caregiverChatNode("caregiver-chat-peer").textContent = selected ? (currentUser.role?.toUpperCase() === "CAREGIVER" ? selected.patientName : selected.caregiverName) : "No linked care partner";
         caregiverChatNode("caregiver-chat-form").hidden = !selected;
@@ -7391,15 +7408,24 @@ async function loadCaregiverChat(force = false) {
         renderCaregiverChatBadge(); renderCaregiverChatThreads();
         if (caregiverChatIsOpen()) { if (selected) await loadCaregiverChatMessages(force); else renderCaregiverChatMessages(); }
     } catch (error) { if (currentUser?.id === owner) caregiverChatNode("caregiver-chat-state").textContent = error.message; }
-    finally { caregiverChatLoading = false; }
+    finally {
+        caregiverChatLoading = false;
+        if (caregiverChatLoadQueued) { caregiverChatLoadQueued = false; if (caregiverChatIsOpen()) void loadCaregiverChat(true); }
+    }
 }
 document.addEventListener("DOMContentLoaded", () => {
     const open = event => {
-        if (event.currentTarget.closest("#emergency-caregiver-detail")) caregiverChatTargetPatientId = Number(caregiverChatNode("emergency-caregiver-detail")?.dataset.patientId) || null;
-        if (document.getElementById("emergency-help")?.hidden === false) closeEmergencyHelp();
-        switchView("caregiver-chat-view");
+        if (caregiverChatNode("emergency-help")?.hidden !== false) return;
+        if (currentUser?.role?.toUpperCase() === "CAREGIVER" && !caregiverChatNode("emergency-caregiver-detail")?.hidden)
+            caregiverChatTargetPatientId = Number(caregiverChatNode("emergency-caregiver-detail")?.dataset.patientId) || null;
+        const panel = caregiverChatNode("emergency-chat-panel");
+        panel.hidden = !panel.hidden;
+        document.querySelectorAll("[data-chat-open]").forEach(button => button.setAttribute("aria-expanded", String(!panel.hidden)));
+        if (!panel.hidden) {
+            void loadCaregiverChat(true);
+            caregiverChatNode("caregiver-chat-title")?.scrollIntoView({ block: "nearest" });
+        }
     };
-    caregiverChatNode("caregiver-chat-dashboard")?.addEventListener("click", open);
     document.querySelectorAll("[data-chat-open]").forEach(button => button.addEventListener("click", open));
     caregiverChatNode("caregiver-chat-older")?.addEventListener("click", async () => {
         if (!caregiverChatSelectedId || !caregiverChatMessages.length) return;
@@ -7419,7 +7445,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     caregiverChatNode("caregiver-chat-form")?.addEventListener("submit", async event => {
         event.preventDefault();
-        if (!currentUser || !caregiverChatSelectedId) return;
+        if (!currentUser || !caregiverChatSelectedId || caregiverChatSending) return;
         const input = caregiverChatNode("caregiver-chat-input");
         const body = input.value.trim();
         if (!body || body.length > 2000) return;
@@ -7427,6 +7453,7 @@ document.addEventListener("DOMContentLoaded", () => {
             caregiverChatPending = { body, relationshipId: caregiverChatSelectedId, requestId: crypto.randomUUID(), failed: false };
         caregiverChatPending.failed = false;
         const pending = caregiverChatPending, owner = currentUser.id;
+        caregiverChatSending = true;
         caregiverChatNode("caregiver-chat-send").disabled = true;
         renderCaregiverChatMessages();
         try {
@@ -7437,10 +7464,10 @@ document.addEventListener("DOMContentLoaded", () => {
             caregiverChatPending = null;
             renderCaregiverChatMessages();
         } catch (error) { if (currentUser?.id === owner && caregiverChatPending === pending) { pending.failed = true; caregiverChatNode("caregiver-chat-state").textContent = error.message; renderCaregiverChatMessages(); } }
-        finally { caregiverChatNode("caregiver-chat-send").disabled = false; }
+        finally { if (currentUser?.id === owner) { caregiverChatSending = false; caregiverChatNode("caregiver-chat-send").disabled = false; } }
     });
-    setInterval(() => { if (currentUser && document.visibilityState === "visible") void loadCaregiverChat(); }, 15000);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && currentUser) void loadCaregiverChat(true); });
+    setInterval(() => { if (caregiverChatIsOpen() && document.visibilityState === "visible") void loadCaregiverChat(); }, 15000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && caregiverChatIsOpen()) void loadCaregiverChat(true); });
 });
 
 let activeEmergencyId = null;
@@ -7463,7 +7490,44 @@ let caregiverAccountMarker = null;
 let caregiverAccountSelectedEventId = null;
 let caregiverAccountOwnerId = null;
 let emergencyHospitalSearch = { key: "", at: 0 };
+let emergencyHospitalRetryTimer = null;
 let emergencyPreviousFocus = null;
+let caregiverDashboardEmergencyPromise = null;
+let caregiverDashboardEmergencyEvent = null;
+
+function dismissCaregiverDashboardEmergency() {
+    const event = caregiverDashboardEmergencyEvent;
+    if (event && currentUser?.role?.toUpperCase() === "CAREGIVER")
+        sessionStorage.setItem(`dosebuddy-emergency-dismissed-${currentUser.id}-${event.id}`, "1");
+    emergencyEl("caregiver-emergency-popup").hidden = true;
+}
+async function refreshCaregiverDashboardEmergency() {
+    const popup = emergencyEl("caregiver-emergency-popup");
+    if (!popup || currentUser?.role?.toUpperCase() !== "CAREGIVER" || document.visibilityState === "hidden") return;
+    if (!emergencyEl("dashboard-view")?.classList.contains("active")) { popup.hidden = true; return; }
+    if (caregiverDashboardEmergencyPromise) return caregiverDashboardEmergencyPromise;
+    const owner = currentUser.id;
+    caregiverDashboardEmergencyPromise = (async () => {
+        try {
+            // The server scopes this list to active, consented relationships.
+            // Never trust a service-worker message as proof of access.
+            const { events } = await emergencyApi("events");
+            if (currentUser?.id !== owner || !emergencyEl("dashboard-view")?.classList.contains("active")) return;
+            const event = (Array.isArray(events) ? events : [])
+                .filter(item => item.status === "ACTIVE" && /^[0-9a-f-]{36}$/i.test(item.id) &&
+                    sessionStorage.getItem(`dosebuddy-emergency-dismissed-${owner}-${item.id}`) !== "1")
+                .sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""))[0];
+            caregiverDashboardEmergencyEvent = event || null;
+            popup.hidden = !event;
+            if (event) emergencyEl("caregiver-emergency-popup-text").textContent =
+                `${event.patientName || "A linked patient"} may need urgent help. Contact them and emergency services directly.`;
+        } catch {
+            // An offline check must not erase an already visible urgent alert.
+        }
+    })();
+    try { await caregiverDashboardEmergencyPromise; }
+    finally { caregiverDashboardEmergencyPromise = null; }
+}
 
 function emergencyEl(id) { return document.getElementById(id); }
 function emergencyStatus(id, message) { const node = emergencyEl(id); if (node) node.textContent = message; }
@@ -7483,7 +7547,12 @@ function stopEmergencyLocationWatch() {
 function closeEmergencyHelp() {
     if (String(currentUser?.role).toUpperCase() !== "PATIENT" || !activeEmergencyId) stopEmergencyLocationWatch();
     clearInterval(emergencyRefreshTimer); emergencyRefreshTimer = null;
+    clearTimeout(emergencyHospitalRetryTimer); emergencyHospitalRetryTimer = null;
     emergencyEl("emergency-help").hidden = true;
+    emergencyEl("emergency-chat-panel").hidden = true;
+    caregiverChatEventId = null;
+    caregiverChatTargetPatientId = null;
+    document.querySelectorAll("[data-chat-open]").forEach(button => button.setAttribute("aria-expanded", "false"));
     emergencyPreviousFocus?.focus?.(); emergencyPreviousFocus = null;
 }
 async function openEmergencyHelp(eventId = null, startAlert = false) {
@@ -7494,6 +7563,7 @@ async function openEmergencyHelp(eventId = null, startAlert = false) {
     if (emergencyAccountId !== currentUser.id) {
         activeEmergencyId = null; emergencyRequestId = null; emergencyAccountId = currentUser.id;
         emergencyLastLocation = null; emergencyPendingPosition = null; emergencyHospitalSearch = { key: "", at: 0 };
+        clearTimeout(emergencyHospitalRetryTimer); emergencyHospitalRetryTimer = null;
         emergencyPermissionDenied = false;
         emergencyEl("emergency-hospital-results").replaceChildren();
         stopEmergencyLocationWatch();
@@ -7507,6 +7577,20 @@ async function openEmergencyHelp(eventId = null, startAlert = false) {
         if (String(currentUser.role).toUpperCase() === "PATIENT" && emergencyPendingPosition && Date.now() - emergencyPendingPosition.timestamp < 30000) void sendEmergencyLocation(emergencyPendingPosition); }
     if (String(currentUser.role).toUpperCase() === "CAREGIVER") await loadCaregiverEmergencyEvents();
     else {
+        if (!startAlert && !emergencyPendingPosition && !emergencyPermissionDenied && emergencyLocationWatch === null && navigator.permissions?.query) {
+            void navigator.permissions.query({ name: "geolocation" }).then(permission => {
+                if (modal.hidden || currentUser?.id !== emergencyAccountId) return;
+                if (permission.state === "granted") void acquireEmergencyLocation(false);
+                else {
+                    emergencyPermissionDenied = permission.state === "denied";
+                    emergencyStatus("emergency-location-status", permission.state === "denied" ? "Location permission denied. Calling and chat still work." : "Location permission is not granted. Calling and chat still work.");
+                    emergencyStatus("emergency-hospital-status", "Nearby listings need location access. Call emergency services directly.");
+                    emergencyEl("emergency-hospital-fallback").hidden = false;
+                }
+            }).catch(() => {});
+        } else if (emergencyPendingPosition && Date.now() - emergencyPendingPosition.timestamp < 120000) {
+            void discoverEmergencyHospitals(emergencyPositionPoint(emergencyPendingPosition));
+        }
         if (startAlert && !activeEmergencyId) {
             try {
                 const { events } = await emergencyApi("events");
@@ -7530,9 +7614,13 @@ async function startEmergencyAlert() {
         emergencyStatus("emergency-alert-status", "Contacting approved caregivers and finding your location…");
         try {
             if (emergencyPendingPosition && Date.now() - emergencyPendingPosition.timestamp > 30000) emergencyPendingPosition = null;
-            const initialLocation = await Promise.race([acquireEmergencyLocation(false), new Promise(resolve => setTimeout(() => resolve(null), 3000))]);
+            // Do not hold caregiver notification behind a GPS prompt or timeout.
+            // A position arriving after the event is created is sent below.
+            void acquireEmergencyLocation(false).catch(() => {
+                emergencyStatus("emergency-location-status", "Location unavailable. Calling and caregiver alerts still work.");
+            });
             emergencyRequestId ||= crypto.randomUUID();
-            const location = initialLocation?.coords ? emergencyPositionPoint(initialLocation) : undefined;
+            const location = emergencyPendingPosition?.coords ? emergencyPositionPoint(emergencyPendingPosition) : undefined;
             const result = await emergencyApi("events", "POST", { requestId: emergencyRequestId, confirmed: true, shareLocation: true, location });
             activeEmergencyId = result.eventId;
             emergencyLastLocation = location ? { ...location, at: Date.now() } : null;
@@ -7641,7 +7729,7 @@ function emergencyPositionPoint(position) {
 }
 function acquireEmergencyLocation(watch = false) {
     if (!navigator.geolocation) { emergencyStatus("emergency-location-status", "This browser cannot access location. Calling and caregiver alerts still work."); emergencyEl("emergency-hospital-fallback").hidden = false; emergencyStatus("emergency-hospital-status", "Location unavailable. Search hospitals by city if needed."); return Promise.resolve(null); }
-    if (watch && emergencyPermissionDenied) return Promise.resolve(null);
+    if (emergencyPermissionDenied) return Promise.resolve(null);
     emergencyStatus("emergency-location-status", "Finding your location…");
     const options = { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 };
     const onError = error => { if (error.code === 1) { emergencyPermissionDenied = true; stopEmergencyLocationWatch(); }
@@ -7660,7 +7748,7 @@ async function discoverEmergencyHospitals(point) {
     const root = emergencyEl("emergency-hospital-results");
     emergencyStatus("emergency-hospital-status", "Searching nearby hospitals…");
     try {
-        const response = await authFetch(`${API_BASE}/locations/hospitals`, { method: "POST", headers: { "Content-Type": "application/json" },
+        const response = await authFetch(`${API_BASE}/locations/hospitals?urgent=1`, { method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify(point), timeout: 12000 });
         const data = await response.json().catch(() => ({}));
         if (currentUser?.id !== ownerId || emergencyHospitalSearch.key !== key) return;
@@ -7681,8 +7769,19 @@ async function discoverEmergencyHospitals(point) {
                 directions.target = "_blank"; directions.rel = "noopener noreferrer"; directions.textContent = "Directions"; row.append(directions); }
             root.append(row);
         }
+        if (!hospitals.length) emergencyHospitalSearch.at = Date.now() - 270000;
         emergencyStatus("emergency-hospital-status", hospitals.length ? "Nearby listings. Confirm availability by phone." : "No nearby listings found. Call emergency services directly.");
-    } catch (error) { emergencyStatus("emergency-hospital-status", `${error.message} Call emergency services directly.`); }
+    } catch (error) {
+        if (currentUser?.id !== ownerId || emergencyHospitalSearch.key !== key) return;
+        emergencyHospitalSearch.at = Date.now() - 240000;
+        emergencyStatus("emergency-hospital-status", "Hospital listings are temporarily unavailable. We will retry automatically. Call emergency services directly.");
+        clearTimeout(emergencyHospitalRetryTimer);
+        emergencyHospitalRetryTimer = setTimeout(() => {
+            emergencyHospitalRetryTimer = null;
+            if (currentUser?.id === ownerId && emergencyEl("emergency-help")?.hidden === false)
+                void discoverEmergencyHospitals(point);
+        }, 60000);
+    }
 }
 async function loadCaregiverEmergencyEvents() {
     const root = emergencyEl("emergency-caregiver-events");
@@ -7697,6 +7796,10 @@ async function loadCaregiverEmergencyEvents() {
         const { events } = await emergencyApi("events");
         if (currentUser?.id !== ownerId) return;
         root.replaceChildren();
+        if (!activeEmergencyId && !emergencyEl("emergency-help")?.hidden)
+            activeEmergencyId = events.find(item => item.status === "ACTIVE")?.id || null;
+        if (!activeEmergencyId && !emergencyEl("emergency-help")?.hidden)
+            emergencyStatus("emergency-hospital-status", "Select an active patient emergency to see nearby hospitals.");
         for (const event of events) {
             const button = document.createElement("button"); button.type = "button";
             button.textContent = `${event.patientName} · ${event.status === "ACTIVE" ? "Active emergency" : "Emergency ended"} · ${new Date(event.createdAt).toLocaleString()}`;
@@ -7769,7 +7872,39 @@ async function loadPatientEmergencyEvents() {
         }
     } catch (error) { root.textContent = error.message; }
 }
+function syncCaregiverEmergencyChat(event) {
+    const panel = emergencyEl("emergency-chat-panel");
+    const patientId = Number(event?.patientId);
+    const active = currentUser?.role?.toUpperCase() === "CAREGIVER" && event?.status === "ACTIVE" && Number.isSafeInteger(patientId) && patientId > 0;
+    if (!active) {
+        panel.hidden = true;
+        caregiverChatEventId = null;
+        caregiverChatTargetPatientId = null;
+        caregiverChatSelectedId = null;
+        caregiverChatMessages = [];
+        caregiverChatThreads = [];
+        caregiverChatNode("caregiver-chat-messages")?.replaceChildren();
+        return;
+    }
+    if (caregiverChatOwnerId !== currentUser.id) caregiverChatReset();
+    const changed = caregiverChatEventId !== event.id || caregiverChatTargetPatientId !== patientId;
+    if (changed) {
+        caregiverChatEventId = event.id;
+        caregiverChatTargetPatientId = patientId;
+        caregiverChatSelectedId = null;
+        caregiverChatMessages = [];
+        caregiverChatHasOlder = false;
+        caregiverChatPending = null;
+        caregiverChatThreads = [];
+        caregiverChatNode("caregiver-chat-messages")?.replaceChildren();
+        caregiverChatNode("caregiver-chat-peer").textContent = "Loading conversation…";
+        caregiverChatNode("caregiver-chat-form").hidden = true;
+    }
+    panel.hidden = false;
+    if (changed) void loadCaregiverChat(true);
+}
 async function renderCaregiverEmergencyEvent(event) {
+    syncCaregiverEmergencyChat(event);
     emergencyEl("emergency-caregiver-detail").hidden = false;
     emergencyStatus("emergency-caregiver-summary", `${event.patientName} · ${event.status === "ACTIVE" ? "Active emergency" : "Emergency ended"} · ${new Date(event.createdAt).toLocaleString()}.`);
     emergencyEl("emergency-caregiver-detail").dataset.patientId = String(event.patientId);
@@ -7807,10 +7942,22 @@ async function loadEmergencyProfile() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    emergencyEl("caregiver-emergency-popup-open")?.addEventListener("click", () => {
+        const eventId = caregiverDashboardEmergencyEvent?.id;
+        if (!eventId) return;
+        dismissCaregiverDashboardEmergency();
+        void openEmergencyHelp(eventId);
+    });
+    emergencyEl("caregiver-emergency-popup-dismiss")?.addEventListener("click", dismissCaregiverDashboardEmergency);
+    setInterval(() => { void refreshCaregiverDashboardEmergency(); }, 5000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void refreshCaregiverDashboardEmergency(); });
+    navigator.serviceWorker?.addEventListener("message", event => {
+        if (event.data?.type === "dosebuddy-emergency" && /^[0-9a-f-]{36}$/i.test(event.data.eventId || ""))
+            void refreshCaregiverDashboardEmergency();
+    });
     setInterval(() => { void resumeEmergencyForeground(); }, 30000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void resumeEmergencyForeground(); });
     document.querySelectorAll("[data-emergency-open]").forEach(button => button.addEventListener("click", () => void openEmergencyHelp(null, true)));
-    emergencyEl("caregiver-account-emergency-open")?.addEventListener("click", () => { if (caregiverAccountSelectedEventId) void openEmergencyHelp(caregiverAccountSelectedEventId); });
     emergencyEl("open-emergency-profile")?.addEventListener("click", async () => {
         emergencyEl("emergency-profile-editor").open = true;
         await loadEmergencyProfile();
@@ -8409,8 +8556,16 @@ async function sendOptionSelection(value) {
     showChatThinking();
 
     try {
-        const emergencyLocation = await availableEmergencyLocation(String(value));
+        const immediateEmergency = await assessImmediateEmergency(String(value));
         if (requestGeneration !== aiConversationGeneration) return false;
+        if (immediateEmergency) {
+            const guidance = "This may be an emergency. Call emergency services now. Emergency Help is open with calling and caregiver options.";
+            addChatMessage("assistant", guidance);
+            aiConversationState.history.push({ role: "assistant", content: guidance });
+            saveAiConversationLocally();
+            if (document.getElementById("emergency-help")?.hidden !== false) void openEmergencyHelp(null, true);
+            return true;
+        }
         const response = await authFetch(`${API_BASE}/ai/chat`, {
             timeout: 30000,
             method: "POST",
@@ -8420,8 +8575,7 @@ async function sendOptionSelection(value) {
                 conversationId: aiConversationState.conversationId,
                 conversationState: aiConversationState.state,
                 history: aiConversationState.history,
-                isOptionSelection: true,
-                emergencyLocation
+                isOptionSelection: true
             })
         });
 

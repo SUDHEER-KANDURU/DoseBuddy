@@ -209,6 +209,20 @@ html[lang^="ur"] body { font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', sy
   .vitals-bp-row .form-group label { overflow-wrap: anywhere; }
 }
 /* Emergency actions remain reachable while another page or optional provider loads. */
+.caregiver-emergency-popup[hidden] { display: none !important; }
+.caregiver-emergency-popup { position: fixed; top: 76px; right: 20px; z-index: 10040; width: min(390px,calc(100vw - 24px)); padding: 16px; border: 2px solid var(--danger); border-radius: 16px; background: var(--bg-primary); color: var(--text-primary); box-shadow: var(--shadow-lg); }
+.caregiver-emergency-popup h2 { font-size: 1.1rem; margin: 0 0 7px; }
+.caregiver-emergency-popup p { color: var(--text-secondary); margin: 0 0 12px; }
+.caregiver-emergency-popup > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.caregiver-emergency-popup button { min-height: 44px; border-radius: 10px; padding: 9px 14px; font: inherit; cursor: pointer; }
+#caregiver-emergency-popup-open { background: var(--danger); color: var(--bg-primary); border: 1px solid var(--danger); font-weight: 700; }
+#caregiver-emergency-popup-dismiss { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); }
+.caregiver-emergency-popup button:hover { filter: brightness(1.08); }
+.caregiver-emergency-popup button:focus-visible { outline: 3px solid var(--danger); outline-offset: 2px; }
+@media (max-width: 600px) { .caregiver-emergency-popup { top: 68px; right: 12px; left: 12px; width: auto; } }
+.dashboard-main-grid { align-items: start; }
+.dashboard-main-grid > .dashboard-card-empty { min-height: 0; }
+#weekly-chart-container[hidden] { display: none; }
 .emergency-help[hidden] { display: none !important; }
 .emergency-help { position: fixed; inset: 0; z-index: 10050; background: rgba(0,0,0,.76); display: grid; place-items: center; padding: 12px; }
 .emergency-help-card { width: min(680px,100%); max-height: calc(100dvh - 24px); overflow: auto; background: var(--bg-primary,#fff); color: var(--text-primary,#222); border: 1px solid var(--border-color,#777); border-radius: 18px; padding: 20px; box-shadow: 0 16px 48px rgba(0,0,0,.25); }
@@ -218,13 +232,28 @@ html[lang^="ur"] body { font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', sy
 .emergency-help label { display: block; margin: 10px 0; }
 .emergency-help input:not([type=checkbox]), .emergency-help textarea, .emergency-help select { width: 100%; max-width: 100%; min-height: 44px; border-radius: 10px; padding: 8px; }
 .emergency-help button, .emergency-call-actions a, .emergency-help a { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 9px 14px; margin: 4px; border-radius: 10px; }
+.emergency-help button, .emergency-help a:not(#emergency-call-services):not(#emergency-call-ambulance) { font: inherit; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); text-decoration: none; cursor: pointer; }
+.emergency-help button:hover:not(:disabled), .emergency-help a:not(#emergency-call-services):not(#emergency-call-ambulance):hover { background: var(--bg-tertiary); border-color: var(--text-secondary); }
+.emergency-help button:disabled { opacity: .55; cursor: not-allowed; }
+.emergency-help #caregiver-chat-send { background: var(--primary); color: var(--bg-primary); border-color: var(--primary); font-weight: 700; }
+.emergency-help #caregiver-chat-send:hover:not(:disabled) { background: var(--primary-hover); }
+body.dark-mode .emergency-help #caregiver-chat-send { background: var(--accent); color: #000; border-color: var(--accent); }
+body.dark-mode .emergency-help #caregiver-chat-send:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.emergency-help #emergency-resolve, .emergency-help #emergency-stop-sharing { color: var(--danger); border-color: var(--danger); background: var(--danger-light); }
+.emergency-help #emergency-resolve:hover:not(:disabled), .emergency-help #emergency-stop-sharing:hover:not(:disabled) { background: var(--danger); color: var(--bg-primary); }
 .emergency-call-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.emergency-call-actions a, .emergency-help-trigger { background: var(--danger); color: #fff; border: 1px solid var(--danger); font-weight: 700; }
-body.dark-mode .emergency-call-actions a, body.dark-mode .emergency-help-trigger { color: #111; }
+.emergency-call-actions a { background: var(--danger); color: #fff; border: 1px solid var(--danger); font-weight: 700; }
+.emergency-call-actions a:hover { background: var(--danger-light); color: var(--danger); }
+body.dark-mode .emergency-call-actions a { color: var(--bg-primary); }
+.sidebar-nav .emergency-help-trigger { flex-shrink: 0; min-height: 44px; margin-block-start: 8px; background: var(--danger-light); color: var(--danger); border: 1px solid var(--danger); font-weight: 700; text-align: start; }
+.sidebar-nav .emergency-help-trigger:hover { background: var(--danger); color: #fff; }
+body.dark-mode .sidebar-nav .emergency-help-trigger:hover { color: #111; }
 .emergency-help a[hidden] { display: none; }
 .emergency-help [hidden] { display: none !important; }
 .emergency-help-trigger { cursor: pointer; }
 .caregiver-chat-entry { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin: 12px 0; border: 1px solid var(--border-color,#777); border-radius: 14px; background: var(--bg-primary,#fff); color: var(--text-primary,#222); text-align: start; cursor: pointer; }
+.emergency-help .caregiver-chat-entry { justify-content: flex-start; margin: 8px 0; background: var(--bg-secondary); text-align: start; }
+.emergency-help .caregiver-chat-entry:hover { background: var(--bg-tertiary); }
 .caregiver-chat-entry span:nth-child(2) { flex: 1; display: grid; gap: 3px; }
 .caregiver-chat-entry small { color: var(--text-secondary,#777); font-size: .875rem; }
 .caregiver-chat-entry-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: rgba(0,190,190,.14); color: var(--primary-color,#00aaaa); font-size: 1.25rem; }
@@ -251,6 +280,17 @@ body.dark-mode .emergency-call-actions a, body.dark-mode .emergency-help-trigger
 .caregiver-chat-form textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 100px; border-radius: 10px; padding: 10px; resize: vertical; }
 .caregiver-chat-form button { min-height: 44px; }
 .emergency-chat-entry { margin: 8px 0 !important; min-height: 60px !important; }
+#emergency-chat-panel { scroll-margin-top: 16px; }
+#emergency-chat-panel .caregiver-chat-shell { min-height: 300px; }
+#emergency-chat-panel .caregiver-chat-messages { min-height: 180px; max-height: 38dvh; }
+#emergency-hospital-results { display: grid; gap: 10px; }
+.emergency-hospital { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; background: var(--bg-secondary); }
+.emergency-hospital p { color: var(--text-secondary); margin: 5px 0; overflow-wrap: anywhere; }
+.emergency-hospital a { margin-inline-start: 0; margin-inline-end: 8px; }
+.emergency-help .caregiver-chat-thread { justify-content: flex-start; margin: 0 0 5px; border-color: transparent; background: transparent; text-align: start; }
+.emergency-help .caregiver-chat-thread[aria-current="true"] { border-color: var(--primary); background: var(--primary-light); }
+.emergency-help .caregiver-chat-form textarea { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); }
+.emergency-help .caregiver-chat-older { background: var(--bg-secondary); }
 @media (max-width: 600px) { .caregiver-chat-shell { flex-direction: column; min-height: 350px; } .caregiver-chat-threads { display: flex; width: 100%; gap: 5px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border-color,#777); } .caregiver-chat-thread { flex: 0 0 auto; width: auto; } .caregiver-chat-messages { max-height: 52dvh; } .caregiver-chat-message { max-width: 88%; } }
 @media (max-width: 768px) { .sidebar-nav .emergency-help-trigger { min-height: 44px !important; } }
 #emergency-caregiver-map, #caregiver-account-emergency-map { min-height: 220px; margin-block: 12px; border-radius: 12px; overflow: hidden; }
@@ -262,5 +302,9 @@ body.dark-mode .emergency-call-actions a, body.dark-mode .emergency-help-trigger
 #emergency-profile-editor button { min-height: 44px; }
 .emergency-help :focus-visible, .emergency-help-trigger:focus-visible { outline: 3px solid #ffb4b4; outline-offset: 2px; }
 @media (max-width: 767px) {
-  .emergency-help-card { padding: 14px; max-height: calc(100dvh - 12px); }
+  .emergency-help { padding: 6px; }
+  .emergency-help-card { padding: 14px; max-height: calc(100dvh - 12px); overscroll-behavior: contain; }
+  .emergency-help button, .emergency-help a { margin: 3px; }
+  .emergency-call-actions a { flex: 1 1 180px; }
+  .emergency-help .caregiver-chat-form { padding: 8px; }
 }

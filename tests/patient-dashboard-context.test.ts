@@ -7,8 +7,14 @@ const app = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.u
 const contextCode = app.slice(app.indexOf("// A caregiver's email field"), app.indexOf("const ACTIVITY_TYPES"));
 const seriesCode = app.slice(app.indexOf("function adherenceSeries("), app.indexOf("async function renderReports("));
 const activityDateCode = app.slice(app.indexOf("function getActivityDateGroup("), app.indexOf("async function renderRecentActivity("));
-const chatResponseCode = app.slice(app.indexOf("function handleAiResponse("), app.indexOf("async function availableEmergencyLocation("));
+const chatResponseCode = app.slice(app.indexOf("function handleAiResponse("), app.indexOf("async function assessImmediateEmergency("));
 const sendChatCode = app.slice(app.indexOf("async function sendChatMessage("), app.indexOf("function handleAiResponse("));
+
+test("dashboard startup imports the locale helper used by its greeting", () => {
+  assert.match(app, /import \{[^}]*\bgetLanguageInfo\b[^}]*\} from "\.\/localization\.js"/);
+  assert.match(app, /function updateGreeting\(\)[\s\S]*?getLanguageInfo\(\)\.locale/);
+  assert.match(app, /showScheduleError\("Could not load medicines from server/);
+});
 
 test("patient selection accepts only active relationship API rows and survives reload", async () => {
   const saved = new Map<string, string>();
@@ -117,7 +123,7 @@ test("assistant request clears loading on success and network failure", async ()
       addChatMessage: (_role: string, message: string) => events.push(message),
       showChatThinking: () => events.push("show"), hideChatThinking: () => events.push("hide"),
       addRetryButton: () => events.push("retry"),
-      availableEmergencyLocation: async () => null,
+      assessImmediateEmergency: async () => false,
       authFetch: async () => fail ? Promise.reject(new Error("Network")) : ({ ok: true, json: async () => ({ success: true, message: "Answer" }) }),
       handleAiResponse: (data: { message: string }) => { events.push("hide"); events.push(data.message); },
       setTimeout: () => 0,

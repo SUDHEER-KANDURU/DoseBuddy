@@ -91,6 +91,13 @@ self.addEventListener("push", (event) => {
         console.warn("[DoseBuddy SW] Invalid push payload; notification skipped.");
         return;
     }
+    if (data.data?.eventType === "caregiver-possible-emergency" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.data.eventId || "")) {
+        event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(clients => {
+            for (const client of clients) if (new URL(client.url).origin === DOSEBUDDY_URL)
+                client.postMessage({ type: "dosebuddy-emergency", eventId: data.data.eventId });
+        }));
+    }
     // Older Worker builds sent /favicon.ico even though the frontend does
     // not ship that file. Replace that stale path with the bundled icon so
     // an otherwise valid background push is not paired with a broken asset.

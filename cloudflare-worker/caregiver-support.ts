@@ -163,7 +163,8 @@ export async function resolveGooglePlace(apiKey: string, placeId: string, fetche
 export async function searchGoogleHospitals(
   apiKey: string,
   input: HospitalSearchInput,
-  fetcher: typeof fetch = fetch
+  fetcher: typeof fetch = fetch,
+  maxPages = 3
 ) {
   if (!apiKey.trim()) throw new Error("HOSPITALS_NOT_CONFIGURED");
   const textQuery = input.query ? `hospitals near ${input.query}` : "hospitals";
@@ -178,7 +179,7 @@ export async function searchGoogleHospitals(
   let pageToken: string | undefined;
   // Text Search (New) caps results at three pages. Fetch once per user search,
   // then let the frontend reveal the returned results in groups of five.
-  for (let page = 0; page < 3; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const response = await fetcher("https://places.googleapis.com/v1/places:searchText", {
       method: "POST",
       headers: {
@@ -233,7 +234,8 @@ export async function searchGoogleHospitals(
  */
 export async function searchOpenStreetMapHospitals(
   input: HospitalSearchInput,
-  fetcher: typeof fetch = fetch
+  fetcher: typeof fetch = fetch,
+  budgetMs = 24_000
 ) {
   // Match the whole place name without making case or regex punctuation in a
   // user query meaningful to Overpass. Many Indian place names are mapped as
@@ -254,6 +256,7 @@ export async function searchOpenStreetMapHospitals(
       })()
     : `[out:json][timeout:15];(nwr["amenity"~"^(hospital|clinic|health_post|doctors)$"](around:10000,${input.latitude},${input.longitude});nwr["healthcare"~"^(hospital|clinic|centre|doctor)$"](around:10000,${input.latitude},${input.longitude}););out center tags 50;`;
   let body: { elements?: any[] } | undefined;
+  const deadline = Date.now() + budgetMs;
   // These public instances are best-effort rather than an SLA-backed directory.
   // The official endpoint is tried first, then independent global/regional fallbacks.
   for (const endpoint of [
@@ -261,6 +264,8 @@ export async function searchOpenStreetMapHospitals(
     "https://overpass.private.coffee/api/interpreter",
     "https://ovp.dresel.systems/api-as/interpreter"
   ]) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
     try {
       const response = await fetcher(endpoint, {
         method: "POST",
@@ -270,7 +275,7 @@ export async function searchOpenStreetMapHospitals(
           "user-agent": "DoseBuddy/1.0 (hospital locator)"
         },
         body: `data=${encodeURIComponent(query)}`,
-        signal: AbortSignal.timeout(8_000)
+        signal: AbortSignal.timeout(Math.min(8_000, remaining))
       });
       if (!response.ok) continue;
       const result = await response.json() as { elements?: any[] };
