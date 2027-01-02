@@ -159,6 +159,10 @@ test("notification migration converges twice from the legacy ledger", { skip: !u
 
     await db.query(migration);
     await db.query(migration);
+    // Notification delivery now reads the recipient's saved account language.
+    // The production schema already has this additive column.
+    await db.query((await readFile(new URL("../../scripts/migration/account-language.sql", import.meta.url), "utf8"))
+      .replace(/^--.*$/gm, "").trim());
     await db.query(missedMigration);
     await db.query(missedMigration);
     const partialHistory = await worker.fetch(new Request("https://dosebuddy.test/api/notifications/missed", {

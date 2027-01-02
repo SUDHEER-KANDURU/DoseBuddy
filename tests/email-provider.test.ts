@@ -263,6 +263,28 @@ function otpMemoryDb() {
   return { db, challenge };
 }
 
+test("a real OTP send passes the selected language to both Resend message variants", async () => {
+  const { db } = otpMemoryDb();
+  const originalFetch = globalThis.fetch;
+  let delivered: any;
+  try {
+    globalThis.fetch = async (_url: any, options: any) => {
+      delivered = JSON.parse(options.body);
+      return new Response(null, { status: 200 });
+    };
+    const result = await issueOtp(db, {
+      OTP_HMAC_SECRET: "test-hmac", EMAIL_PROVIDER: "resend", EMAIL_PROVIDER_API_KEY: "test-key",
+      EMAIL_FROM_ADDRESS: "sender@example.com"
+    }, "test@example.com", "REGISTER", "127.0.0.1", "test-request", "te");
+    assert.equal(result.limited, false);
+    assert.match(delivered.subject, /DoseBuddy/);
+    assert.match(delivered.text, /5/);
+    assert.match(delivered.html, /lang="te"/);
+    assert.equal(delivered.text.match(/\b\d{6}\b/g)?.length, 1);
+    assert.equal(delivered.html.match(/\b\d{6}\b/g)?.length, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("uncertain acceptance preserves the exact OTP, cooldown and expiry without retrying", async () => {
   const { db, challenge } = otpMemoryDb();
   let sent = 0;
@@ -327,7 +349,7 @@ test("registration reports a confirmed SMTP failure and logs only a safe stage",
   const { db, challenge } = otpMemoryDb();
   db.end = async () => {};
   const originalQuery = db.query;
-  db.query = async (sql: string, values: any[]) => sql.startsWith("SELECT id FROM users") ? [[], null] : originalQuery(sql, values);
+  db.query = async (sql: string, values: any[]) => sql.startsWith("SELECT id,language_code FROM users") ? [[], null] : originalQuery(sql, values);
   const logs: string[] = [];
   const originalLog = console.error;
   console.error = (...args: unknown[]) => { logs.push(args.map(String).join(" ")); };

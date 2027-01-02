@@ -19,12 +19,23 @@ if (new Set(languages.map(language => language.code)).size !== languages.length)
   throw new Error('Duplicate language codes');
 const english = flatten(readPack('en'));
 const keys = Object.keys(english);
+const requiredDraftServerKeys = [
+  'notifications.waterTitle', 'notifications.waterBody',
+  'caregiverNotifications.updateTitle', 'caregiverNotifications.updateBody',
+  'email.otpSubjectVerify', 'email.otpSubjectReset', 'email.otpIntro',
+  'email.otpRegister', 'email.otpVerify', 'email.otpReset', 'email.otpExpiry'
+];
+for (const key of requiredDraftServerKeys) if (!(key in english)) throw new Error(`Missing English server key ${key}`);
 const html = readFileSync(path.join(frontend, 'index.html'), 'utf8');
 for (const [, key] of html.matchAll(/data-i18n(?:-text-node|-placeholder|-aria-label)?="([^"]+)"/g)) {
   if (!(key in english)) throw new Error(`HTML references missing English key ${key}`);
 }
 const report = languages.map(language => {
   const pack = flatten(readPack(language.code));
+  if (language.status !== 'pending') {
+    for (const key of requiredDraftServerKeys)
+      if (!(key in pack)) throw new Error(`${language.code}: missing server message ${key}`);
+  }
   for (const [key, value] of Object.entries(pack)) {
     if (!(key in english)) throw new Error(`${language.code}: unknown key ${key}`);
     const source = english[key];

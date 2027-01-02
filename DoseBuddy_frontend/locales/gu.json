@@ -1,5 +1,8 @@
 {
   "global": { "dashboard": "ડેશબોર્ડ", "addMedicine": "દવા ઉમેરો", "analytics": "વિશ્લેષણ અને અહેવાલો", "history": "ઇતિહાસ", "bmi": "બીએમઆઈ કેલ્ક્યુલેટર", "vitals": "આરોગ્ય માપનો રેકોર્ડ", "hospitals": "નજીકની હોસ્પિટલો", "assistant": "એઆઈ સહાયક", "profile": "પ્રોફાઇલ સેટિંગ્સ", "notifications": "સૂચના સેટિંગ્સ", "careSafety": "સંભાળ અને સુરક્ષા", "logout": "લોગ આઉટ", "cancel": "રદ કરો", "save": "ફેરફારો સાચવો", "close": "બંધ કરો", "patient": "દર્દી", "caregiver": "સંભાળ રાખનાર" },
   "profile": { "language": "ભાષા", "searchLanguage": "ભાષા શોધો" },
-  "auth": { "welcome": "ફરી સ્વાગત છે!", "signIn": "સાઇન ઇન", "signUp": "સાઇન અપ", "email": "ઇમેઇલ સરનામું", "password": "પાસવર્ડ", "forgot": "પાસવર્ડ ભૂલી ગયા?" }
+  "auth": { "welcome": "ફરી સ્વાગત છે!", "signIn": "સાઇન ઇન", "signUp": "સાઇન અપ", "email": "ઇમેઇલ સરનામું", "password": "પાસવર્ડ", "forgot": "પાસવર્ડ ભૂલી ગયા?" },
+  "notifications": {"waterTitle":"પાણી પીવાનો વિરામ","waterBody":"પાણી પીવાનું સૌમ્ય સ્મરણ. સમય મળે ત્યારે DoseBuddyમાં નોંધો."},
+  "email": {"otpSubjectVerify":"તમારું DoseBuddy ઇમેઇલ ચકાસો","otpSubjectReset":"તમારો DoseBuddy પાસવર્ડ ફરી સેટ કરો","otpIntro":"તમારો DoseBuddy કોડ {code} છે.","otpRegister":"નોંધણી પૂર્ણ કરવા તેનો ઉપયોગ કરો.","otpVerify":"તમારું ઇમેઇલ સરનામું ચકાસવા તેનો ઉપયોગ કરો.","otpReset":"પાસવર્ડ ફરી સેટ કરવા તેનો ઉપયોગ કરો.","otpExpiry":"તેની મુદત ૫ મિનિટમાં પૂરી થશે. તમે વિનંતી ન કરી હોય તો આ ઇમેઇલ અવગણો."},
+  "caregiverNotifications": {"updateTitle":"DoseBuddy · દર્દીનો સંદેશ","updateBody":"દર્દીએ આપેલી માહિતી: {message}"}
 }

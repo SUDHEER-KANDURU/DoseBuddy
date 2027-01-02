@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { selectedEmailProvider, sendEmail, type EmailConfig } from "./email-provider.ts";
 import { MailDeliveryError } from "./gmail-smtp.ts";
+import { serverLanguage, serverText } from "./server-localization.ts";
 
 export type AuthDb = { query(sql: string, values?: unknown[]): Promise<[any, unknown]>; beginTransaction(): Promise<void>; commit(): Promise<void>; rollback(): Promise<void> };
 export type AuthConfig = EmailConfig & { GOOGLE_CLIENT_ID?: string; OTP_HMAC_SECRET?: string; TEST_GOOGLE_VERIFIER?: (token: string) => Promise<GoogleIdentity>; TEST_EMAIL_SENDER?: (email: string, code: string, purpose: OtpPurpose) => Promise<void> };
@@ -47,13 +48,21 @@ function randomSixDigitCode() {
   return String(value % 1_000_000).padStart(6, "0");
 }
 
-async function mail(env: AuthConfig, email: string, code: string, purpose: OtpPurpose) {
+export function otpEmailContent(code: string, purpose: OtpPurpose, requestedLanguage: unknown = "en") {
+  const language = serverLanguage(requestedLanguage);
+  const action = purpose === "REGISTER" ? "otpRegister" : purpose === "VERIFY" ? "otpVerify" : "otpReset";
+  const subject = serverText(purpose === "RESET" ? "email.otpSubjectReset" : "email.otpSubjectVerify", language);
+  const text = [serverText("email.otpIntro", language, { code }), serverText(`email.${action}`, language),
+    serverText("email.otpExpiry", language)].join(" ");
+  const safeText = text.replace(/[&<>"']/g, character =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
+  const html = `<div lang="${language}" dir="${language === "ur" ? "rtl" : "ltr"}" style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px"><h1 style="color:#009c98">DoseBuddy</h1><p>${safeText}</p></div>`;
+  return { subject, text, html };
+}
+
+async function mail(env: AuthConfig, email: string, code: string, purpose: OtpPurpose, language: unknown) {
   if (env.TEST_EMAIL_SENDER) return env.TEST_EMAIL_SENDER(email, code, purpose);
-  const subject = purpose === "RESET" ? "Reset your DoseBuddy password" : "Verify your DoseBuddy email";
-  const description = purpose === "REGISTER" ? "complete your registration" : purpose === "VERIFY" ? "verify your email address" : "reset your password";
-  const text = `Your DoseBuddy code is ${code}. Use it to ${description}. It expires in 5 minutes. If you did not request it, ignore this email.`;
-  await sendEmail(env, { to: email, subject, text,
-    html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px"><h1 style="color:#009c98">DoseBuddy</h1><p>Use this code to ${description}:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">${code}</p><p>This code expires in 5 minutes. If you did not request it, you can ignore this email.</p></div>` });
+  await sendEmail(env, { to: email, ...otpEmailContent(code, purpose, language) });
 }
 
 async function rateLimit(db: AuthDb, env: AuthConfig, scope: string, identifier: string, limit: number) {
@@ -74,7 +83,8 @@ export async function recordOtpProbe(db: AuthDb, env: AuthConfig, email: string,
   } catch (error) { await db.rollback(); throw error; }
 }
 
-export async function issueOtp(db: AuthDb, env: AuthConfig, email: string, purpose: OtpPurpose, ip: string, requestId = crypto.randomUUID()) {
+export async function issueOtp(db: AuthDb, env: AuthConfig, email: string, purpose: OtpPurpose, ip: string,
+  requestId = crypto.randomUUID(), language: unknown = "en") {
   const code = randomSixDigitCode();
   const codeHash = await hmac(env.OTP_HMAC_SECRET || "", `${purpose}:${email}:${code}`);
   let phase = "database_begin";
@@ -105,7 +115,7 @@ export async function issueOtp(db: AuthDb, env: AuthConfig, email: string, purpo
     throw error;
   }
   try {
-    await mail(env, email, code, purpose);
+    await mail(env, email, code, purpose, language);
     if (!env.TEST_EMAIL_SENDER)
       console.info("[Auth OTP]", JSON.stringify({ requestId, provider: selectedEmailProvider(env), purpose, phase: "smtp_delivery", category: "accepted", stage: selectedEmailProvider(env) === "gmail" ? "data_acceptance" : undefined, smtpCode: selectedEmailProvider(env) === "gmail" ? 250 : undefined }));
   }

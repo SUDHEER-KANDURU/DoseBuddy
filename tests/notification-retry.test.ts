@@ -171,7 +171,8 @@ test("missed-dose push fans out to three devices and a failed device cannot bloc
     query: async (sql: string, values: unknown[] = []) => {
       sqlCalls.push(sql);
       if (sql.includes("FROM missed_notifications WHERE event_id=?")) return [[{ push_outcome: "PENDING" }], undefined];
-      if (sql.includes("FROM push_subscriptions WHERE user_id=? AND active=1")) return [subscriptions, undefined];
+      if (sql.includes("FROM push_subscriptions ps JOIN users u ON u.id=ps.user_id") && sql.includes("ps.active=1"))
+        return [subscriptions, undefined];
       if (sql.startsWith("INSERT IGNORE INTO push_delivery_attempts")) {
         const subscriptionId = Number(values[5]);
         if (statuses.has(subscriptionId)) return [{ affectedRows: 0 }, undefined];

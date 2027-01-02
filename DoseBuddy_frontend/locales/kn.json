@@ -1,5 +1,8 @@
 {
   "global": { "dashboard": "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್", "addMedicine": "ಔಷಧಿ ಸೇರಿಸಿ", "analytics": "ವಿಶ್ಲೇಷಣೆ ಮತ್ತು ವರದಿಗಳು", "history": "ಇತಿಹಾಸ", "bmi": "ಬಿಎಂಐ ಕ್ಯಾಲ್ಕುಲೇಟರ್", "vitals": "ಆರೋಗ್ಯ ಮಾಪನ ದಾಖಲೆ", "hospitals": "ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆಗಳು", "assistant": "ಎಐ ಸಹಾಯಕ", "profile": "ಪ್ರೊಫೈಲ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು", "notifications": "ಅಧಿಸೂಚನೆ ಸೆಟ್ಟಿಂಗ್‌ಗಳು", "careSafety": "ಆರೈಕೆ ಮತ್ತು ಸುರಕ್ಷತೆ", "logout": "ಲಾಗ್ ಔಟ್", "cancel": "ರದ್ದುಮಾಡಿ", "save": "ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಿ", "close": "ಮುಚ್ಚಿ", "patient": "ರೋಗಿ", "caregiver": "ಆರೈಕೆದಾರ" },
   "profile": { "language": "ಭಾಷೆ", "searchLanguage": "ಭಾಷೆ ಹುಡುಕಿ" },
-  "auth": { "welcome": "ಮತ್ತೆ ಸ್ವಾಗತ!", "signIn": "ಸೈನ್ ಇನ್", "signUp": "ಸೈನ್ ಅಪ್", "email": "ಇಮೇಲ್ ವಿಳಾಸ", "password": "ಪಾಸ್‌ವರ್ಡ್", "forgot": "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿರಾ?" }
+  "auth": { "welcome": "ಮತ್ತೆ ಸ್ವಾಗತ!", "signIn": "ಸೈನ್ ಇನ್", "signUp": "ಸೈನ್ ಅಪ್", "email": "ಇಮೇಲ್ ವಿಳಾಸ", "password": "ಪಾಸ್‌ವರ್ಡ್", "forgot": "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿರಾ?" },
+  "notifications": {"waterTitle":"ನೀರು ಕುಡಿಯುವ ವಿರಾಮ","waterBody":"ನೀರು ಕುಡಿಯಲು ಒಂದು ಸೌಮ್ಯ ನೆನಪು. ಸಮಯ ಸಿಕ್ಕಾಗ DoseBuddy ನಲ್ಲಿ ದಾಖಲಿಸಿ."},
+  "email": {"otpSubjectVerify":"ನಿಮ್ಮ DoseBuddy ಇಮೇಲ್ ಪರಿಶೀಲಿಸಿ","otpSubjectReset":"ನಿಮ್ಮ DoseBuddy ಪಾಸ್‌ವರ್ಡ್ ಮರುಹೊಂದಿಸಿ","otpIntro":"ನಿಮ್ಮ DoseBuddy ಕೋಡ್ {code}.","otpRegister":"ನೋಂದಣಿಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಲು ಇದನ್ನು ಬಳಸಿ.","otpVerify":"ನಿಮ್ಮ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ಪರಿಶೀಲಿಸಲು ಇದನ್ನು ಬಳಸಿ.","otpReset":"ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್ ಮರುಹೊಂದಿಸಲು ಇದನ್ನು ಬಳಸಿ.","otpExpiry":"ಇದು 5 ನಿಮಿಷಗಳಲ್ಲಿ ಅವಧಿ ಮೀರುತ್ತದೆ. ನೀವು ವಿನಂತಿಸದಿದ್ದರೆ ಈ ಇಮೇಲ್ ಅನ್ನು ನಿರ್ಲಕ್ಷಿಸಿ."},
+  "caregiverNotifications": {"updateTitle":"DoseBuddy · ರೋಗಿಯ ಸಂದೇಶ","updateBody":"ರೋಗಿ ನೀಡಿದ ಮಾಹಿತಿ: {message}"}
 }

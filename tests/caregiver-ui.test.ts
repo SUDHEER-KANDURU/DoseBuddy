@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import { buildPatientApprovedUpdatePayload } from "../cloudflare-worker/caregiver-support.ts";
 
 const html = await readFile(new URL("../DoseBuddy_frontend/index.html", import.meta.url), "utf8");
 const app = await readFile(new URL("../DoseBuddy_frontend/app.js", import.meta.url), "utf8");
@@ -26,7 +27,9 @@ test("caregiver UI exposes labeled permission controls, live status, revocation,
   assert.match(html, /value="patientApprovedChatAlerts"/);
   assert.match(app, /Revoke access/);
   assert.match(app, /profile-family-access[\s\S]*?loadCaregiverSupport\(\)/);
-  assert.match(caregiverSupport, /Patient-reported information:/);
+  assert.match(caregiverSupport, /serverText\("caregiverNotifications\.updateBody"/);
+  assert.equal(buildPatientApprovedUpdatePayload("Test update", 1, "test", "en").body,
+    "Patient-reported information: Test update");
   assert.match(app, /caregiver\/chat-alerts/);
   assert.match(app, /familyAccess\.open = true[\s\S]*?prefillPendingCaregiverEmail\(\)[\s\S]*?loadCaregiverSupport\(\)/);
 });

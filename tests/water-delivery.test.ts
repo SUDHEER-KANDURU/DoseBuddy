@@ -65,11 +65,14 @@ test("water dispatch retries a definite provider failure once and never duplicat
     end: async () => {},
     query: async (sql: string, values: unknown[] = []): Promise<[any, undefined]> => {
       if (sql.includes("SET outcome='FAILED',") && sql.includes("lease_expires_at<=")) return [{ affectedRows: 0 }, undefined];
-      if (sql.includes("FROM water_intake_preferences p JOIN users u")) return [[{
+      if (sql.includes("FROM water_intake_preferences p JOIN users u")) {
+        assert.match(sql, /u\.language_code/);
+        return [[{
         user_id: 7, daily_goal_ml: 1800, clinician_limit: 0, reminders_enabled: 1,
         interval_minutes: 120, wake_start: "07:00", wake_end: "22:00",
-        quiet_start: "22:00", quiet_end: "07:00", paused_local_date: null, time_zone: "UTC"
+        quiet_start: "22:00", quiet_end: "07:00", paused_local_date: null, time_zone: "UTC", language_code: "te"
       }], undefined];
+      }
       if (sql.includes("FROM water_intake_entries")) return [[{ user_id: 7, local_date: "2026-06-01", totalMl: 0 }], undefined];
       if (sql.includes("FROM push_subscriptions")) return [[{ id: 9, user_id: 7, subscription_data: JSON.stringify({ endpoint: "https://push.example.test", keys: {} }) }], undefined];
       if (sql.includes("INSERT IGNORE INTO water_reminder_dispatches")) {
@@ -97,6 +100,7 @@ test("water dispatch retries a definite provider failure once and never duplicat
       assert.equal(payload.data.type, "water-reminder");
       assert.equal(payload.data.notificationId, "water-7-9-2026-06-01-09:00");
       assert.equal(payload.tag, "dosebuddy-water-2026-06-01-09:00");
+      assert.equal(payload.title, "నీరు తాగడానికి గుర్తు");
       assert.equal(options.ttl, pushes === 0 ? 1800 : 1500);
       assert.equal(options.urgency, "high");
       pushes++;

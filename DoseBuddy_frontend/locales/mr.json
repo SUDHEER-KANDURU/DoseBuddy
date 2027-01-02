@@ -1,5 +1,8 @@
 {
   "global": { "dashboard": "डॅशबोर्ड", "addMedicine": "औषध जोडा", "analytics": "विश्लेषण आणि अहवाल", "history": "इतिहास", "bmi": "बीएमआय कॅल्क्युलेटर", "vitals": "आरोग्य मापन नोंद", "hospitals": "जवळची रुग्णालये", "assistant": "एआय सहाय्यक", "profile": "प्रोफाइल सेटिंग्ज", "notifications": "सूचना सेटिंग्ज", "careSafety": "काळजी आणि सुरक्षितता", "logout": "लॉग आउट", "cancel": "रद्द करा", "save": "बदल जतन करा", "close": "बंद करा", "patient": "रुग्ण", "caregiver": "काळजीवाहू" },
   "profile": { "language": "भाषा", "searchLanguage": "भाषा शोधा" },
-  "auth": { "welcome": "पुन्हा स्वागत आहे!", "signIn": "साइन इन", "signUp": "साइन अप", "email": "ईमेल पत्ता", "password": "पासवर्ड", "forgot": "पासवर्ड विसरलात?" }
+  "auth": { "welcome": "पुन्हा स्वागत आहे!", "signIn": "साइन इन", "signUp": "साइन अप", "email": "ईमेल पत्ता", "password": "पासवर्ड", "forgot": "पासवर्ड विसरलात?" },
+  "notifications": {"waterTitle":"पाणी पिण्याची आठवण","waterBody":"पाणी पिण्याची सौम्य आठवण. वेळ मिळाल्यावर DoseBuddy मध्ये नोंद करा."},
+  "email": {"otpSubjectVerify":"तुमचा DoseBuddy ईमेल सत्यापित करा","otpSubjectReset":"तुमचा DoseBuddy पासवर्ड रीसेट करा","otpIntro":"तुमचा DoseBuddy कोड {code} आहे.","otpRegister":"नोंदणी पूर्ण करण्यासाठी तो वापरा.","otpVerify":"ईमेल पत्ता सत्यापित करण्यासाठी तो वापरा.","otpReset":"पासवर्ड रीसेट करण्यासाठी तो वापरा.","otpExpiry":"त्याची मुदत ५ मिनिटांत संपेल. तुम्ही विनंती केली नसेल तर हा ईमेल दुर्लक्ष करा."},
+  "caregiverNotifications": {"updateTitle":"DoseBuddy · रुग्णाचा संदेश","updateBody":"रुग्णाने दिलेली माहिती: {message}"}
 }

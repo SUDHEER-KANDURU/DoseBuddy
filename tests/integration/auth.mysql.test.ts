@@ -40,6 +40,11 @@ test("authentication migration and account flows on disposable MySQL", { skip: !
     assert.equal(beforeMigrationUsers.length, 0, "failed Google sign-in does not create a partial user");
     const migration = readFileSync(new URL("../../scripts/migration/authentication-upgrade.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "");
     for (let pass = 0; pass < 2; pass++) for (const sql of migration.split(";").map(s => s.trim()).filter(Boolean)) await db.query(sql);
+    // Production's additive account-language migration is already applied.
+    // Keep the disposable auth fixture at the same schema before exercising OTP.
+    const languageMigration = readFileSync(new URL("../../scripts/migration/account-language.sql", import.meta.url), "utf8")
+      .replace(/^--.*$/gm, "").trim();
+    await db.query(languageMigration);
     const [legacyRows]: any = await db.query("SELECT id,email_verified_at,auth_version FROM users WHERE email='legacy@example.test'");
     assert.equal(legacyRows[0].email_verified_at, null);
     assert.equal(legacyRows[0].auth_version, 0);

@@ -17,8 +17,8 @@ test("scheduled dose claims two devices and dispatches them in separate queue in
   const db: any = {
     query: async (sql: string, values: unknown[] = []) => {
       if (sql.includes("FROM dose_occurrences o JOIN medications m") && sql.includes("WHERE o.id=?")) return [[dose], undefined];
-      if (sql.includes("FROM push_subscriptions WHERE user_id=?"))
-        return [sql.includes("AND id=?") ? subscriptions.filter(sub => sub.id === Number(values[1])) : subscriptions, undefined];
+      if (sql.includes("FROM push_subscriptions ps JOIN users u ON u.id=ps.user_id") && sql.includes("ps.user_id=?"))
+        return [sql.includes("AND ps.id=?") ? subscriptions.filter(sub => sub.id === Number(values[1])) : subscriptions, undefined];
       if (sql.startsWith("INSERT IGNORE INTO push_delivery_attempts")) {
         const id = Number(values[5]);
         if (outcomes.has(id)) return [{ affectedRows: 0 }, undefined];

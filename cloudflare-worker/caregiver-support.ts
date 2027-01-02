@@ -1,3 +1,5 @@
+import { serverText } from "./server-localization.ts";
+
 export const CAREGIVER_PERMISSION_COLUMNS = {
   viewMedicationSchedule: "can_view_medication_schedule",
   viewAdherenceHistory: "can_view_adherence_history",
@@ -56,19 +58,19 @@ export interface HospitalSearchInput {
   longitude?: number;
 }
 
-export function buildCaregiverMissedDosePayload(occurrenceId: number) {
+export function buildCaregiverMissedDosePayload(occurrenceId: number, language: unknown = "en") {
   return {
-    title: "DoseBuddy",
-    body: "A linked person has a dose that may need attention.",
+    title: serverText("caregiverNotifications.missedTitle", language),
+    body: serverText("caregiverNotifications.missedBody", language),
     tag: `caregiver-missed-${occurrenceId}`,
     data: { url: "/", eventType: "caregiver-missed-dose" }
   };
 }
 
-export function buildPatientApprovedUpdatePayload(message: string, relationshipId: number, requestId: string) {
+export function buildPatientApprovedUpdatePayload(message: string, relationshipId: number, requestId: string, language: unknown = "en") {
   return {
-    title: "DoseBuddy · Patient update",
-    body: `Patient-reported information: ${message}`,
+    title: serverText("caregiverNotifications.updateTitle", language),
+    body: serverText("caregiverNotifications.updateBody", language, { message }),
     tag: `caregiver-chat-${relationshipId}-${requestId}`,
     data: { url: "/", eventType: "patient-approved-update" }
   };

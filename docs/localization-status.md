@@ -12,6 +12,7 @@ The ten selected implementation languages in the committed registry are English 
 - Account synchronization uses the additive `scripts/migration/account-language.sql` migration, which has now been applied to the production `dosebuddy` database. Existing accounts defaulted to English. The interface still handles a verified migration-missing response as device-only; other server failures restore the previous choice. A live cross-device check after release remains outstanding.
 - English fallback, lazy-loaded JSON packs, interpolation, plural handling, and locale formatting helpers are implemented. The formatting helpers do not alter stored dates, numbers, dosage, or reminder scheduling.
 - The sign-in and first registration step, navigation, dashboard summary and medicine actions, weekly chart legends, water card, streak summary, and selected profile labels are wired to translation keys. Many other UI strings remain English. Medical instructions and user-entered content remain untouched.
+- The Worker now reads each recipient's saved language for scheduled water and medicine pushes, caregiver updates and missed-dose alerts. Water reminder text and patient-approved caregiver update framing have draft copy in all ten selected languages. Medicine and missed-dose wording still falls back to English until clinical review; delivery identity, scheduling and patient-entered text are unchanged. OTP messages use the selected registration language or an existing recipient's saved language, with UTF-8 HTML and plain text and Urdu right-to-left markup.
 
 ## Coverage and review
 
@@ -26,7 +27,8 @@ Before enabling a language as a complete option, a native-speaking health transl
 ## Work still required
 
 - Catalogue and translate the remaining authentication, medicine, water, vitals, analytics, caregiver, emergency, AI, notification, and error text, including dynamic Worker responses. Record every untranslated key.
-- Localize server-generated browser push, email, in-app notification and PDF text using the recipient's saved language. Preserve generic notification wording, safety semantics, delivery identity, timing, and health data.
+- Finish the remaining server-generated browser push, transactional email, in-app notification and PDF text using the recipient's saved language. Clinical reminders and emergency messages still use English. Preserve generic notification wording, safety semantics, delivery identity, timing, and health data.
+- Bundle and verify fonts for Indic scripts and Urdu before claiming localized PDF output. The current jsPDF exports still use English labels and have no bundled font covering those scripts.
 - Verify date, time, number and measurement formatting at actual display sites without changing API formats or parsing. The helpers alone do not change existing screens.
 - Test the selected ten languages on desktop and 320–430px mobile widths; verify Urdu layout, mixed-script names, keyboard navigation, fonts and PDF glyph shaping. The local unauthenticated registration page has been checked at 320px in Telugu and 390px in Urdu; authenticated pages and other viewports remain unverified.
 - Verify the account preference on two controlled signed-in devices after deployment. The disposable TiDB smoke run passed the account-language migration, legacy-account preservation, Worker flows, and disposable-database cleanup. The production migration reported its column and account-preservation checks, but did not itself exercise two devices.

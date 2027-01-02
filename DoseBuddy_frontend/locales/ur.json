@@ -1,5 +1,8 @@
 {
   "global": { "dashboard": "ڈیش بورڈ", "addMedicine": "دوا شامل کریں", "analytics": "تجزیے اور رپورٹس", "history": "تاریخ", "bmi": "بی ایم آئی کیلکولیٹر", "vitals": "صحت کی پیمائش کا ریکارڈ", "hospitals": "قریبی اسپتال", "assistant": "اے آئی معاون", "profile": "پروفائل کی ترتیبات", "notifications": "اطلاعات کی ترتیبات", "careSafety": "دیکھ بھال اور حفاظت", "logout": "لاگ آؤٹ", "cancel": "منسوخ کریں", "save": "تبدیلیاں محفوظ کریں", "close": "بند کریں", "patient": "مریض", "caregiver": "دیکھ بھال کرنے والا" },
   "profile": { "language": "زبان", "searchLanguage": "زبان تلاش کریں" },
-  "auth": { "welcome": "واپس خوش آمدید!", "signIn": "سائن اِن", "signUp": "سائن اپ", "email": "ای میل پتہ", "password": "پاس ورڈ", "forgot": "پاس ورڈ بھول گئے؟" }
+  "auth": { "welcome": "واپس خوش آمدید!", "signIn": "سائن اِن", "signUp": "سائن اپ", "email": "ای میل پتہ", "password": "پاس ورڈ", "forgot": "پاس ورڈ بھول گئے؟" },
+  "notifications": {"waterTitle":"پانی پینے کی یاد دہانی","waterBody":"پانی پینے کی ایک نرم یاد دہانی۔ وقت ملنے پر DoseBuddy میں درج کریں۔"},
+  "email": {"otpSubjectVerify":"اپنا DoseBuddy ای میل تصدیق کریں","otpSubjectReset":"اپنا DoseBuddy پاس ورڈ دوبارہ ترتیب دیں","otpIntro":"آپ کا DoseBuddy کوڈ {code} ہے۔","otpRegister":"رجسٹریشن مکمل کرنے کے لیے اسے استعمال کریں۔","otpVerify":"اپنے ای میل پتے کی تصدیق کے لیے اسے استعمال کریں۔","otpReset":"اپنا پاس ورڈ دوبارہ ترتیب دینے کے لیے اسے استعمال کریں۔","otpExpiry":"یہ 5 منٹ میں ختم ہو جائے گا۔ اگر آپ نے درخواست نہیں کی تو اس ای میل کو نظر انداز کریں۔"},
+  "caregiverNotifications": {"updateTitle":"DoseBuddy · مریض کا پیغام","updateBody":"مریض کی فراہم کردہ معلومات: {message}"}
 }

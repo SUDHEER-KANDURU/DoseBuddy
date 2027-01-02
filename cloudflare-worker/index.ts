@@ -22,6 +22,7 @@ import { emailProviderReady, selectedEmailProvider, sendEmail } from "./email-pr
 import { MailDeliveryError } from "./gmail-smtp.ts";
 import { DEFAULT_WATER_GOAL_ML, WATER_DEFAULT_CADENCE_MINUTES, WATER_NEW_SEND_GRACE_MS, waterAmount, waterGoal, waterLocalDate, waterNextReminderAt, waterReminderSlot, validWaterTime } from "./water-tracker.ts";
 import languages from "../shared/languages.json" with { type: "json" };
+import { serverText } from "./server-localization.ts";
 
 const LANGUAGE_CODES = new Set(languages.map(language => language.code));
 function accountLanguage(value: unknown): string {
@@ -3117,7 +3118,7 @@ const worker = {
         const requestId = crypto.randomUUID();
         const db = await getDbConnection(env);
         try {
-          const [users] = await query<User[]>(db, "SELECT id FROM users WHERE email=? LIMIT 1", [email]);
+          const [users] = await query<User[]>(db, "SELECT id,language_code FROM users WHERE email=? LIMIT 1", [email]);
           // An unknown reset address remains indistinguishable from a valid one.
           const ip = request.headers.get("cf-connecting-ip") || "unknown";
           if (purpose === "RESET" && !users.length) {
@@ -3128,7 +3129,8 @@ const worker = {
             await recordOtpProbe(db, env, email, ip);
             return json({ message: "Email already registered. Sign in or use Forgot password." }, 409);
           }
-          const result = await issueOtp(db, env, email, purpose, ip, requestId);
+          const result = await issueOtp(db, env, email, purpose, ip, requestId,
+            purpose === "RESET" ? users[0]?.language_code : b.language);
           if (result.limited) return json({ message: "Please wait before requesting another code." }, 429);
           return json({ message: "Request received. If no code arrives, please try again later." });
         } catch (err) {
@@ -3408,7 +3410,8 @@ const worker = {
           return json({ message: "Email verification is temporarily unavailable" }, 503);
         const db = await getDbConnection(env);
         try {
-          await issueOtp(db, env, actor.email.toLowerCase(), "VERIFY", request.headers.get("cf-connecting-ip") || "unknown");
+          await issueOtp(db, env, actor.email.toLowerCase(), "VERIFY", request.headers.get("cf-connecting-ip") || "unknown",
+            crypto.randomUUID(), actor.language_code);
           return json({ message: "Check your email for a verification code." });
         } catch { return json({ message: "Verification is unavailable. Please try again later." }, 503); }
         finally { await db.end(); }
@@ -4181,7 +4184,8 @@ const worker = {
             "SELECT COUNT(*) AS n FROM caregiver_alert_attempts WHERE relationship_id=? AND event_type='PATIENT_APPROVED_CHAT' AND created_at>=DATE_SUB(NOW(),INTERVAL 1 DAY)", [relationshipId]);
           if (Number(rate[0]?.n || 0) >= 3) return json({ message: "Daily update limit reached for this caregiver" }, 429);
           const [subs] = await query<Json[]>(db,
-            "SELECT id,subscription_data FROM push_subscriptions WHERE user_id=? AND active=1", [relations[0].caregiver_user_id]);
+            `SELECT ps.id,ps.subscription_data,u.language_code FROM push_subscriptions ps
+             JOIN users u ON u.id=ps.user_id WHERE ps.user_id=? AND ps.active=1`, [relations[0].caregiver_user_id]);
           if (!subs.length) return json({ message: "This caregiver has no active browser notification subscription" }, 409);
           const config = vapidConfig(env);
           let accepted = 0;
@@ -4206,7 +4210,7 @@ const worker = {
               await db.commit();
               started = true;
               const result = await sendWebPush(JSON.parse(sub.subscription_data) as PushSubscriptionData,
-                buildPatientApprovedUpdatePayload(message, relationshipId, requestId), config);
+                buildPatientApprovedUpdatePayload(message, relationshipId, requestId, sub.language_code), config);
               if (result.expired) await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [sub.id]);
               await query(db,
                 "UPDATE caregiver_alert_attempts SET outcome=?,provider_status=?,error_category=? WHERE event_key=? AND relationship_id=? AND subscription_id=?",
@@ -6871,7 +6875,7 @@ const worker = {
            TIME_FORMAT(p.wake_start,'%H:%i') AS wake_start,TIME_FORMAT(p.wake_end,'%H:%i') AS wake_end,
            TIME_FORMAT(p.quiet_start,'%H:%i') AS quiet_start,TIME_FORMAT(p.quiet_end,'%H:%i') AS quiet_end,
            DATE_FORMAT(p.paused_local_date,'%Y-%m-%d') AS paused_local_date,
-           DATE_FORMAT(p.snoozed_until,'%Y-%m-%dT%H:%i:%s.%fZ') AS snoozed_until,u.time_zone
+           DATE_FORMAT(p.snoozed_until,'%Y-%m-%dT%H:%i:%s.%fZ') AS snoozed_until,u.time_zone,u.language_code
          FROM water_intake_preferences p JOIN users u ON u.id=p.user_id
          WHERE p.reminders_enabled=1 AND p.clinician_limit=0 AND u.time_zone IS NOT NULL
            ${queued ? "AND p.user_id=?" : ""}
@@ -6974,7 +6978,8 @@ const worker = {
               continue;
             }
             const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(pushSubscription,
-              { title: "Water break", body: "A gentle reminder to drink water. Log it in DoseBuddy when you can.",
+              { title: serverText("notifications.waterTitle", row.language_code),
+                body: serverText("notifications.waterBody", row.language_code),
                 tag: `dosebuddy-water-${due.localDate}-${due.slot}`,
                 data: { type: "water-reminder", notificationId: `water-${row.user_id}-${subscription.id}-${due.localDate}-${due.slot}`, url: "/", expiresAt } },
               pushConfig, undefined, { ttl, urgency: "high" });
@@ -7182,10 +7187,11 @@ const worker = {
         next_attempt_at=IF(dispatch_started_at IS NULL,NOW(3),NULL),error_category='worker-lease-expired'
         WHERE outcome='CLAIMED' AND lease_expires_at<=NOW(3)`);
       const [rows] = await query<any[]>(env,
-        `SELECT o.id AS occurrence_id,o.user_id,r.id AS relationship_id,r.caregiver_user_id,ps.id AS subscription_id,ps.subscription_data
+        `SELECT o.id AS occurrence_id,o.user_id,r.id AS relationship_id,r.caregiver_user_id,ps.id AS subscription_id,ps.subscription_data,u.language_code
          FROM dose_occurrences o JOIN medications m ON m.id=o.medication_id
          JOIN caregiver_relationships r ON r.patient_id=o.user_id AND r.status='ACTIVE' AND r.receive_missed_dose_alerts=1
          JOIN push_subscriptions ps ON ps.user_id=r.caregiver_user_id AND ps.active=1
+         JOIN users u ON u.id=r.caregiver_user_id
          WHERE o.state='MISSED' AND o.scheduled_at_utc<=? AND o.scheduled_at_utc>? AND m.active=1 AND o.schedule_version=m.schedule_version
            AND o.local_date BETWEEN m.start_date AND m.end_date
            AND NOT EXISTS (SELECT 1 FROM activities activation WHERE activation.user_id=m.user_id AND activation.related_entity_type='MEDICATION' AND activation.related_entity_id=m.id AND activation.type IN ('MEDICINE_ADDED','MEDICINE_RESCHEDULED') AND activation.created_at>o.scheduled_at_utc)
@@ -7244,7 +7250,7 @@ const worker = {
         await db.commit();
         started = true;
         const result = await (env.TEST_PUSH_SENDER ?? sendWebPush)(JSON.parse(candidate.subscription_data) as PushSubscriptionData,
-          buildCaregiverMissedDosePayload(Number(candidate.occurrence_id)), pushConfig);
+          buildCaregiverMissedDosePayload(Number(candidate.occurrence_id), candidate.language_code), pushConfig);
         if (result.expired) await query(db, "UPDATE push_subscriptions SET active=0 WHERE id=?", [candidate.subscription_id]);
         await query(db,
           `UPDATE caregiver_alert_attempts SET outcome=?,provider_status=?,error_category=?,
@@ -7354,7 +7360,8 @@ const worker = {
       return;
     }
     const [subscriptions] = await query<any[]>(db,
-      `SELECT * FROM push_subscriptions WHERE user_id=? AND active=1${onlySubscriptionId ? " AND id=?" : ""} ORDER BY id`,
+      `SELECT ps.*,u.language_code FROM push_subscriptions ps JOIN users u ON u.id=ps.user_id
+       WHERE ps.user_id=? AND ps.active=1${onlySubscriptionId ? " AND ps.id=?" : ""} ORDER BY ps.id`,
       onlySubscriptionId ? [event.userId, onlySubscriptionId] : [event.userId]);
     if (!subscriptions.length) {
       if (event.eventType === "MISSED") {
@@ -7425,7 +7432,7 @@ const worker = {
         const payload = buildDoseNotificationPayload(event, {
           medicationName: String(dose.medication_name),
           dosage: String(dose.dosage)
-        });
+        }, sub.language_code);
         // Never hold a TiDB transaction open while waiting for a push provider.
         // The durable dispatch boundary and lease are committed above; after
         // that point the outcome is finalized in a short separate transaction.

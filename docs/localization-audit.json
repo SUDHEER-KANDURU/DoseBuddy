@@ -1,7 +1,7 @@
 {
   "scope": "Static source inventory; rendered UI and dynamic API content require separate browser checks.",
-  "sourceCatalogueKeys": 191,
-  "referencedKeys": 132,
+  "sourceCatalogueKeys": 208,
+  "referencedKeys": 131,
   "unknownKeys": [],
   "unlocalizedHtml": [
     {
@@ -27,3500 +27,3500 @@
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 180,
+      "line": 178,
       "kind": "text",
       "tag": "p",
       "text": "Sign in to continue your health journey."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 406,
+      "line": 404,
       "kind": "text",
       "tag": "span",
       "text": "IN +91"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 453,
+      "line": 451,
       "kind": "text",
       "tag": "span",
       "text": "For caregiver alerts"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 460,
+      "line": 458,
       "kind": "text",
       "tag": "span",
       "text": "IN +91"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 525,
+      "line": 523,
       "kind": "text",
       "tag": "span",
       "text": "Optional"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 530,
+      "line": 528,
       "kind": "text",
       "tag": "small",
       "text": "We’ll prefill this in Care   Safety. You’ll still choose permissions and confirm consent before an invitation is sent."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 540,
+      "line": 538,
       "kind": "text",
       "tag": "span",
       "text": "I agree to the"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 544,
+      "line": 542,
       "kind": "text",
       "tag": "button",
       "text": "Privacy Policy"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 576,
+      "line": 574,
       "kind": "text",
       "tag": "input",
       "text": "I accept the Terms   Conditions to create an account with Google."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 577,
+      "line": 575,
       "kind": "text",
       "tag": "button",
       "text": "Read Terms   Conditions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 584,
+      "line": 582,
       "kind": "text",
       "tag": "p",
       "text": "Google verified your email. Choose how you will use DoseBuddy before we create your account."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 586,
+      "line": 584,
       "kind": "text",
       "tag": "label",
       "text": "Full name"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 589,
+      "line": 587,
       "kind": "text",
       "tag": "legend",
       "text": "Account role"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 590,
+      "line": 588,
       "kind": "text",
       "tag": "input",
       "text": "Patient — manage my own medicines and health records"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 591,
+      "line": 589,
       "kind": "text",
       "tag": "input",
       "text": "Caregiver — view a patient only after they invite me"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 593,
+      "line": 591,
       "kind": "text",
       "tag": "p",
       "text": "These details are optional. You can add or edit them later in Profile Settings."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 594,
+      "line": 592,
       "kind": "text",
       "tag": "label",
       "text": "Phone number"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 596,
+      "line": 594,
       "kind": "text",
       "tag": "span",
       "text": "(optional, for age-related health context)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 598,
+      "line": 596,
       "kind": "text",
       "tag": "span",
       "text": "(optional, for your profile)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 599,
+      "line": 597,
       "kind": "text",
       "tag": "option",
       "text": "Prefer to add later"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 599,
+      "line": 597,
       "kind": "text",
       "tag": "option",
       "text": "Male"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 599,
+      "line": 597,
       "kind": "text",
       "tag": "option",
       "text": "Female"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 599,
+      "line": 597,
       "kind": "text",
       "tag": "option",
       "text": "Other"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 599,
+      "line": 597,
       "kind": "text",
       "tag": "option",
       "text": "Prefer not to say"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 600,
+      "line": 598,
       "kind": "text",
       "tag": "label",
       "text": "Emergency contact"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 602,
+      "line": 600,
       "kind": "text",
       "tag": "input",
       "text": "I accept the Terms   Conditions and Privacy Policy."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 603,
+      "line": 601,
       "kind": "text",
       "tag": "button",
       "text": "Read Terms   Conditions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 605,
+      "line": 603,
       "kind": "text",
       "tag": "button",
       "text": "Cancel"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 605,
+      "line": 603,
       "kind": "text",
       "tag": "button",
       "text": "Create account"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 625,
+      "line": 623,
       "kind": "text",
       "tag": "p",
       "text": "DoseBuddy Health Management Platform"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 637,
+      "line": 635,
       "kind": "text",
       "tag": "p",
       "text": "DoseBuddy is a medicine reminder and health management assistant only. It does"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 641,
+      "line": 639,
       "kind": "text",
       "tag": "h4",
       "text": "Medical Responsibility"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 643,
+      "line": 641,
       "kind": "text",
       "tag": "p",
       "text": "Users must consult their doctors or licensed healthcare professionals before changing, stopping, or starting any medication routine. DoseBuddy does not provide medical diagnoses or"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 647,
+      "line": 645,
       "kind": "text",
       "tag": "h4",
       "text": "User Responsibility"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 649,
+      "line": 647,
       "kind": "text",
       "tag": "p",
       "text": "Users are solely responsible for keeping their medication information accurate and up to date within the application. DoseBuddy is not liable for any harm resulting from incorrect "
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 653,
+      "line": 651,
       "kind": "text",
       "tag": "h4",
       "text": "Notification Disclaimer"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 655,
+      "line": 653,
       "kind": "text",
       "tag": "p",
       "text": "Reminder notifications may depend on your device settings, internet connectivity, and browser permissions. DoseBuddy cannot guarantee delivery of all notifications. Users should no"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 659,
+      "line": 657,
       "kind": "text",
       "tag": "h4",
       "text": "Emergency Disclaimer"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 661,
+      "line": 659,
       "kind": "text",
       "tag": "p",
       "text": "DoseBuddy is"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 665,
+      "line": 663,
       "kind": "text",
       "tag": "h4",
       "text": "Acceptance of Terms"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 667,
+      "line": 665,
       "kind": "text",
       "tag": "p",
       "text": "By creating an account and using DoseBuddy, you acknowledge that you have read, understood, and agree to be bound by these Terms   Conditions. These terms may be updated periodical"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 685,
+      "line": 683,
       "kind": "text",
       "tag": "p",
       "text": "How DoseBuddy handles your data"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 697,
+      "line": 695,
       "kind": "text",
       "tag": "p",
       "text": "Your user profile, medicine data, dose history, vitals, and BMI records are stored in our database to provide app functionality. Previously recorded symptom diary entries, if any, "
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 701,
+      "line": 699,
       "kind": "text",
       "tag": "h4",
       "text": "Data We Collect"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 703,
+      "line": 701,
       "kind": "text",
       "tag": "p",
       "text": "We collect the information you provide during registration (name, email, phone, date of birth, gender, emergency contact), your medication data (medicine names, dosages, schedules,"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 707,
+      "line": 705,
       "kind": "text",
       "tag": "h4",
       "text": "AI Features   Data Usage"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 709,
+      "line": 707,
       "kind": "text",
       "tag": "p",
       "text": "When you use AI-powered features (Medicine Assistant, Symptom Checker), the queries you choose to enter may be processed by third-party AI services. Legacy symptom diary entries ar"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 713,
+      "line": 711,
       "kind": "text",
       "tag": "h4",
       "text": "Data Security"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 715,
+      "line": 713,
       "kind": "text",
       "tag": "p",
       "text": "We implement reasonable technical and organizational measures to protect your data. However, no method of transmission over the internet is 100% secure. You are responsible for mai"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 719,
+      "line": 717,
       "kind": "text",
       "tag": "h4",
       "text": "Your Rights"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 721,
+      "line": 719,
       "kind": "text",
       "tag": "p",
       "text": "You have the right to access, correct, or delete your personal data at any time through your profile settings. You may also request complete account deletion by contacting our supp"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 741,
+      "line": 739,
       "kind": "text",
       "tag": "span",
       "text": "DoseBuddy"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 761,
+      "line": 759,
       "kind": "text",
       "tag": "button",
       "text": "Clear all notifications"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 770,
+      "line": 768,
       "kind": "text",
       "tag": "p",
       "text": "You're all caught up!"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 771,
+      "line": 769,
       "kind": "text",
       "tag": "p",
       "text": "No new notifications"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 841,
+      "line": 839,
       "kind": "text",
       "tag": "button",
       "text": "Emergency Help"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 853,
+      "line": 851,
       "kind": "text",
       "tag": "span",
       "text": "Dark Mode"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 859,
+      "line": 857,
       "kind": "text",
       "tag": "button",
       "text": "Logout"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 875,
+      "line": 873,
       "kind": "text",
       "tag": "h1",
       "text": "Good Morning"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 876,
+      "line": 874,
       "kind": "text",
       "tag": "p",
       "text": "Stay on track with your medications today."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 887,
+      "line": 885,
       "kind": "text",
       "tag": "strong",
       "text": "Caregiver Chat"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 887,
+      "line": 885,
       "kind": "text",
       "tag": "small",
       "text": "Messages with your linked caregiver or patient"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 943,
+      "line": 941,
       "kind": "text",
       "tag": "p",
       "text": "Your scheduled doses for today"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 945,
+      "line": 943,
       "kind": "text",
       "tag": "span",
       "text": "Today"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 950,
+      "kind": "text",
+      "tag": "th",
+      "text": "Time"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 951,
+      "kind": "text",
+      "tag": "th",
+      "text": "Medicine"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
       "line": 952,
       "kind": "text",
       "tag": "th",
-      "text": "Time"
+      "text": "Dosage"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
       "line": 953,
       "kind": "text",
       "tag": "th",
-      "text": "Medicine"
+      "text": "Instructions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
       "line": 954,
       "kind": "text",
       "tag": "th",
-      "text": "Dosage"
+      "text": "Status"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
       "line": 955,
       "kind": "text",
       "tag": "th",
-      "text": "Instructions"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 956,
-      "kind": "text",
-      "tag": "th",
-      "text": "Status"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 957,
-      "kind": "text",
-      "tag": "th",
       "text": "Action"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 963,
+      "line": 961,
       "kind": "text",
       "tag": "p",
       "text": "No medicines scheduled for today."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 990,
+      "line": 988,
       "kind": "text",
       "tag": "p",
       "text": "Private notes for your own reference"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 992,
+      "line": 990,
       "kind": "text",
       "tag": "button",
       "text": "+ Log Symptom"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1014,
+      "line": 1012,
       "kind": "text",
       "tag": "strong",
       "text": "— ml"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1017,
+      "line": 1015,
       "kind": "text",
       "tag": "p",
       "text": "Loading daily progress…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1022,
+      "line": 1020,
       "kind": "text",
       "tag": "button",
       "text": "+250 ml"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1023,
+      "line": 1021,
       "kind": "text",
       "tag": "button",
       "text": "+500 ml"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1030,
+      "line": 1028,
       "kind": "text",
       "tag": "p",
       "text": "Loading your water records…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1052,
+      "line": 1050,
       "kind": "text",
       "tag": "p",
       "text": "Loading streak progress…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1073,
+      "line": 1071,
       "kind": "text",
       "tag": "span",
       "text": "0/7 perfect days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1090,
+      "line": 1088,
       "kind": "text",
       "tag": "span",
       "text": "3-Day Streak"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1102,
+      "line": 1100,
       "kind": "text",
       "tag": "span",
       "text": "7-Day Streak"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1114,
+      "line": 1112,
       "kind": "text",
       "tag": "span",
       "text": "30-Day Streak"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1126,
+      "line": 1124,
       "kind": "text",
       "tag": "span",
       "text": "Perfect Week"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1140,
+      "line": 1138,
       "kind": "text",
       "tag": "p",
       "text": "0 badges earned"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1153,
+      "line": 1151,
       "kind": "text",
       "tag": "p",
       "text": "Your latest dose history"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1155,
+      "line": 1153,
       "kind": "text",
       "tag": "button",
       "text": "View All"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1173,
+      "line": 1171,
       "kind": "text",
       "tag": "p",
       "text": "Fill in the form manually or upload a prescription to auto-fill."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1176,
+      "line": 1174,
       "kind": "text",
       "tag": "div",
       "text": "At least one time slot is required"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1196,
+      "line": 1194,
       "kind": "text",
       "tag": "p",
       "text": "Supports image, PDF, DOCX, or TXT"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1198,
+      "line": 1196,
       "kind": "text",
       "tag": "span",
       "text": "AI Auto-Extract"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1217,
+      "line": 1215,
       "kind": "text",
       "tag": "p",
       "text": "Drop your prescription files here"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1218,
+      "line": 1216,
       "kind": "text",
       "tag": "p",
       "text": "or click to browse from your device (multiple files supported)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1220,
+      "line": 1218,
       "kind": "text",
       "tag": "button",
       "text": "Select Files"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1229,
+      "line": 1227,
       "kind": "text",
       "tag": "span",
       "text": "PDF"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1230,
+      "line": 1228,
       "kind": "text",
       "tag": "span",
       "text": "DOCX"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1231,
+      "line": 1229,
       "kind": "text",
       "tag": "span",
       "text": "TXT"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1254,
+      "line": 1252,
       "kind": "text",
       "tag": "h3",
       "text": "Medicine Details"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1260,
+      "line": 1258,
       "kind": "text",
       "tag": "p",
       "text": "Enter details exactly as on the prescription"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1273,
+      "line": 1271,
       "kind": "text",
       "tag": "label",
       "text": "Medicine Name"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1300,
+      "line": 1298,
       "kind": "text",
       "tag": "label",
       "text": "Start Date"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1314,
+      "line": 1312,
       "kind": "text",
       "tag": "label",
       "text": "Prescribed course end (optional, if stated)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1314,
+      "line": 1312,
       "kind": "text",
       "tag": "small",
       "text": "Only use this when the prescription or clinician states a course end date."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1321,
+      "line": 1319,
       "kind": "text",
       "tag": "span",
       "text": "Add up to 3 daily times"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1338,
+      "line": 1336,
       "kind": "text",
       "tag": "span",
       "text": "Afternoon"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1347,
+      "line": 1345,
       "kind": "text",
       "tag": "span",
       "text": "Evening"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1355,
+      "line": 1353,
       "kind": "text",
       "tag": "span",
       "text": "Optional"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1356,
+      "line": 1354,
       "kind": "text",
       "tag": "input",
       "text": "Track available medicine"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1358,
+      "line": 1356,
       "kind": "text",
       "tag": "label",
       "text": "Available quantity"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1359,
+      "line": 1357,
       "kind": "text",
       "tag": "label",
       "text": "Unit"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1359,
+      "line": 1357,
       "kind": "text",
       "tag": "option",
       "text": "Choose unit"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1359,
+      "line": 1357,
       "kind": "text",
       "tag": "option",
       "text": "Tablets"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1359,
+      "line": 1357,
       "kind": "text",
       "tag": "option",
       "text": "Capsules"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1359,
+      "line": 1357,
       "kind": "text",
       "tag": "option",
       "text": "ml"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1359,
+      "line": 1357,
       "kind": "text",
       "tag": "option",
       "text": "Bottles"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1359,
+      "line": 1357,
       "kind": "text",
       "tag": "option",
       "text": "Sachets"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1359,
+      "line": 1357,
       "kind": "text",
       "tag": "option",
       "text": "Drops"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1360,
+      "line": 1358,
       "kind": "text",
       "tag": "label",
       "text": "Quantity per completed dose"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1361,
+      "line": 1359,
       "kind": "text",
       "tag": "label",
       "text": "Low-stock threshold (optional)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1394,
+      "line": 1392,
       "kind": "text",
       "tag": "p",
       "text": "Recorded dose actions, including archived medicines"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1416,
+      "line": 1414,
       "kind": "text",
       "tag": "span",
       "text": "Taken"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1421,
+      "line": 1419,
       "kind": "text",
       "tag": "span",
       "text": "Open today"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1426,
+      "line": 1424,
       "kind": "text",
       "tag": "span",
       "text": "Missed"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1431,
+      "line": 1429,
       "kind": "text",
       "tag": "span",
       "text": "Skipped"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1435,
+      "line": 1433,
       "kind": "text",
       "tag": "span",
       "text": "Completed-dose adherence:"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1444,
+      "line": 1442,
       "kind": "text",
       "tag": "p",
       "text": "Find recorded dose actions by date, medicine, or status."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1450,
+      "line": 1448,
       "kind": "text",
       "tag": "p",
       "text": "Open today includes only current scheduled doses. Unfinished doses from deleted medicines may remain here as archived records."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1455,
+      "line": 1453,
       "kind": "text",
       "tag": "label",
       "text": "To"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1456,
+      "line": 1454,
       "kind": "text",
       "tag": "label",
       "text": "Medicine"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1457,
+      "line": 1455,
       "kind": "text",
       "tag": "label",
       "text": "Status"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1457,
+      "line": 1455,
       "kind": "text",
       "tag": "option",
       "text": "All recorded"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1457,
+      "line": 1455,
       "kind": "text",
       "tag": "option",
       "text": "Taken"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1457,
+      "line": 1455,
       "kind": "text",
       "tag": "option",
       "text": "Missed"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1457,
+      "line": 1455,
       "kind": "text",
       "tag": "option",
       "text": "Skipped"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1458,
+      "line": 1456,
       "kind": "text",
       "tag": "button",
       "text": "Clear filters"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1466,
+      "line": 1464,
       "kind": "text",
       "tag": "th",
       "text": "Date"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1467,
+      "line": 1465,
       "kind": "text",
       "tag": "th",
       "text": "Time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1468,
+      "line": 1466,
       "kind": "text",
       "tag": "th",
       "text": "Medicine"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1469,
+      "line": 1467,
       "kind": "text",
       "tag": "th",
       "text": "Dosage"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1470,
+      "line": 1468,
       "kind": "text",
       "tag": "th",
       "text": "Status"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1481,
+      "line": 1479,
       "kind": "text",
       "tag": "p",
       "text": "No history yet"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1482,
+      "line": 1480,
       "kind": "text",
       "tag": "p",
       "text": "Mark doses as taken on the dashboard and they'll appear here."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1483,
+      "line": 1481,
       "kind": "text",
       "tag": "button",
       "text": "Go to Dashboard"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1487,
+      "line": 1485,
       "kind": "text",
       "tag": "button",
       "text": "Load older actions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1501,
+      "line": 1499,
       "kind": "text",
       "tag": "p",
       "text": "Track your medication adherence and health patterns"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1507,
+      "line": 1505,
       "kind": "text",
       "tag": "button",
       "text": "7 Days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1508,
+      "line": 1506,
       "kind": "text",
       "tag": "button",
       "text": "30 Days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1509,
+      "line": 1507,
       "kind": "text",
       "tag": "button",
       "text": "90 Days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1510,
+      "line": 1508,
       "kind": "text",
       "tag": "button",
       "text": "All Time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1533,
+      "line": 1531,
       "kind": "text",
       "tag": "p",
       "text": "Scheduled today"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1543,
+      "line": 1541,
       "kind": "text",
       "tag": "p",
       "text": "Currently taking"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1553,
+      "line": 1551,
       "kind": "text",
       "tag": "p",
       "text": "All time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1563,
+      "line": 1561,
       "kind": "text",
       "tag": "p",
       "text": "Needs attention"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1573,
+      "line": 1571,
       "kind": "text",
       "tag": "p",
       "text": "Scheduled today"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1583,
+      "line": 1581,
       "kind": "text",
       "tag": "p",
       "text": "Of completed doses"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1603,
+      "line": 1601,
       "kind": "text",
       "tag": "p",
       "text": "Total records"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1614,
+      "line": 1612,
       "kind": "text",
       "tag": "h3",
       "text": "Health Tracking Score"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1615,
+      "line": 1613,
       "kind": "text",
       "tag": "p",
       "text": "Based on available adherence, BMI   vitals records; not a medical assessment"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1632,
+      "line": 1630,
       "kind": "text",
       "tag": "span",
       "text": "Adherence"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1669,
+      "line": 1667,
       "kind": "text",
       "tag": "p",
       "text": "Waiting for tracking data"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1677,
+      "line": 1675,
       "kind": "text",
       "tag": "p",
       "text": "Dose outcomes for the selected range"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1687,
+      "line": 1685,
       "kind": "text",
       "tag": "span",
       "text": "Taken"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1692,
+      "line": 1690,
       "kind": "text",
       "tag": "span",
       "text": "Missed"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1697,
+      "line": 1695,
       "kind": "text",
       "tag": "span",
       "text": "Skipped"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1702,
+      "line": 1700,
       "kind": "text",
       "tag": "span",
       "text": "Pending"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1723,
+      "line": 1721,
       "kind": "text",
       "tag": "p",
       "text": "Daily doses taken vs missed over time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1735,
+      "line": 1733,
       "kind": "text",
       "tag": "p",
       "text": "No data yet"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1736,
+      "line": 1734,
       "kind": "text",
       "tag": "p",
       "text": "Mark some doses as taken on the dashboard to see your adherence chart here."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1749,
+      "line": 1747,
       "kind": "text",
       "tag": "p",
       "text": "Track missed medications to improve adherence"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1752,
+      "line": 1750,
       "kind": "text",
       "tag": "span",
       "text": "Needs Attention"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1761,
+      "line": 1759,
       "kind": "text",
       "tag": "p",
       "text": "Today"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1766,
+      "line": 1764,
       "kind": "text",
       "tag": "p",
       "text": "Last 7 Days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1771,
+      "line": 1769,
       "kind": "text",
       "tag": "p",
       "text": "Last 30 Days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1776,
+      "line": 1774,
       "kind": "text",
       "tag": "p",
       "text": "Most Missed (All Time)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1781,
+      "line": 1779,
       "kind": "text",
       "tag": "p",
       "text": "Weekly Missed Doses"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1788,
+      "line": 1786,
       "kind": "text",
       "tag": "p",
       "text": "Your adherence is below 70%. Consider setting reminders or consulting your healthcare provider."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1795,
+      "line": 1793,
       "kind": "text",
       "tag": "p",
       "text": "Your adherence is above 70%. Keep up the great work and stay consistent."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1814,
+      "line": 1812,
       "kind": "text",
       "tag": "p",
       "text": "BMI   weight history over time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1821,
+      "line": 1819,
       "kind": "text",
       "tag": "div",
       "text": "Normal"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1822,
+      "line": 1820,
       "kind": "text",
       "tag": "div",
       "text": "Overweight"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1823,
+      "line": 1821,
       "kind": "text",
       "tag": "div",
       "text": "Obese"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1832,
+      "line": 1830,
       "kind": "text",
       "tag": "p",
       "text": "No BMI data"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1833,
+      "line": 1831,
       "kind": "text",
       "tag": "p",
       "text": "Use the BMI Calculator to start tracking your health."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1846,
+      "line": 1844,
       "kind": "text",
       "tag": "p",
       "text": "Heart rate, BP, blood sugar   O2"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1851,
+      "line": 1849,
       "kind": "text",
       "tag": "button",
       "text": "Month"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1852,
+      "line": 1850,
       "kind": "text",
       "tag": "button",
       "text": "3 Months"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1857,
+      "line": 1855,
       "kind": "text",
       "tag": "p",
       "text": "Heart Rate"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1866,
+      "line": 1864,
       "kind": "text",
       "tag": "span",
       "text": "mmHg"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1873,
+      "line": 1871,
       "kind": "text",
       "tag": "span",
       "text": "mg/dL"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1880,
+      "line": 1878,
       "kind": "text",
       "tag": "span",
       "text": "kg"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1889,
+      "line": 1887,
       "kind": "text",
       "tag": "p",
       "text": "No vitals data"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1890,
+      "line": 1888,
       "kind": "text",
       "tag": "p",
       "text": "Log your vitals to see health trend charts here."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1904,
+      "line": 1902,
       "kind": "text",
       "tag": "p",
       "text": "Personalized health recommendations powered by AI"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1907,
+      "line": 1905,
       "kind": "text",
       "tag": "button",
       "text": "Refresh"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1915,
+      "line": 1913,
       "kind": "text",
       "tag": "p",
       "text": "Generating AI insights…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1932,
+      "line": 1930,
       "kind": "text",
       "tag": "p",
       "text": "Calculate and track your Body Mass Index over time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1942,
+      "line": 1940,
       "kind": "text",
       "tag": "h3",
       "text": "Calculate BMI"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1943,
+      "line": 1941,
       "kind": "text",
       "tag": "p",
       "text": "Enter your measurements below"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1948,
+      "line": 1946,
       "kind": "text",
       "tag": "label",
       "text": "Height (cm)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1955,
+      "line": 1953,
       "kind": "text",
       "tag": "button",
       "text": "Calculate BMI"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1964,
+      "line": 1962,
       "kind": "text",
       "tag": "span",
       "text": "Your BMI"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1979,
+      "line": 1977,
       "kind": "text",
       "tag": "p",
       "text": "Personalised suggestions based on your BMI"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1987,
+      "line": 1985,
       "kind": "text",
       "tag": "p",
       "text": "No insights yet"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1988,
+      "line": 1986,
       "kind": "text",
       "tag": "p",
       "text": "Calculate your BMI to see personalised health suggestions."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1999,
+      "line": 1997,
       "kind": "text",
       "tag": "p",
       "text": "Standard BMI categories from WHO"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2005,
+      "line": 2003,
       "kind": "text",
       "tag": "span",
       "text": "Underweight"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2009,
+      "line": 2007,
       "kind": "text",
       "tag": "span",
       "text": "Healthy Weight"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2013,
+      "line": 2011,
       "kind": "text",
       "tag": "span",
       "text": "Overweight"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2017,
+      "line": 2015,
       "kind": "text",
       "tag": "span",
       "text": "Obese"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2035,
+      "line": 2033,
       "kind": "text",
       "tag": "p",
       "text": "Track and monitor your health metrics over time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2040,
+      "line": 2038,
       "kind": "text",
       "tag": "button",
       "text": "Week"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2041,
+      "line": 2039,
       "kind": "text",
       "tag": "button",
       "text": "Month"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2042,
+      "line": 2040,
       "kind": "text",
       "tag": "button",
       "text": "All Time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2044,
+      "line": 2042,
       "kind": "text",
       "tag": "button",
       "text": "Export PDF"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2068,
+      "line": 2066,
       "kind": "text",
       "tag": "p",
       "text": "mmHg"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2082,
+      "line": 2080,
       "kind": "text",
       "tag": "p",
       "text": "mg/dL"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2096,
+      "line": 2094,
       "kind": "text",
       "tag": "p",
       "text": "kg"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2110,
+      "line": 2108,
       "kind": "text",
       "tag": "p",
       "text": "bpm"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2135,
+      "line": 2133,
       "kind": "text",
       "tag": "h3",
       "text": "Log Vitals"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2136,
+      "line": 2134,
       "kind": "text",
       "tag": "p",
       "text": "Record your current health measurements"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2142,
+      "line": 2140,
       "kind": "text",
       "tag": "div",
       "text": "Blood Pressure"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2150,
+      "line": 2148,
       "kind": "text",
       "tag": "label",
       "text": "Systolic"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2156,
+      "line": 2154,
       "kind": "text",
       "tag": "span",
       "text": "mmHg"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2165,
+      "line": 2163,
       "kind": "text",
       "tag": "div",
       "text": "Blood Sugar"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2172,
+      "line": 2170,
       "kind": "text",
       "tag": "span",
       "text": "mg/dL"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2186,
+      "line": 2184,
       "kind": "text",
       "tag": "span",
       "text": "kg"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2193,
+      "line": 2191,
       "kind": "text",
       "tag": "p",
       "text": "Status labels use fixed number ranges. Meal or fasting context is not recorded, so use the reading with your clinician's guidance."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2197,
+      "line": 2195,
       "kind": "text",
       "tag": "div",
       "text": "Heart Rate"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2204,
+      "line": 2202,
       "kind": "text",
       "tag": "span",
       "text": "bpm"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2226,
+      "line": 2224,
       "kind": "text",
       "tag": "span",
       "text": "(optional)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2232,
+      "line": 2230,
       "kind": "text",
       "tag": "button",
       "text": "Save Vitals"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2245,
+      "line": 2243,
       "kind": "text",
       "tag": "p",
       "text": "Last 7 days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2270,
+      "line": 2268,
       "kind": "text",
       "tag": "p",
       "text": "No data yet for this period. Log some vitals to see trends."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2286,
+      "line": 2284,
       "kind": "text",
       "tag": "p",
       "text": "Automated analysis of your recent vitals"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2301,
+      "line": 2299,
       "kind": "text",
       "tag": "p",
       "text": "Your latest vitals entries"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2309,
+      "line": 2307,
       "kind": "text",
       "tag": "th",
       "text": "Date   Time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2310,
+      "line": 2308,
       "kind": "text",
       "tag": "th",
       "text": "BP (mmHg)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2311,
+      "line": 2309,
       "kind": "text",
       "tag": "th",
       "text": "Sugar (mg/dL)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2312,
+      "line": 2310,
       "kind": "text",
       "tag": "th",
       "text": "Weight (kg)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2313,
+      "line": 2311,
       "kind": "text",
       "tag": "th",
       "text": "HR (bpm)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2314,
+      "line": 2312,
       "kind": "text",
       "tag": "th",
       "text": "Temp (°C)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2315,
+      "line": 2313,
       "kind": "text",
       "tag": "th",
       "text": "Notes"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2316,
+      "line": 2314,
       "kind": "text",
       "tag": "th",
       "text": "Action"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2322,
+      "line": 2320,
       "kind": "text",
       "tag": "p",
       "text": "No vitals recorded yet. Use the form above to log your first entry."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2331,
+      "line": 2329,
       "kind": "text",
       "tag": "h1",
       "text": "Nearby Hospitals"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2331,
+      "line": 2329,
       "kind": "text",
       "tag": "p",
       "text": "Find local care locations and open them on a map."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2333,
+      "line": 2331,
       "kind": "text",
       "tag": "p",
       "text": "Listings are for location information only and are not medical advice. A typed place is sent to the configured places provider for suggestions and search. Your current coordinates "
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2334,
+      "line": 2332,
       "kind": "text",
       "tag": "label",
       "text": "Search a city, area, or hospital"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2334,
+      "line": 2332,
       "kind": "text",
       "tag": "button",
       "text": "Search"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2334,
+      "line": 2332,
       "kind": "text",
       "tag": "button",
       "text": "Use my location"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2337,
+      "line": 2335,
       "kind": "text",
       "tag": "strong",
       "text": "Immediate danger?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2341,
+      "line": 2339,
       "kind": "text",
       "tag": "h1",
       "text": "Caregiver Chat"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2341,
+      "line": 2339,
       "kind": "text",
       "tag": "p",
       "text": "Private messages with your linked care partner"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2342,
+      "line": 2340,
       "kind": "text",
       "tag": "strong",
       "text": "Loading conversation…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2342,
+      "line": 2340,
       "kind": "text",
       "tag": "button",
       "text": "Load older messages"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2342,
+      "line": 2340,
       "kind": "text",
       "tag": "label",
       "text": "Message"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2342,
+      "line": 2340,
       "kind": "text",
       "tag": "button",
       "text": "Send"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2356,
+      "line": 2354,
       "kind": "text",
       "tag": "p",
       "text": "AI-powered health guidance and medication support"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2366,
+      "line": 2364,
       "kind": "text",
       "tag": "button",
       "text": "New Chat"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2386,
+      "line": 2384,
       "kind": "text",
       "tag": "p",
       "text": "I can help you with questions about medicines, symptoms, side effects, and your medication schedule. What would you like to know?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2395,
+      "line": 2393,
       "kind": "text",
       "tag": "button",
       "text": "Discuss symptoms"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2401,
+      "line": 2399,
       "kind": "text",
       "tag": "button",
       "text": "Ask about side effects"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2407,
+      "line": 2405,
       "kind": "text",
       "tag": "button",
       "text": "Review my schedule"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2421,
+      "line": 2419,
       "kind": "text",
       "tag": "label",
       "text": "Ask the health assistant"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2438,
+      "line": 2436,
       "kind": "text",
       "tag": "p",
       "text": "AI-generated responses are for informational purposes only and should not replace professional medical advice.\r\n                        Always consult with qualified healthcare pro"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2465,
+      "line": 2463,
       "kind": "text",
       "tag": "p",
       "text": "Not logged in"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2466,
+      "line": 2464,
       "kind": "text",
       "tag": "span",
       "text": "Patient"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2470,
+      "line": 2468,
       "kind": "text",
       "tag": "button",
       "text": "Profile Settings"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2471,
+      "line": 2469,
       "kind": "text",
       "tag": "button",
       "text": "Privacy   Security"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 2470,
+      "kind": "text",
+      "tag": "button",
+      "text": "Notification Preferences"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 2471,
+      "kind": "text",
+      "tag": "button",
+      "text": "Care   Safety"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
       "line": 2472,
       "kind": "text",
       "tag": "button",
-      "text": "Notification Preferences"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 2473,
-      "kind": "text",
-      "tag": "button",
-      "text": "Care   Safety"
+      "text": "Help   Support"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
       "line": 2474,
       "kind": "text",
       "tag": "button",
-      "text": "Help   Support"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 2476,
-      "kind": "text",
-      "tag": "button",
       "text": "Sign Out"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2483,
+      "line": 2481,
       "kind": "text",
       "tag": "h2",
       "text": "Log a symptom"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2484,
+      "line": 2482,
       "kind": "text",
       "tag": "p",
       "text": "A brief private record; it does not identify the cause."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2490,
+      "line": 2488,
       "kind": "text",
       "tag": "label",
       "text": "Symptom"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2499,
+      "line": 2497,
       "kind": "text",
       "tag": "span",
       "text": "Severity:"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2502,
+      "line": 2500,
       "kind": "text",
       "tag": "label",
       "text": "When did it start?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2506,
+      "line": 2504,
       "kind": "text",
       "tag": "label",
       "text": "Related medication"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2507,
+      "line": 2505,
       "kind": "text",
       "tag": "option",
       "text": "None selected"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2509,
+      "line": 2507,
       "kind": "text",
       "tag": "label",
       "text": "Notes"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2513,
+      "line": 2511,
       "kind": "text",
       "tag": "p",
       "text": "This is a personal symptom record and does not determine the medical cause of a symptom. It is not sent to the AI assistant or notifications."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2518,
+      "line": 2516,
       "kind": "text",
       "tag": "button",
       "text": "Save symptom"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2528,
+      "line": 2526,
       "kind": "text",
       "tag": "h2",
       "text": "Symptom record"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2529,
+      "line": 2527,
       "kind": "text",
       "tag": "p",
       "text": "Your private symptom note"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2538,
+      "line": 2536,
       "kind": "text",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2555,
+      "line": 2553,
       "kind": "text",
       "tag": "button",
       "text": "Delete record"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2564,
+      "line": 2562,
       "kind": "text",
       "tag": "h2",
       "text": "Generate Doctor Health Report"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2565,
+      "line": 2563,
       "kind": "text",
       "tag": "p",
       "text": "Configure the information you want included in your report."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2571,
+      "line": 2569,
       "kind": "text",
       "tag": "label",
       "text": "Reporting period"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2574,
+      "line": 2572,
       "kind": "text",
       "tag": "option",
       "text": "Last 30 days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2575,
+      "line": 2573,
       "kind": "text",
       "tag": "option",
       "text": "Last 90 days"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2576,
+      "line": 2574,
       "kind": "text",
       "tag": "option",
       "text": "All time"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2577,
+      "line": 2575,
       "kind": "text",
       "tag": "option",
       "text": "Custom date range"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2586,
+      "line": 2584,
       "kind": "text",
       "tag": "input",
       "text": "Patient profile"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2587,
+      "line": 2585,
       "kind": "text",
       "tag": "input",
       "text": "Medication list and instructions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2588,
+      "line": 2586,
       "kind": "text",
       "tag": "input",
       "text": "Medication schedule"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2589,
+      "line": 2587,
       "kind": "text",
       "tag": "input",
       "text": "Today's Medicines (current-day snapshot)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2590,
+      "line": 2588,
       "kind": "text",
       "tag": "input",
       "text": "Dose history"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2591,
+      "line": 2589,
       "kind": "text",
       "tag": "input",
       "text": "Taken, missed and skipped summaries"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2592,
+      "line": 2590,
       "kind": "text",
       "tag": "input",
       "text": "Recorded symptoms and severity"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2593,
+      "line": 2591,
       "kind": "text",
       "tag": "input",
       "text": "Water intake and daily goals"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2594,
+      "line": 2592,
       "kind": "text",
       "tag": "input",
       "text": "Vitals and BMI"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2595,
+      "line": 2593,
       "kind": "text",
       "tag": "input",
       "text": "Recorded trends"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2597,
+      "line": 2595,
       "kind": "text",
       "tag": "p",
       "text": "Choose a period and preview your report."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2602,
+      "line": 2600,
       "kind": "text",
       "tag": "button",
       "text": "Download PDF"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2603,
+      "line": 2601,
       "kind": "text",
       "tag": "button",
       "text": "Share"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2611,
+      "line": 2609,
       "kind": "text",
       "tag": "h2",
       "text": "Hydration settings"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2611,
+      "line": 2609,
       "kind": "text",
       "tag": "p",
       "text": "Daily goal and optional reminders"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2614,
+      "line": 2612,
       "kind": "text",
       "tag": "p",
       "text": "Your hydration needs vary. Adjust your goal to your personal needs or clinician's advice."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2615,
+      "line": 2613,
       "kind": "text",
       "tag": "div",
       "text": "Daily goal"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2618,
+      "line": 2616,
       "kind": "text",
       "tag": "button",
       "text": "Use starting estimate"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2620,
+      "line": 2618,
       "kind": "text",
       "tag": "span",
       "text": "I have a clinician-provided fluid limit. Keep water reminders off."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2621,
+      "line": 2619,
       "kind": "text",
       "tag": "div",
       "text": "Reminders"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2622,
+      "line": 2620,
       "kind": "text",
       "tag": "span",
       "text": "Enable water reminders"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2623,
+      "line": 2621,
       "kind": "text",
       "tag": "p",
       "text": "DoseBuddy plans reminders about every three hours during your waking window. A reminder appears only when your goal is still open."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2626,
+      "line": 2624,
       "kind": "text",
       "tag": "label",
       "text": "Wake until"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2628,
+      "line": 2626,
       "kind": "text",
       "tag": "summary",
       "text": "Advanced reminder timing"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2629,
+      "line": 2627,
       "kind": "text",
       "tag": "option",
       "text": "1 hour"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2629,
+      "line": 2627,
       "kind": "text",
       "tag": "option",
       "text": "2 hours"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2629,
+      "line": 2627,
       "kind": "text",
       "tag": "option",
       "text": "3 hours"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2629,
+      "line": 2627,
       "kind": "text",
       "tag": "option",
       "text": "4 hours"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2630,
+      "line": 2628,
       "kind": "text",
       "tag": "label",
       "text": "Quiet from"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2631,
+      "line": 2629,
       "kind": "text",
       "tag": "label",
       "text": "Quiet until"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2633,
+      "line": 2631,
       "kind": "text",
       "tag": "span",
       "text": "Pause reminders for today"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2634,
+      "line": 2632,
       "kind": "text",
       "tag": "button",
       "text": "Snooze reminders for 1 hour"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2635,
+      "line": 2633,
       "kind": "text",
       "tag": "p",
       "text": "Background alerts need browser permission and a saved push subscription. Delivery can be delayed or unavailable when the device is offline."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2638,
+      "line": 2636,
       "kind": "text",
       "tag": "button",
       "text": "Cancel"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2638,
+      "line": 2636,
       "kind": "text",
       "tag": "button",
       "text": "Save settings"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2654,
+      "line": 2652,
       "kind": "text",
       "tag": "p",
       "text": "Your Health Assistant chat history"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2678,
+      "line": 2676,
       "kind": "text",
       "tag": "p",
       "text": "This action cannot be undone."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2687,
+      "line": 2685,
       "kind": "text",
       "tag": "button",
       "text": "Delete"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2696,
+      "line": 2694,
       "kind": "text",
       "tag": "p",
       "text": "User"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2696,
+      "line": 2694,
       "kind": "text",
       "tag": "p",
       "text": "Patient"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2705,
+      "line": 2703,
       "kind": "text",
       "tag": "div",
       "text": "Personal Information"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2707,
+      "line": 2705,
       "kind": "text",
       "tag": "label",
       "text": "Full Name"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2708,
+      "line": 2706,
       "kind": "text",
       "tag": "label",
       "text": "Account email (read only)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2708,
+      "line": 2706,
       "kind": "text",
       "tag": "small",
       "text": "Your sign-in email cannot be changed in this form."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2709,
+      "line": 2707,
       "kind": "text",
       "tag": "label",
       "text": "Phone Number"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2710,
+      "line": 2708,
       "kind": "text",
       "tag": "label",
       "text": "Date of Birth"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2711,
+      "line": 2709,
       "kind": "text",
       "tag": "label",
       "text": "Gender"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2711,
+      "line": 2709,
       "kind": "text",
       "tag": "option",
       "text": "Select gender"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2711,
+      "line": 2709,
       "kind": "text",
       "tag": "option",
       "text": "Male"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2711,
+      "line": 2709,
       "kind": "text",
       "tag": "option",
       "text": "Female"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2711,
+      "line": 2709,
       "kind": "text",
       "tag": "option",
       "text": "Other"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2711,
+      "line": 2709,
       "kind": "text",
       "tag": "option",
       "text": "Prefer not to say"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2712,
+      "line": 2710,
       "kind": "text",
       "tag": "label",
       "text": "Emergency Contact"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2712,
+      "line": 2710,
       "kind": "text",
       "tag": "small",
       "text": "Used only for the care and safety features you enable."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2725,
+      "line": 2723,
       "kind": "text",
       "tag": "button",
       "text": "Cancel"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2725,
+      "line": 2723,
       "kind": "text",
       "tag": "button",
       "text": "Save Changes"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2731,
+      "line": 2729,
       "kind": "text",
       "tag": "h3",
       "text": "Care   Safety"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2731,
+      "line": 2729,
       "kind": "text",
       "tag": "p",
       "text": "Caregiver access and emergency sharing"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2734,
+      "line": 2732,
       "kind": "text",
       "tag": "strong",
       "text": "Caregiver   Family"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2734,
+      "line": 2732,
       "kind": "text",
       "tag": "small",
       "text": "Invitations, permissions, and patient-approved updates"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2739,
+      "line": 2737,
       "kind": "text",
       "tag": "p",
       "text": "The person must have a DoseBuddy caregiver account."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2742,
+      "line": 2740,
       "kind": "text",
       "tag": "legend",
       "text": "Choose permissions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2743,
+      "line": 2741,
       "kind": "text",
       "tag": "span",
       "text": "View medication schedule"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2744,
+      "line": 2742,
       "kind": "text",
       "tag": "span",
       "text": "View adherence history"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2745,
+      "line": 2743,
       "kind": "text",
       "tag": "span",
       "text": "View symptom records"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2746,
+      "line": 2744,
       "kind": "text",
       "tag": "span",
       "text": "View water intake and daily goal"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2747,
+      "line": 2745,
       "kind": "text",
       "tag": "span",
       "text": "Generic missed-dose alerts after 30 minutes"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2748,
+      "line": 2746,
       "kind": "text",
       "tag": "span",
       "text": "Updates I send manually"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2750,
+      "line": 2748,
       "kind": "text",
       "tag": "span",
       "text": "I consent to manually send brief, user-reported updates. No chat transcript will be shared automatically."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2751,
+      "line": 2749,
       "kind": "text",
       "tag": "span",
       "text": "I consent to link this caregiver with only the permissions selected above. Emergency location sharing can be enabled below."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2752,
+      "line": 2750,
       "kind": "text",
       "tag": "button",
       "text": "Send invitation"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2756,
+      "line": 2754,
       "kind": "text",
       "tag": "p",
       "text": "Only the text you enter is sent. It is labeled as patient-reported information, not an AI diagnosis."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2757,
+      "line": 2755,
       "kind": "text",
       "tag": "p",
       "text": "Sent to every approved caregiver who can receive patient updates."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2758,
+      "line": 2756,
       "kind": "text",
       "tag": "label",
       "text": "Your brief update (maximum 240 characters)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2759,
+      "line": 2757,
       "kind": "text",
       "tag": "button",
       "text": "Send update"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2764,
+      "line": 2762,
       "kind": "text",
       "tag": "h4",
       "text": "Linked patients"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2765,
+      "line": 2763,
       "kind": "text",
       "tag": "h4",
       "text": "Active patient emergencies"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2766,
+      "line": 2764,
       "kind": "text",
       "tag": "a",
       "text": "Directions to patient"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2766,
+      "line": 2764,
       "kind": "text",
       "tag": "button",
       "text": "Open emergency details"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2771,
+      "line": 2769,
       "kind": "text",
       "tag": "strong",
       "text": "Emergency Assistance"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2771,
+      "line": 2769,
       "kind": "text",
       "tag": "small",
       "text": "Caregiver alerts and emergency profile"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2774,
+      "line": 2772,
       "kind": "text",
       "tag": "span",
       "text": "Alert all approved caregivers when DoseBuddy detects a possible emergency"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2775,
+      "line": 2773,
       "kind": "text",
       "tag": "span",
       "text": "Share available live location with approved caregivers during emergency alerts. Sharing expires after four hours or when stopped."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2776,
+      "line": 2774,
       "kind": "text",
       "tag": "p",
       "text": "Push and email providers may accept an alert without confirming device display or that a caregiver read it. No chat transcript or coordinates are included in the alert."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2777,
+      "line": 2775,
       "kind": "text",
       "tag": "button",
       "text": "Save emergency setup"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2778,
+      "line": 2776,
       "kind": "text",
       "tag": "button",
       "text": "Edit emergency medical profile"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2779,
+      "line": 2777,
       "kind": "text",
       "tag": "summary",
       "text": "Emergency medical profile"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2779,
+      "line": 2777,
       "kind": "text",
       "tag": "p",
       "text": "Optional, patient-entered. Share with approved caregivers only if you choose."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2780,
+      "line": 2778,
       "kind": "text",
       "tag": "label",
       "text": "Allergies"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2780,
+      "line": 2778,
       "kind": "text",
       "tag": "label",
       "text": "Essential medications"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2781,
+      "line": 2779,
       "kind": "text",
       "tag": "label",
       "text": "Medical conditions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2781,
+      "line": 2779,
       "kind": "text",
       "tag": "label",
       "text": "Blood group"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2782,
+      "line": 2780,
       "kind": "text",
       "tag": "label",
       "text": "Important notes"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2783,
+      "line": 2781,
       "kind": "text",
       "tag": "input",
       "text": "Share this profile with approved caregivers during emergencies"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2784,
+      "line": 2782,
       "kind": "text",
       "tag": "button",
       "text": "Save emergency profile"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2790,
+      "line": 2788,
       "kind": "text",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2796,
+      "line": 2794,
       "kind": "text",
       "tag": "h3",
       "text": "Notification Preferences"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2796,
+      "line": 2794,
       "kind": "text",
       "tag": "p",
       "text": "Control how DoseBuddy alerts you"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2802,
+      "line": 2800,
       "kind": "text",
       "tag": "span",
       "text": "Checking…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2804,
+      "line": 2802,
       "kind": "text",
       "tag": "button",
       "text": "Enable Notifications"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2813,
+      "line": 2811,
       "kind": "text",
       "tag": "div",
       "text": "Reminder Delivery Health"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2816,
+      "line": 2814,
       "kind": "text",
       "tag": "span",
       "text": "Checking…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2817,
+      "line": 2815,
       "kind": "text",
       "tag": "p",
       "text": "Checking reminder delivery status…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2824,
+      "line": 2822,
       "kind": "text",
       "tag": "div",
       "text": "Reminders"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2826,
+      "line": 2824,
       "kind": "text",
       "tag": "p",
       "text": "Medicine Reminders"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2826,
+      "line": 2824,
       "kind": "text",
       "tag": "p",
       "text": "Get notified when it is time to take your medicine"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2827,
+      "line": 2825,
       "kind": "text",
       "tag": "p",
       "text": "Missed Dose Alerts"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2827,
+      "line": 2825,
       "kind": "text",
       "tag": "p",
       "text": "Alert when a scheduled dose is missed"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2828,
+      "line": 2826,
       "kind": "text",
       "tag": "p",
       "text": "Daily Summary"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2828,
+      "line": 2826,
       "kind": "text",
       "tag": "p",
       "text": "Receive a daily adherence summary"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2829,
+      "line": 2827,
       "kind": "text",
       "tag": "p",
       "text": "Water Reminders"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2829,
+      "line": 2827,
       "kind": "text",
       "tag": "p",
       "text": "Choose a daily goal and waking hours; advanced timing is optional"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2829,
+      "line": 2827,
       "kind": "text",
       "tag": "button",
       "text": "Configure"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2831,
+      "line": 2829,
       "kind": "text",
       "tag": "div",
       "text": "Channels"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2833,
+      "line": 2831,
       "kind": "text",
       "tag": "p",
       "text": "Sound Alerts"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2833,
+      "line": 2831,
       "kind": "text",
       "tag": "p",
       "text": "Play a sound when reminders trigger"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2835,
+      "line": 2833,
       "kind": "text",
       "tag": "div",
       "text": "Test Notifications"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2841,
+      "line": 2839,
       "kind": "text",
       "tag": "p",
       "text": "Play the reminder alert tone to confirm sound is working"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2843,
+      "line": 2841,
       "kind": "text",
       "tag": "button",
       "text": "Test Sound"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2850,
+      "line": 2848,
       "kind": "text",
       "tag": "p",
       "text": "Test Browser Notification"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2851,
+      "line": 2849,
       "kind": "text",
       "tag": "p",
       "text": "Shows an alert from this browser only. Use the reminder delivery panel above to test server push."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2853,
+      "line": 2851,
       "kind": "text",
       "tag": "button",
       "text": "Test browser alert"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2865,
+      "line": 2863,
       "kind": "text",
       "tag": "p",
       "text": "Simulate a PENDING→MISSED transition: creates a missed notification and plays the alert sound once."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2867,
+      "line": 2865,
       "kind": "text",
       "tag": "button",
       "text": "Simulate Miss"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2873,
+      "line": 2871,
       "kind": "text",
       "tag": "button",
       "text": "Cancel"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2873,
+      "line": 2871,
       "kind": "text",
       "tag": "button",
       "text": "Save Preferences"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2879,
+      "line": 2877,
       "kind": "text",
       "tag": "h3",
       "text": "Help   Support"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2879,
+      "line": 2877,
       "kind": "text",
       "tag": "p",
       "text": "We are here to help you"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2881,
+      "line": 2879,
       "kind": "text",
       "tag": "p",
       "text": "Support Email"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2881,
+      "line": 2879,
       "kind": "text",
       "tag": "p",
       "text": "dosebuddy.health@gmail.com"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2881,
+      "line": 2879,
       "kind": "text",
       "tag": "a",
       "text": "Send Email"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2882,
+      "line": 2880,
       "kind": "text",
       "tag": "div",
       "text": "Frequently Asked Questions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2884,
+      "line": 2882,
       "kind": "text",
       "tag": "summary",
       "text": "How do I add a medicine?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2884,
+      "line": 2882,
       "kind": "text",
       "tag": "p",
       "text": "Go to"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2885,
+      "line": 2883,
       "kind": "text",
       "tag": "summary",
       "text": "How do reminders work?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2885,
+      "line": 2883,
       "kind": "text",
       "tag": "p",
       "text": "DoseBuddy sends browser notifications at the exact times you set for each medicine. Make sure to allow notifications when prompted."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2886,
+      "line": 2884,
       "kind": "text",
       "tag": "summary",
       "text": "How is adherence calculated?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2886,
+      "line": 2884,
       "kind": "text",
       "tag": "p",
       "text": "Adherence is the percentage of doses marked as taken out of total scheduled doses for today. Check the Reports page for your 7-day trend."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2887,
+      "line": 2885,
       "kind": "text",
       "tag": "summary",
       "text": "How does dark mode work?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2887,
+      "line": 2885,
       "kind": "text",
       "tag": "p",
       "text": "Toggle dark mode using the"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2888,
+      "line": 2886,
       "kind": "text",
       "tag": "summary",
       "text": "How do I link a caregiver?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2888,
+      "line": 2886,
       "kind": "text",
       "tag": "p",
       "text": "A patient sends an invitation from Care   Safety → Caregiver   Family and chooses each permission. The caregiver signs in with the invited email and accepts. Patients can change pe"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2891,
+      "line": 2889,
       "kind": "text",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2891,
+      "line": 2889,
       "kind": "text",
       "tag": "button",
       "text": "Take the tour"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2897,
+      "line": 2895,
       "kind": "text",
       "tag": "h3",
       "text": "Privacy   Security"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2897,
+      "line": 2895,
       "kind": "text",
       "tag": "p",
       "text": "Manage your account security"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2901,
+      "line": 2899,
       "kind": "text",
       "tag": "label",
       "text": "Current Password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2902,
+      "line": 2900,
       "kind": "text",
       "tag": "label",
       "text": "New Password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2903,
+      "line": 2901,
       "kind": "text",
       "tag": "label",
       "text": "Confirm New Password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2904,
+      "line": 2902,
       "kind": "text",
       "tag": "span",
       "text": "Weak"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2908,
+      "line": 2906,
       "kind": "text",
       "tag": "strong",
       "text": "Email verification"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2908,
+      "line": 2906,
       "kind": "text",
       "tag": "small",
       "text": "Existing accounts can verify their email without changing passwords"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2911,
+      "line": 2909,
       "kind": "text",
       "tag": "button",
       "text": "Send verification code"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2920,
+      "line": 2918,
       "kind": "text",
       "tag": "strong",
       "text": "Google sign-in"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2920,
+      "line": 2918,
       "kind": "text",
       "tag": "small",
       "text": "Link your existing account after confirming your password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2923,
+      "line": 2921,
       "kind": "text",
       "tag": "label",
       "text": "Current DoseBuddy password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2928,
+      "line": 2926,
       "kind": "text",
       "tag": "div",
       "text": "Account Security"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2930,
+      "line": 2928,
       "kind": "text",
       "tag": "p",
       "text": "Caregiver access uses the permissions you approve and can be revoked."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2934,
+      "line": 2932,
       "kind": "text",
       "tag": "button",
       "text": "Cancel"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2934,
+      "line": 2932,
       "kind": "text",
       "tag": "button",
       "text": "Update Password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2940,
+      "line": 2938,
       "kind": "text",
       "tag": "h3",
       "text": "Sign Out"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2940,
+      "line": 2938,
       "kind": "text",
       "tag": "p",
       "text": "Are you sure you want to sign out?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2942,
+      "line": 2940,
       "kind": "text",
       "tag": "button",
       "text": "Stay Signed In"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2942,
+      "line": 2940,
       "kind": "text",
       "tag": "button",
       "text": "Sign Out"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2952,
+      "line": 2950,
       "kind": "text",
       "tag": "h4",
       "text": "Welcome to DoseBuddy"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2953,
+      "line": 2951,
       "kind": "text",
       "tag": "p",
       "text": "Let us show you around in a few quick steps."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2956,
+      "line": 2954,
       "kind": "text",
       "tag": "button",
       "text": "Next"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3000,
+      "line": 2998,
       "kind": "text",
       "tag": "p",
       "text": "The uploaded document appears incomplete. Check every page before adding medicine."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3030,
+      "line": 3028,
       "kind": "text",
       "tag": "h2",
       "text": "Medicine stock"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3038,
+      "line": 3036,
       "kind": "text",
       "tag": "button",
       "text": "Save medicine changes"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3043,
+      "line": 3041,
       "kind": "text",
       "tag": "option",
       "text": "Add refill"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3043,
+      "line": 3041,
       "kind": "text",
       "tag": "option",
       "text": "Correct available stock"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3044,
+      "line": 3042,
       "kind": "text",
       "tag": "label",
       "text": "Quantity"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3045,
+      "line": 3043,
       "kind": "text",
       "tag": "option",
       "text": "Tablets"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3045,
+      "line": 3043,
       "kind": "text",
       "tag": "option",
       "text": "Capsules"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3045,
+      "line": 3043,
       "kind": "text",
       "tag": "option",
       "text": "ml"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3045,
+      "line": 3043,
       "kind": "text",
       "tag": "option",
       "text": "Bottles"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3045,
+      "line": 3043,
       "kind": "text",
       "tag": "option",
       "text": "Sachets"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3045,
+      "line": 3043,
       "kind": "text",
       "tag": "option",
       "text": "Drops"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3046,
+      "line": 3044,
       "kind": "text",
       "tag": "label",
       "text": "Date"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3047,
+      "line": 3045,
       "kind": "text",
       "tag": "span",
       "text": "(optional)"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3049,
+      "line": 3047,
       "kind": "text",
       "tag": "button",
       "text": "Save stock update"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3051,
+      "line": 3049,
       "kind": "text",
       "tag": "h3",
       "text": "Recent stock changes"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3057,
+      "line": 3055,
       "kind": "text",
       "tag": "h2",
       "text": "Emergency Help"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3057,
+      "line": 3055,
       "kind": "text",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3058,
+      "line": 3056,
       "kind": "text",
       "tag": "strong",
       "text": "Possible medical emergency?"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3059,
+      "line": 3057,
       "kind": "text",
       "tag": "a",
       "text": "Call emergency services"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3059,
+      "line": 3057,
       "kind": "text",
       "tag": "a",
       "text": "Call ambulance"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3060,
+      "line": 3058,
       "kind": "text",
       "tag": "p",
       "text": "Finding the local emergency number. If no call button appears, use your local emergency number. A desktop browser may not be able to place a call."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3062,
+      "line": 3060,
       "kind": "text",
       "tag": "strong",
       "text": "Caregiver Chat"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3062,
+      "line": 3060,
       "kind": "text",
       "tag": "small",
       "text": "Message your linked caregiver"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3063,
+      "line": 3061,
       "kind": "text",
       "tag": "h3",
       "text": "Current location"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3063,
+      "line": 3061,
       "kind": "text",
       "tag": "p",
       "text": "Getting your location…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3064,
+      "line": 3062,
       "kind": "text",
       "tag": "button",
       "text": "Stop sharing location"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3064,
+      "line": 3062,
       "kind": "text",
       "tag": "button",
       "text": "Resolve event"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3067,
+      "line": 3065,
       "kind": "text",
       "tag": "h3",
       "text": "Linked patient emergencies"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3069,
+      "line": 3067,
       "kind": "text",
       "tag": "a",
       "text": "Open directions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3070,
+      "line": 3068,
       "kind": "text",
       "tag": "a",
       "text": "Call patient"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3070,
+      "line": 3068,
       "kind": "text",
       "tag": "button",
       "text": "Acknowledge"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3070,
+      "line": 3068,
       "kind": "text",
       "tag": "button",
       "text": "I am responding"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3070,
+      "line": 3068,
       "kind": "text",
       "tag": "strong",
       "text": "Patient Chat"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3070,
+      "line": 3068,
       "kind": "text",
       "tag": "small",
       "text": "Message this patient"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3071,
+      "line": 3069,
       "kind": "text",
       "tag": "summary",
       "text": "Patient medical profile"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3074,
+      "line": 3072,
       "kind": "text",
       "tag": "h3",
       "text": "Nearby hospitals"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3074,
+      "line": 3072,
       "kind": "text",
       "tag": "p",
       "text": "Finding nearby hospitals from your current location…"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3074,
+      "line": 3072,
       "kind": "text",
       "tag": "button",
       "text": "Search hospitals by city"
@@ -3534,553 +3534,553 @@
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 176,
-      "kind": "aria-label",
-      "tag": "select",
-      "text": "Language"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 217,
+      "line": 215,
       "kind": "placeholder",
       "tag": "input",
       "text": "Enter your email"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 229,
+      "line": 227,
       "kind": "placeholder",
       "tag": "input",
       "text": "Enter your password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 230,
+      "line": 228,
       "kind": "aria-label",
       "tag": "button",
       "text": "Show password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 291,
+      "line": 289,
       "kind": "placeholder",
       "tag": "input",
       "text": "you@example.com"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 306,
+      "line": 304,
       "kind": "placeholder",
       "tag": "input",
       "text": "At least 8 characters"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 314,
+      "line": 312,
       "kind": "placeholder",
       "tag": "input",
       "text": "Re-enter password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 355,
+      "line": 353,
       "kind": "placeholder",
       "tag": "input",
       "text": "you@example.com"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 365,
+      "line": 363,
       "kind": "placeholder",
       "tag": "input",
       "text": "At least 8 characters"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 366,
+      "line": 364,
       "kind": "aria-label",
       "tag": "button",
       "text": "Toggle password visibility"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 381,
+      "line": 379,
       "kind": "placeholder",
       "tag": "input",
       "text": "Re-enter password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 404,
+      "line": 402,
       "kind": "aria-label",
       "tag": "button",
       "text": "Select Country Code"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 412,
+      "line": 410,
       "kind": "placeholder",
       "tag": "input",
       "text": "Search country or code..."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 417,
+      "line": 415,
       "kind": "placeholder",
       "tag": "input",
       "text": "10-digit mobile number"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 426,
+      "line": 424,
       "kind": "placeholder",
       "tag": "input",
       "text": "dd-mm-yyyy"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 458,
+      "line": 456,
       "kind": "aria-label",
       "tag": "button",
       "text": "Select Emergency Country Code"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 466,
+      "line": 464,
       "kind": "placeholder",
       "tag": "input",
       "text": "Search country or code..."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 471,
+      "line": 469,
       "kind": "placeholder",
       "tag": "input",
       "text": "Emergency contact number"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 528,
+      "line": 526,
       "kind": "placeholder",
       "tag": "input",
       "text": "caregiver@example.com"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 628,
+      "line": 626,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 688,
+      "line": 686,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 734,
+      "line": 732,
       "kind": "aria-label",
       "tag": "button",
       "text": "Open navigation menu"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 747,
+      "line": 745,
       "kind": "aria-label",
       "tag": "button",
       "text": "Notifications"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 753,
+      "line": 751,
       "kind": "aria-label",
       "tag": "div",
       "text": "Notifications panel"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 775,
+      "line": 773,
       "kind": "aria-label",
       "tag": "button",
       "text": "Profile menu"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 779,
+      "line": 777,
       "kind": "aria-label",
       "tag": "aside",
       "text": "Main navigation"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 781,
+      "line": 779,
       "kind": "aria-label",
       "tag": "nav",
       "text": "Application pages"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 949,
+      "line": 947,
       "kind": "aria-label",
       "tag": "table",
       "text": "Today's medication schedule"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1004,
+      "line": 1002,
       "kind": "aria-label",
       "tag": "button",
       "text": "Hydration settings"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1008,
+      "line": 1006,
       "kind": "aria-label",
       "tag": "div",
       "text": "Water glass, 0 percent of daily goal"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1016,
+      "line": 1014,
       "kind": "aria-label",
       "tag": "div",
       "text": "Daily water goal"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1020,
+      "line": 1018,
       "kind": "aria-label",
       "tag": "div",
       "text": "Log water"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1035,
+      "line": 1033,
       "kind": "aria-label",
       "tag": "section",
       "text": "Shared patient health records"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1065,
+      "line": 1063,
       "kind": "title",
       "tag": "span",
       "text": "Mon"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1066,
+      "line": 1064,
       "kind": "title",
       "tag": "span",
       "text": "Tue"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1067,
+      "line": 1065,
       "kind": "title",
       "tag": "span",
       "text": "Wed"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1068,
+      "line": 1066,
       "kind": "title",
       "tag": "span",
       "text": "Thu"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1069,
+      "line": 1067,
       "kind": "title",
       "tag": "span",
       "text": "Fri"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1070,
+      "line": 1068,
       "kind": "title",
       "tag": "span",
       "text": "Sat"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1071,
+      "line": 1069,
       "kind": "title",
       "tag": "span",
       "text": "Sun"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1277,
+      "line": 1275,
       "kind": "placeholder",
       "tag": "input",
       "text": "e.g. Paracetamol"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1284,
+      "line": 1282,
       "kind": "placeholder",
       "tag": "input",
       "text": "e.g. 500 mg"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1289,
+      "line": 1287,
       "kind": "placeholder",
       "tag": "input",
       "text": "e.g. After food, with water"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1405,
+      "line": 1403,
       "kind": "title",
       "tag": "button",
       "text": "Export history as PDF"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1453,
+      "line": 1451,
       "kind": "aria-label",
       "tag": "div",
       "text": "Filter recorded dose actions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
+      "line": 1452,
+      "kind": "placeholder",
+      "tag": "input",
+      "text": "DD/MM/YYYY"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 1453,
+      "kind": "placeholder",
+      "tag": "input",
+      "text": "DD/MM/YYYY"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
       "line": 1454,
-      "kind": "placeholder",
-      "tag": "input",
-      "text": "DD/MM/YYYY"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 1455,
-      "kind": "placeholder",
-      "tag": "input",
-      "text": "DD/MM/YYYY"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 1456,
       "kind": "placeholder",
       "tag": "input",
       "text": "Medicine name"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1463,
+      "line": 1461,
       "kind": "aria-label",
       "tag": "table",
       "text": "Medication intake history"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1506,
+      "line": 1504,
       "kind": "aria-label",
       "tag": "div",
       "text": "Analytics date range"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 1907,
+      "line": 1905,
       "kind": "title",
       "tag": "button",
       "text": "Refresh insights"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2044,
+      "line": 2042,
       "kind": "title",
       "tag": "button",
       "text": "Export vitals as PDF"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2227,
+      "line": 2225,
       "kind": "placeholder",
       "tag": "textarea",
       "text": "Any additional observations..."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2306,
+      "line": 2304,
       "kind": "aria-label",
       "tag": "table",
       "text": "Vitals log history"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2334,
+      "line": 2332,
       "kind": "placeholder",
       "tag": "input",
       "text": "Enter a city or area to find hospitals"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2334,
+      "line": 2332,
       "kind": "aria-label",
       "tag": "div",
       "text": "Place suggestions"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2335,
+      "line": 2333,
       "kind": "aria-label",
       "tag": "div",
       "text": "Hospital listings and map"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2342,
+      "line": 2340,
       "kind": "aria-label",
       "tag": "div",
       "text": "Conversation messages"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2342,
+      "line": 2340,
       "kind": "placeholder",
       "tag": "textarea",
       "text": "Write a message"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2360,
+      "line": 2358,
       "kind": "title",
       "tag": "button",
       "text": "View conversation history"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2366,
+      "line": 2364,
       "kind": "title",
       "tag": "button",
       "text": "Start a new conversation"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2422,
+      "line": 2420,
       "kind": "placeholder",
       "tag": "textarea",
       "text": "Ask about health or medications..."
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2423,
+      "line": 2421,
       "kind": "aria-label",
       "tag": "button",
       "text": "Send message"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2460,
+      "line": 2458,
       "kind": "aria-label",
       "tag": "div",
       "text": "Profile menu"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2486,
+      "line": 2484,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close symptom form"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2531,
+      "line": 2529,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close symptom details"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2547,
+      "line": 2545,
       "kind": "aria-label",
       "tag": "button",
       "text": "Cancel symptom deletion"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2567,
+      "line": 2565,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close doctor health report"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2611,
+      "line": 2609,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close hydration settings"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2656,
+      "line": 2654,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close past conversations"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2680,
+      "line": 2678,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close dialog"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2694,
+      "line": 2692,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2701,
+      "line": 2699,
       "kind": "aria-label",
       "tag": "select",
       "text": "Language"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2707,
+      "line": 2705,
       "kind": "placeholder",
       "tag": "input",
       "text": "Your full name"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2709,
+      "line": 2707,
       "kind": "placeholder",
       "tag": "input",
       "text": "Include country code, e.g. +91 98765 43210"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2712,
+      "line": 2710,
       "kind": "placeholder",
       "tag": "input",
       "text": "Include country code"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2731,
+      "line": 2729,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close Care and Safety"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2741,
+      "line": 2739,
       "kind": "placeholder",
       "tag": "input",
       "text": "name@example.com"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2796,
+      "line": 2794,
+      "kind": "aria-label",
+      "tag": "button",
+      "text": "Close"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 2877,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close"
@@ -4088,33 +4088,54 @@
     {
       "file": "DoseBuddy_frontend/index.html",
       "line": 2879,
-      "kind": "aria-label",
-      "tag": "button",
-      "text": "Close"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 2881,
       "kind": "title",
       "tag": "button",
       "text": "Copy email"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2897,
+      "line": 2895,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2901,
+      "line": 2899,
       "kind": "placeholder",
       "tag": "input",
       "text": "Enter current password"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
+      "line": 2899,
+      "kind": "aria-label",
+      "tag": "button",
+      "text": "Toggle visibility"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 2900,
+      "kind": "placeholder",
+      "tag": "input",
+      "text": "At least 8 characters"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 2900,
+      "kind": "aria-label",
+      "tag": "button",
+      "text": "Toggle visibility"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
+      "line": 2901,
+      "kind": "placeholder",
+      "tag": "input",
+      "text": "Repeat new password"
+    },
+    {
+      "file": "DoseBuddy_frontend/index.html",
       "line": 2901,
       "kind": "aria-label",
       "tag": "button",
@@ -4122,56 +4143,28 @@
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2902,
-      "kind": "placeholder",
-      "tag": "input",
-      "text": "At least 8 characters"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 2902,
-      "kind": "aria-label",
-      "tag": "button",
-      "text": "Toggle visibility"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 2903,
-      "kind": "placeholder",
-      "tag": "input",
-      "text": "Repeat new password"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 2903,
-      "kind": "aria-label",
-      "tag": "button",
-      "text": "Toggle visibility"
-    },
-    {
-      "file": "DoseBuddy_frontend/index.html",
-      "line": 2940,
+      "line": 2938,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 2990,
+      "line": 2988,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3030,
+      "line": 3028,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close medicine stock details"
     },
     {
       "file": "DoseBuddy_frontend/index.html",
-      "line": 3057,
+      "line": 3055,
       "kind": "aria-label",
       "tag": "button",
       "text": "Close Emergency Help"
@@ -6868,135 +6861,129 @@
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 2003,
+      "line": 2004,
       "kind": "placeholder",
       "text": "Enter medicine name..."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 2076,
+      "line": 2077,
       "kind": "placeholder",
       "text": "Enter medicine name..."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 2280,
+      "line": 2281,
       "kind": "placeholder",
       "text": "Describe your symptoms..."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3069,
+      "line": 3070,
       "kind": "message",
       "text": "Keep taking your scheduled doses consistently for optimal health outcomes."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3070,
+      "line": 3071,
       "kind": "message",
       "text": "Maintaining a daily routine helps establish strong adherence habits."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3071,
+      "line": 3072,
       "kind": "message",
       "text": "Regularly logging your vitals and BMI provides valuable long-term health trends."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3072,
+      "line": 3073,
       "kind": "message",
       "text": "Always discuss medication adjustments with your physician or pharmacist."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3097,
+      "line": 3098,
       "kind": "message",
       "text": "DoseBuddy API is running"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3107,
+      "line": 3108,
       "kind": "message",
       "text": "Invalid request"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3109,
+      "line": 3110,
       "kind": "message",
       "text": "Enter a valid email address"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3111,
+      "line": 3112,
       "kind": "message",
       "text": "Gmail email verification supports ASCII email addresses only"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3114,
+      "line": 3115,
       "kind": "message",
       "text": "Email verification is temporarily unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3125,
+      "line": 3126,
       "kind": "message",
       "text": "Request received. If no code arrives, please try again later."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3129,
+      "line": 3130,
       "kind": "message",
       "text": "Email already registered. Sign in or use Forgot password."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3132,
+      "line": 3134,
       "kind": "message",
       "text": "Please wait before requesting another code."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3133,
+      "line": 3135,
       "kind": "message",
       "text": "Request received. If no code arrives, please try again later."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3137,
+      "line": 3139,
       "kind": "message",
       "text": "Delivery could not be confirmed. If a code arrives, enter it; otherwise wait before requesting another."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3138,
+      "line": 3140,
       "kind": "message",
       "text": "Email verification is temporarily unavailable. Please try again later."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3145,
+      "line": 3147,
       "kind": "message",
       "text": "Invalid verification request"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3150,
+      "line": 3152,
       "kind": "message",
       "text": "Invalid or expired code"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3162,
+      "line": 3164,
       "kind": "message",
       "text": "Invalid reset request"
-    },
-    {
-      "file": "cloudflare-worker/index.ts",
-      "line": 3168,
-      "kind": "message",
-      "text": "Invalid or expired code"
     },
     {
       "file": "cloudflare-worker/index.ts",
@@ -7008,157 +6995,157 @@
       "file": "cloudflare-worker/index.ts",
       "line": 3172,
       "kind": "message",
-      "text": "Password reset. Please sign in again."
+      "text": "Invalid or expired code"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3179,
+      "line": 3174,
       "kind": "message",
-      "text": "Invalid Google credential"
+      "text": "Password reset. Please sign in again."
     },
     {
       "file": "cloudflare-worker/index.ts",
       "line": 3181,
       "kind": "message",
+      "text": "Invalid Google credential"
+    },
+    {
+      "file": "cloudflare-worker/index.ts",
+      "line": 3183,
+      "kind": "message",
       "text": "Google sign-in is temporarily unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3184,
+      "line": 3186,
       "kind": "message",
       "text": "Google sign-in could not be verified"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3196,
+      "line": 3198,
       "kind": "message",
       "text": "Account unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3204,
+      "line": 3206,
       "kind": "message",
       "text": "An account already uses this email. Sign in with your password, then link Google in Profile Settings."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3218,
+      "line": 3220,
       "kind": "message",
       "text": "Enter your name and choose Patient or Caregiver"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3225,
+      "line": 3227,
       "kind": "message",
       "text": "Review the optional profile details"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3227,
+      "line": 3229,
       "kind": "message",
       "text": "Accept the Terms & Conditions before creating an account"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3252,
+      "line": 3254,
       "kind": "message",
       "text": "This account or Google identity is already registered. Please try signing in."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3262,
+      "line": 3264,
       "kind": "message",
       "text": "Google sign-in is temporarily unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3266,
+      "line": 3268,
       "kind": "message",
       "text": "Internal server error"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3274,
+      "line": 3276,
       "kind": "message",
       "text": "Invalid JSON in request body"
-    },
-    {
-      "file": "cloudflare-worker/index.ts",
-      "line": 3289,
-      "kind": "message",
-      "text": "Name, email and password are required"
-    },
-    {
-      "file": "cloudflare-worker/index.ts",
-      "line": 3290,
-      "kind": "message",
-      "text": "Invalid account details"
     },
     {
       "file": "cloudflare-worker/index.ts",
       "line": 3291,
       "kind": "message",
-      "text": "You must accept the Terms & Conditions to create an account"
+      "text": "Name, email and password are required"
     },
     {
       "file": "cloudflare-worker/index.ts",
       "line": 3292,
       "kind": "message",
+      "text": "Invalid account details"
+    },
+    {
+      "file": "cloudflare-worker/index.ts",
+      "line": 3293,
+      "kind": "message",
+      "text": "You must accept the Terms & Conditions to create an account"
+    },
+    {
+      "file": "cloudflare-worker/index.ts",
+      "line": 3294,
+      "kind": "message",
       "text": "Password must be 8–128 characters"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3303,
+      "line": 3305,
       "kind": "message",
       "text": "Verify your email before creating an account"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3307,
+      "line": 3309,
       "kind": "message",
       "text": "Email already in use"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3333,
+      "line": 3335,
       "kind": "message",
       "text": "Email already in use"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3348,
+      "line": 3350,
       "kind": "message",
       "text": "Invalid JSON in request body"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3352,
+      "line": 3354,
       "kind": "message",
       "text": "Email and password are required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3358,
+      "line": 3360,
       "kind": "message",
       "text": "Invalid email or password"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3362,
+      "line": 3364,
       "kind": "message",
       "text": "Invalid email or password"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3381,
+      "line": 3383,
       "kind": "message",
       "text": "Invalid JSON in request body"
-    },
-    {
-      "file": "cloudflare-worker/index.ts",
-      "line": 3384,
-      "kind": "message",
-      "text": "Invalid or expired refresh token"
     },
     {
       "file": "cloudflare-worker/index.ts",
@@ -7168,1441 +7155,1447 @@
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3391,
+      "line": 3388,
+      "kind": "message",
+      "text": "Invalid or expired refresh token"
+    },
+    {
+      "file": "cloudflare-worker/index.ts",
+      "line": 3393,
       "kind": "message",
       "text": "Unauthorized"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3395,
+      "line": 3397,
       "kind": "message",
       "text": "Signed out from all devices"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3404,
+      "line": 3406,
       "kind": "message",
       "text": "Email already verified"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3406,
+      "line": 3408,
       "kind": "message",
       "text": "Gmail email verification supports ASCII email addresses only"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3408,
+      "line": 3410,
       "kind": "message",
       "text": "Email verification is temporarily unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3412,
+      "line": 3415,
       "kind": "message",
       "text": "Check your email for a verification code."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3413,
+      "line": 3416,
       "kind": "message",
       "text": "Verification is unavailable. Please try again later."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3420,
+      "line": 3423,
       "kind": "message",
       "text": "Enter a valid six-digit code"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3425,
+      "line": 3428,
       "kind": "message",
       "text": "Invalid or expired code"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3435,
+      "line": 3438,
       "kind": "message",
       "text": "Password and Google credential are required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3436,
+      "line": 3439,
       "kind": "message",
       "text": "Google linking is temporarily unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3438,
+      "line": 3441,
       "kind": "message",
       "text": "Confirm your current password to link Google"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3441,
+      "line": 3444,
       "kind": "message",
       "text": "Google sign-in could not be verified"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3442,
+      "line": 3445,
       "kind": "message",
       "text": "Choose the Google account with your DoseBuddy email address"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3449,
+      "line": 3452,
       "kind": "message",
       "text": "This Google account is already linked"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3452,
+      "line": 3455,
       "kind": "message",
       "text": "A Google account is already linked"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3458,
+      "line": 3461,
       "kind": "message",
       "text": "This Google account is already linked"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3464,
+      "line": 3467,
       "kind": "message",
       "text": "Water tracking is available to patients only"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3466,
+      "line": 3469,
       "kind": "message",
       "text": "Set your account time zone before tracking water"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3474,
+      "line": 3477,
       "kind": "message",
       "text": "Choose 1 to 30 days"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3484,
+      "line": 3487,
       "kind": "message",
       "text": "Invalid request"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3486,
+      "line": 3489,
       "kind": "message",
       "text": "Enter a whole amount from 1 to 2000 ml"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3488,
+      "line": 3491,
       "kind": "message",
       "text": "A valid request ID is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3497,
+      "line": 3500,
       "kind": "message",
       "text": "This request ID was used for another amount"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3505,
+      "line": 3508,
       "kind": "message",
       "text": "Invalid entry"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3510,
+      "line": 3513,
       "kind": "message",
       "text": "No water entry to undo"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3511,
+      "line": 3514,
       "kind": "message",
       "text": "Only the latest entry can be undone"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3521,
+      "line": 3524,
       "kind": "message",
       "text": "Invalid request"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3523,
+      "line": 3526,
       "kind": "message",
       "text": "Invalid reminder setting"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3526,
+      "line": 3529,
       "kind": "message",
       "text": "Water reminders stay off with a clinician fluid limit"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3528,
+      "line": 3531,
       "kind": "message",
       "text": "Choose a valid reminder interval"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3532,
+      "line": 3535,
       "kind": "message",
       "text": "Choose valid waking and quiet hours"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3533,
+      "line": 3536,
       "kind": "message",
       "text": "Invalid pause setting"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3546,
+      "line": 3549,
       "kind": "message",
       "text": "Choose a one-hour snooze or resume reminders"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3550,
+      "line": 3553,
       "kind": "message",
       "text": "Enable water reminders before snoozing"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3554,
+      "line": 3557,
       "kind": "message",
       "text": "Water tracking is awaiting database setup"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3560,
+      "line": 3563,
       "kind": "message",
       "text": "Only patients can manage their symptom records"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3574,
+      "line": 3577,
       "kind": "message",
       "text": "Invalid JSON request body"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3581,
+      "line": 3584,
       "kind": "message",
       "text": "Choose one of your own medications"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3595,
+      "line": 3598,
       "kind": "message",
       "text": "Quick symptom logging requires the existing symptom_entries schema"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3603,
+      "line": 3606,
       "kind": "message",
       "text": "Only patients can access their symptom records"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3607,
+      "line": 3610,
       "kind": "message",
       "text": "Invalid symptom record identifier"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3612,
+      "line": 3615,
       "kind": "message",
       "text": "Symptom record not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3617,
+      "line": 3620,
       "kind": "message",
       "text": "Invalid JSON request body"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3623,
+      "line": 3626,
       "kind": "message",
       "text": "Symptom record not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3627,
+      "line": 3630,
       "kind": "message",
       "text": "Choose one of your own medications"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3644,
+      "line": 3647,
       "kind": "message",
       "text": "Symptom record not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3648,
+      "line": 3651,
       "kind": "message",
       "text": "Quick symptom logging requires the existing symptom_entries schema"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3657,
+      "line": 3660,
       "kind": "message",
       "text": "Only a patient can invite a caregiver"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3659,
+      "line": 3662,
       "kind": "message",
       "text": "Invalid JSON"
-    },
-    {
-      "file": "cloudflare-worker/index.ts",
-      "line": 3663,
-      "kind": "message",
-      "text": "Enter a valid caregiver account email"
     },
     {
       "file": "cloudflare-worker/index.ts",
       "line": 3666,
       "kind": "message",
-      "text": "Review the selected permissions and confirm consent before sending"
+      "text": "Enter a valid caregiver account email"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3670,
+      "line": 3669,
       "kind": "message",
-      "text": "The invited account must have the caregiver role"
+      "text": "Review the selected permissions and confirm consent before sending"
     },
     {
       "file": "cloudflare-worker/index.ts",
       "line": 3673,
       "kind": "message",
+      "text": "The invited account must have the caregiver role"
+    },
+    {
+      "file": "cloudflare-worker/index.ts",
+      "line": 3676,
+      "kind": "message",
       "text": "Invitation limit reached. Try again tomorrow."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3677,
+      "line": 3680,
       "kind": "message",
       "text": "An invitation is already pending for this email"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3687,
+      "line": 3690,
       "kind": "message",
       "text": "Caregiver support requires the caregiver database migration"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3688,
+      "line": 3691,
       "kind": "message",
       "text": "An invitation is already pending for this email"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3694,
+      "line": 3697,
       "kind": "message",
       "text": "Caregiver account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3706,
+      "line": 3709,
       "kind": "message",
       "text": "Caregiver support database migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3713,
+      "line": 3716,
       "kind": "message",
       "text": "Caregiver account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3740,
+      "line": 3743,
       "kind": "message",
       "text": "Invitation is expired, canceled, or not addressed to this account"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3742,
+      "line": 3745,
       "kind": "message",
       "text": "Caregiver support database migration is required"
-    },
-    {
-      "file": "cloudflare-worker/index.ts",
-      "line": 3748,
-      "kind": "message",
-      "text": "Patient or caregiver account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
       "line": 3751,
       "kind": "message",
+      "text": "Patient or caregiver account required"
+    },
+    {
+      "file": "cloudflare-worker/index.ts",
+      "line": 3754,
+      "kind": "message",
       "text": "Caregiver chat migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3756,
+      "line": 3759,
       "kind": "message",
       "text": "Patient or caregiver account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3758,
+      "line": 3761,
       "kind": "message",
       "text": "Invalid conversation"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3765,
+      "line": 3768,
       "kind": "message",
       "text": "Conversation unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3769,
+      "line": 3772,
       "kind": "message",
       "text": "Invalid message cursor"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3776,
+      "line": 3779,
       "kind": "message",
       "text": "Enter a message up to 2000 characters"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3778,
+      "line": 3781,
       "kind": "message",
       "text": "Conversation unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3781,
+      "line": 3784,
       "kind": "message",
       "text": "Unsupported conversation action"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3782,
+      "line": 3785,
       "kind": "message",
       "text": "Caregiver chat migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3787,
+      "line": 3790,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3799,
+      "line": 3802,
       "kind": "message",
       "text": "Caregiver support database migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3806,
+      "line": 3809,
       "kind": "message",
       "text": "Caregiver account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3817,
+      "line": 3820,
       "kind": "message",
       "text": "Caregiver support database migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3826,
+      "line": 3829,
       "kind": "message",
       "text": "Caregiver account required"
-    },
-    {
-      "file": "cloudflare-worker/index.ts",
-      "line": 3828,
-      "kind": "message",
-      "text": "Patient not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
       "line": 3831,
       "kind": "message",
+      "text": "Patient not found"
+    },
+    {
+      "file": "cloudflare-worker/index.ts",
+      "line": 3834,
+      "kind": "message",
       "text": "Patient has not shared this information"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3854,
+      "line": 3857,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3861,
+      "line": 3864,
       "kind": "message",
       "text": "Relationship not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3874,
+      "line": 3877,
       "kind": "message",
       "text": "Invalid JSON"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3876,
+      "line": 3879,
       "kind": "message",
       "text": "Invalid permissions or missing consent"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3883,
+      "line": 3886,
       "kind": "message",
       "text": "Relationship not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3885,
+      "line": 3888,
       "kind": "message",
       "text": "Caregiver support database migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3892,
+      "line": 3895,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3897,
+      "line": 3900,
       "kind": "message",
       "text": "Pending invitation not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3899,
+      "line": 3902,
       "kind": "message",
       "text": "Caregiver support database migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3905,
+      "line": 3908,
       "kind": "message",
       "text": "Patient or caregiver account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3907,
+      "line": 3910,
       "kind": "message",
       "text": "Invalid JSON"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3909,
+      "line": 3912,
       "kind": "message",
       "text": "Enter at least three characters for place suggestions"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3933,
+      "line": 3936,
       "kind": "message",
       "text": "Patient or caregiver account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3935,
+      "line": 3938,
       "kind": "message",
       "text": "Invalid JSON"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3937,
+      "line": 3940,
       "kind": "message",
       "text": "Enter a city or neighborhood, or allow location access for a nearby search"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 3938,
+      "line": 3941,
       "kind": "message",
       "text": "Selected Google place cannot be resolved on this server. Search by its name instead."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4013,
+      "line": 4016,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4015,
+      "line": 4018,
       "kind": "message",
       "text": "Valid message is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4022,
+      "line": 4025,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4025,
+      "line": 4028,
       "kind": "message",
       "text": "Valid emergency alert details are required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4029,
+      "line": 4032,
       "kind": "message",
       "text": "Emergency event unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4057,
+      "line": 4060,
       "kind": "message",
       "text": "Invalid emergency event"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4062,
+      "line": 4065,
       "kind": "message",
       "text": "Emergency event not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4065,
+      "line": 4068,
       "kind": "message",
       "text": "Invalid emergency action"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4074,
+      "line": 4077,
       "kind": "message",
       "text": "Emergency action not permitted"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4079,
+      "line": 4082,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4088,
+      "line": 4091,
       "kind": "message",
       "text": "Invalid emergency profile"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4097,
+      "line": 4100,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4103,
+      "line": 4106,
       "kind": "message",
       "text": "Emergency sharing migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4109,
+      "line": 4112,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4113,
+      "line": 4116,
       "kind": "message",
       "text": "Explicit, current emergency-sharing consent is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4117,
+      "line": 4120,
       "kind": "message",
       "text": "Invalid caregiver"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4122,
+      "line": 4125,
       "kind": "message",
       "text": "Link an approved caregiver before enabling alerts or location sharing"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4124,
+      "line": 4127,
       "kind": "message",
       "text": "Caregiver is not approved for this account"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4134,
+      "line": 4137,
       "kind": "message",
       "text": "Emergency sharing migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4140,
+      "line": 4143,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4142,
+      "line": 4145,
       "kind": "message",
       "text": "Valid emergency event is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4146,
+      "line": 4149,
       "kind": "message",
       "text": "Emergency event not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4157,
+      "line": 4160,
       "kind": "message",
       "text": "Emergency sharing migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4165,
+      "line": 4168,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4167,
+      "line": 4170,
       "kind": "message",
       "text": "Invalid JSON"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4172,
+      "line": 4175,
       "kind": "message",
       "text": "Enter a short update (up to 240 characters) for an approved caregiver"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4179,
+      "line": 4182,
       "kind": "message",
       "text": "This caregiver has not been approved for patient updates"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4182,
+      "line": 4185,
       "kind": "message",
       "text": "Daily update limit reached for this caregiver"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4185,
+      "line": 4189,
       "kind": "message",
       "text": "This caregiver has no active browser notification subscription"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4222,
+      "line": 4226,
       "kind": "message",
       "text": "No caregiver notification was accepted; check the caregiver subscription and try a new patient-approved update"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4224,
+      "line": 4228,
       "kind": "message",
       "text": "Caregiver support database migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4243,
+      "line": 4247,
       "kind": "message",
       "text": "Provide a valid date range using YYYY-MM-DD with start on or before end."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4265,
+      "line": 4269,
       "kind": "message",
       "text": "Report dates cannot be in the future and the range cannot exceed 366 days."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4498,
+      "line": 4502,
       "kind": "message",
       "text": "Database connection check failed"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4626,
+      "line": 4630,
       "kind": "message",
       "text": "Conversation deleted"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4629,
+      "line": 4633,
       "kind": "message",
       "text": "Conversation deleted"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4799,
+      "line": 4803,
       "kind": "message",
       "text": "No file uploaded"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4845,
+      "line": 4849,
       "kind": "message",
       "text": "Unsupported content type"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4849,
+      "line": 4853,
       "kind": "message",
       "text": "No image or text data provided for extraction"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4910,
+      "line": 4914,
       "kind": "message",
       "text": "Medicine stock migration is required before stock or course reminders can be saved"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4913,
+      "line": 4917,
       "kind": "message",
       "text": "Medication schema is not ready. Please contact support."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4936,
+      "line": 4940,
       "kind": "message",
       "text": "date must be in YYYY-MM-DD format"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4996,
+      "line": 5000,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 4998,
+      "line": 5002,
       "kind": "message",
       "text": "Set a valid time zone in your profile to calculate refill reminders"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5005,
+      "line": 5009,
       "kind": "message",
       "text": "Medicine stock migration is required before refill reminders are available"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5016,
+      "line": 5020,
       "kind": "message",
       "text": "Reminder not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5019,
+      "line": 5023,
       "kind": "message",
       "text": "Medicine stock migration is required before refill reminders are available"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5033,
+      "line": 5037,
       "kind": "message",
       "text": "Medicine not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5050,
+      "line": 5054,
       "kind": "message",
       "text": "Patient account required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5063,
+      "line": 5067,
       "kind": "message",
       "text": "Enter a valid quantity, unit, date, reason and request key"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5067,
+      "line": 5071,
       "kind": "message",
       "text": "Medicine not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5076,
+      "line": 5080,
       "kind": "message",
       "text": "Medicine stock migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5120,
+      "line": 5124,
       "kind": "message",
       "text": "Streak history migration is required before editing a medicine"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5145,
+      "line": 5149,
       "kind": "message",
       "text": "Streak history migration is required before deleting a medicine"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5165,
+      "line": 5169,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5166,
+      "line": 5170,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5171,
+      "line": 5175,
       "kind": "message",
       "text": "date must be in YYYY-MM-DD format"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5178,
+      "line": 5182,
       "kind": "message",
       "text": "A date is required when the user's time zone is unavailable"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5287,
+      "line": 5291,
       "kind": "message",
       "text": "Unable to load scheduled doses"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5304,
+      "line": 5308,
       "kind": "message",
       "text": "Invalid dose slot"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5313,
+      "line": 5317,
       "kind": "message",
       "text": "Missing required fields"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5315,
+      "line": 5319,
       "kind": "message",
       "text": "Invalid dose status"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5453,
+      "line": 5457,
       "kind": "message",
       "text": "This dose has already been marked missed. The one-hour deadline has passed."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5454,
+      "line": 5458,
       "kind": "message",
       "text": "This dose is not scheduled to be taken yet."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5455,
+      "line": 5459,
       "kind": "message",
       "text": "This dose is not yet past its one-hour deadline."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5456,
+      "line": 5460,
       "kind": "message",
       "text": "This dose is already taken, skipped, or missed and cannot be changed."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5466,
+      "line": 5470,
       "kind": "message",
       "text": "Dose status could not be saved because of a server error. Please try again."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5474,
+      "line": 5478,
       "kind": "message",
       "text": "Invalid JSON in request body"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5653,
+      "line": 5657,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5684,
+      "line": 5688,
       "kind": "message",
       "text": "Invalid dose slot"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5709,
+      "line": 5713,
       "kind": "message",
       "text": "This dose is no longer available to snooze"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5717,
+      "line": 5721,
       "kind": "message",
       "text": "minutes must be 10, 15, 20, 30, or 60"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5776,
+      "line": 5780,
       "kind": "message",
       "text": "Snooze could not be saved because of a server error. Please try again."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5778,
+      "line": 5782,
       "kind": "message",
       "text": "Snooze is not available on this deployment"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5792,
+      "line": 5796,
       "kind": "message",
       "text": "A valid IANA time zone is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5806,
+      "line": 5810,
       "kind": "message",
       "text": "Streak history migration is required before changing time zones"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5814,
+      "line": 5818,
       "kind": "message",
       "text": "Time-zone storage is not available yet; medication reminders cannot be scheduled until setup is completed."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5821,
+      "line": 5825,
       "kind": "message",
       "text": "Missing subscription data"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5831,
+      "line": 5835,
       "kind": "message",
       "text": "Invalid push subscription"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5834,
+      "line": 5838,
       "kind": "message",
       "text": "Invalid IANA time zone"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5860,
+      "line": 5864,
       "kind": "message",
       "text": "Push subscription registered"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5864,
+      "line": 5868,
       "kind": "message",
       "text": "Failed to register push subscription"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5889,
+      "line": 5893,
       "kind": "message",
       "text": "Push subscription removed"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5892,
+      "line": 5896,
       "kind": "message",
       "text": "Failed to remove push subscription"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5898,
+      "line": 5902,
       "kind": "message",
       "text": "VAPID not configured"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5907,
+      "line": 5911,
       "kind": "message",
       "text": "Background push is unavailable because the Worker is missing its VAPID configuration."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5911,
+      "line": 5915,
       "kind": "message",
       "text": "This device's push registration is invalid. Enable notifications again."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5919,
+      "line": 5923,
       "kind": "message",
       "text": "This device's push registration is invalid. Enable notifications again."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5925,
+      "line": 5929,
       "kind": "message",
       "text": "This device's push registration is invalid. Enable notifications again."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 5950,
+      "line": 5954,
       "kind": "message",
       "text": "Too many test notifications. Please wait a minute before trying again."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6017,
+      "line": 6021,
       "kind": "message",
       "text": "Push subscription storage is not installed. Apply the notification database migration."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6021,
+      "line": 6025,
       "kind": "message",
       "text": "The server could not run the push test."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6036,
+      "line": 6040,
       "kind": "message",
       "text": "In-app notification migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6049,
+      "line": 6053,
       "kind": "message",
       "text": "Invalid notification"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6060,
+      "line": 6064,
       "kind": "message",
       "text": "In-app notification migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6073,
+      "line": 6077,
       "kind": "message",
       "text": "Notification not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6100,
+      "line": 6104,
       "kind": "message",
       "text": "Missed notification history is not installed."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6102,
+      "line": 6106,
       "kind": "message",
       "text": "Missed notification migration is required."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6116,
+      "line": 6120,
       "kind": "message",
       "text": "Notification not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6118,
+      "line": 6122,
       "kind": "message",
       "text": "Missed notification history is not installed."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6127,
+      "line": 6131,
       "kind": "message",
       "text": "Missed notification history is not installed."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6138,
+      "line": 6142,
       "kind": "message",
       "text": "Missed notification migration is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6152,
+      "line": 6156,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6153,
+      "line": 6157,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6180,
+      "line": 6184,
       "kind": "label",
       "text": "`${label} · device ${index + 1}`"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6182,
+      "line": 6186,
       "kind": "label",
       "text": "`${label} · device ${index + 1}`"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6282,
+      "line": 6286,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6283,
+      "line": 6287,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6289,
+      "line": 6293,
       "kind": "message",
       "text": "History page must be 0 to 20 and size must be 1 to 100"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6297,
+      "line": 6301,
       "kind": "message",
       "text": "Invalid history filter"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6322,
+      "line": 6326,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6323,
+      "line": 6327,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6361,
+      "line": 6365,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6362,
+      "line": 6366,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6459,
+      "line": 6463,
       "kind": "message",
       "text": "Height must be between 50 and 300 cm"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6460,
+      "line": 6464,
       "kind": "message",
       "text": "Weight must be between 20 and 500 kg"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6491,
+      "line": 6495,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6492,
+      "line": 6496,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6502,
+      "line": 6506,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6503,
+      "line": 6507,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6513,
+      "line": 6517,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6514,
+      "line": 6518,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6531,
+      "line": 6535,
       "kind": "message",
       "text": "At least one vital measurement is required"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6558,
+      "line": 6562,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6559,
+      "line": 6563,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6569,
+      "line": 6573,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6570,
+      "line": 6574,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6580,
+      "line": 6584,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6581,
+      "line": 6585,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6590,
+      "line": 6594,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6591,
+      "line": 6595,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6617,
+      "line": 6621,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6618,
+      "line": 6622,
       "kind": "message",
       "text": "Access denied"
-    },
-    {
-      "file": "cloudflare-worker/index.ts",
-      "line": 6697,
-      "kind": "message",
-      "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
       "line": 6701,
       "kind": "message",
+      "text": "User not found"
+    },
+    {
+      "file": "cloudflare-worker/index.ts",
+      "line": 6705,
+      "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6725,
+      "line": 6729,
       "kind": "message",
       "text": "User not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6726,
+      "line": 6730,
       "kind": "message",
       "text": "Access denied"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6747,
+      "line": 6751,
       "kind": "message",
       "text": "Unsupported language"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6752,
+      "line": 6756,
       "kind": "message",
       "text": "Language preference is not available until the database migration is applied."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6785,
+      "line": 6789,
       "kind": "message",
       "text": "Current password is incorrect"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6786,
+      "line": 6790,
       "kind": "message",
       "text": "Password must be at least 8 characters"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6788,
+      "line": 6792,
       "kind": "message",
       "text": "Password changed successfully. Sign in again on all devices."
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6791,
+      "line": 6795,
       "kind": "message",
       "text": "Not found"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6797,
+      "line": 6801,
       "kind": "message",
       "text": "Internal server error"
     },
     {
       "file": "cloudflare-worker/index.ts",
-      "line": 6800,
+      "line": 6804,
       "kind": "message",
       "text": "Internal server error"
     }
@@ -8637,6 +8630,7 @@
     "cloudflare-worker/quick-symptoms.ts",
     "cloudflare-worker/relationship-chat.ts",
     "cloudflare-worker/scheduling.ts",
+    "cloudflare-worker/server-localization.ts",
     "cloudflare-worker/streak-history.ts",
     "cloudflare-worker/streaks.ts",
     "cloudflare-worker/tidb-db.ts",
@@ -8673,6 +8667,7 @@
     "cloudflare-worker/quick-symptoms.ts": 0,
     "cloudflare-worker/relationship-chat.ts": 0,
     "cloudflare-worker/scheduling.ts": 0,
+    "cloudflare-worker/server-localization.ts": 0,
     "cloudflare-worker/streak-history.ts": 0,
     "cloudflare-worker/streaks.ts": 0,
     "cloudflare-worker/tidb-db.ts": 0,
@@ -8683,27 +8678,27 @@
     {
       "code": "en",
       "status": "source",
-      "translated": 191,
-      "total": 191,
+      "translated": 208,
+      "total": 208,
       "missing": 0,
-      "sameAsEnglish": 191,
+      "sameAsEnglish": 208,
       "humanReviewed": 0
     },
     {
       "code": "as",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "bn",
       "status": "draft",
-      "translated": 25,
-      "total": 191,
-      "missing": 166,
+      "translated": 36,
+      "total": 208,
+      "missing": 172,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8711,8 +8706,8 @@
       "code": "brx",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8720,35 +8715,35 @@
       "code": "doi",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "gu",
       "status": "draft",
-      "translated": 25,
-      "total": 191,
-      "missing": 166,
+      "translated": 36,
+      "total": 208,
+      "missing": 172,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "hi",
       "status": "draft",
-      "translated": 49,
-      "total": 191,
-      "missing": 142,
+      "translated": 60,
+      "total": 208,
+      "missing": 148,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "kn",
       "status": "draft",
-      "translated": 25,
-      "total": 191,
-      "missing": 166,
+      "translated": 36,
+      "total": 208,
+      "missing": 172,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8756,8 +8751,8 @@
       "code": "kok",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8765,8 +8760,8 @@
       "code": "ks",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8774,17 +8769,17 @@
       "code": "mai",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "ml",
       "status": "draft",
-      "translated": 25,
-      "total": 191,
-      "missing": 166,
+      "translated": 36,
+      "total": 208,
+      "missing": 172,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8792,17 +8787,17 @@
       "code": "mni",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "mr",
       "status": "draft",
-      "translated": 25,
-      "total": 191,
-      "missing": 166,
+      "translated": 36,
+      "total": 208,
+      "missing": 172,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8810,8 +8805,8 @@
       "code": "ne",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8819,8 +8814,8 @@
       "code": "or",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8828,8 +8823,8 @@
       "code": "pa",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8837,8 +8832,8 @@
       "code": "sa",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8846,8 +8841,8 @@
       "code": "sat",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
@@ -8855,35 +8850,35 @@
       "code": "sd",
       "status": "pending",
       "translated": 0,
-      "total": 191,
-      "missing": 191,
+      "total": 208,
+      "missing": 208,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "ta",
       "status": "draft",
-      "translated": 25,
-      "total": 191,
-      "missing": 166,
+      "translated": 36,
+      "total": 208,
+      "missing": 172,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "te",
       "status": "draft",
-      "translated": 178,
-      "total": 191,
-      "missing": 13,
+      "translated": 189,
+      "total": 208,
+      "missing": 19,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     },
     {
       "code": "ur",
       "status": "draft",
-      "translated": 25,
-      "total": 191,
-      "missing": 166,
+      "translated": 36,
+      "total": 208,
+      "missing": 172,
       "sameAsEnglish": 0,
       "humanReviewed": 0
     }

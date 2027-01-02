@@ -1,4 +1,5 @@
 export type NotificationEventType = "REMINDER" | "MISSED";
+import { serverText } from "./server-localization.ts";
 export type DeliveryOutcome = "CLAIMED" | "SENT" | "RETRY" | "EXPIRED" | "OBSOLETE" | "FAILED" | "UNCERTAIN";
 
 export interface DeliveryOccurrence {
@@ -94,30 +95,30 @@ export function canonicalDoseTag(userId: number, medicationId: number, localDate
   return `dose-${userId}-${medicationId}-${localDate}-${String(localTime).slice(0, 5).replace(":", "")}`;
 }
 
-export function missedNotificationBody(name: string, dosage: string, date: string, time: string): string {
+export function missedNotificationBody(name: string, dosage: string, date: string, time: string, language: unknown = "en"): string {
   const [hours, minutes] = time.slice(0, 5).split(":").map(Number);
   const displayTime = Number.isFinite(hours) && Number.isFinite(minutes)
     ? `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}` : time;
-  return `You missed ${name.slice(0, 150)} — ${dosage.slice(0, 100)}, scheduled for ${displayTime} on ${date}.`;
+  return serverText("notifications.missedDoseBody", language, { name: name.slice(0, 150), dosage: dosage.slice(0, 100), time: displayTime, date });
 }
 
-export function reminderNotificationBody(name: string, dosage: string, time: string): string {
+export function reminderNotificationBody(name: string, dosage: string, time: string, language: unknown = "en"): string {
   const [hours, minutes] = time.slice(0, 5).split(":").map(Number);
   const displayTime = Number.isFinite(hours) && Number.isFinite(minutes)
     ? `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}` : time;
-  return `${name.slice(0, 150)} — ${dosage.slice(0, 100)}. Your scheduled dose is due at ${displayTime}.`;
+  return serverText("notifications.doseReminderBody", language, { name: name.slice(0, 150), dosage: dosage.slice(0, 100), time: displayTime });
 }
 
 /** Build the Web Push payload without asset URLs the frontend does not ship.
  * The service worker supplies its bundled fallback icon and badge when omitted.
  */
-export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: DoseNotificationDetails) {
+export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: DoseNotificationDetails, language: unknown = "en") {
   const eventId = notificationEventId(event);
   const tag = canonicalDoseTag(event.userId, event.medicationId, event.localDate, event.localTime);
   if (event.eventType === "REMINDER") {
     return {
-      title: "DoseBuddy – Medication Reminder",
-      body: reminderNotificationBody(dose.medicationName, dose.dosage, event.localTime),
+      title: serverText("notifications.doseReminderTitle", language),
+      body: reminderNotificationBody(dose.medicationName, dose.dosage, event.localTime, language),
       tag,
       data: { type: "dose-reminder", doseId: eventId, userId: event.userId, medicationId: event.medicationId, url: "/" },
       expiresAt: reminderExpiresAt(event),
@@ -127,8 +128,8 @@ export function buildDoseNotificationPayload(event: DeliveryOccurrence, dose: Do
   }
   return {
     expiresAt: Date.now() + 86400000,
-    title: "Medicine Missed",
-    body: missedNotificationBody(dose.medicationName, dose.dosage, event.localDate, event.localTime),
+    title: serverText("notifications.missedDoseTitle", language),
+    body: missedNotificationBody(dose.medicationName, dose.dosage, event.localDate, event.localTime, language),
     tag,
     data: { type: "missed-dose", doseId: eventId, userId: event.userId, medicationId: event.medicationId, url: "/" }
   };

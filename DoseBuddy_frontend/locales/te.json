@@ -11,5 +11,8 @@
   },
   "water": {
     "chosenGoal": "మీరు ఎంచుకున్న లక్ష్యం", "startingEstimate": "మార్చగల ప్రారంభ అంచనా", "goalProgress": "రోజువారీ లక్ష్యంలో {percent}%", "goalReached": "మీరు ఎంచుకున్న లక్ష్యం చేరుకుంది", "remaining": "ఇంకా {amount} మి.లీ.", "goalLabel": "రోజువారీ నీటి లక్ష్యం", "goalValue": "లక్ష్యం {goal} మి.లీ.లో {total} మి.లీ.", "goalGlass": "నీటి గ్లాసు, రోజువారీ లక్ష్యంలో {percent}%", "pausedToday": "ఈ రోజు నిలిపివేశారు", "remindersOn": "రిమైండర్లు ఆన్‌లో ఉన్నాయి", "remindersOff": "నీటి రిమైండర్లు ఆఫ్‌లో ఉన్నాయి.", "goalReminderOff": "లక్ష్యం చేరుకుంది; ఈ రోజు మరిన్ని రిమైండర్లు రావు.", "pausedReminder": "ఈ రోజు రిమైండర్లు నిలిపివేశారు.", "snoozedUntil": "{time} వరకు వాయిదా వేశారు.", "nextReminder": "తదుపరి రిమైండర్: {time}.", "noReminder": "ఈ మేల్కొని ఉండే సమయంలో రిమైండర్ లేదు.", "resume": "రిమైండర్లను తిరిగి ప్రారంభించండి", "snoozeOneHour": "రిమైండర్లను 1 గంట వాయిదా వేయండి"
-  }
+  },
+  "notifications": {"waterTitle":"నీరు తాగడానికి గుర్తు","waterBody":"నీరు తాగడానికి ఒక చిన్న గుర్తు. సమయం దొరికినప్పుడు DoseBuddyలో నమోదు చేయండి."},
+  "email": {"otpSubjectVerify":"మీ DoseBuddy ఇమెయిల్‌ను ధృవీకరించండి","otpSubjectReset":"మీ DoseBuddy పాస్‌వర్డ్‌ను మార్చండి","otpIntro":"మీ DoseBuddy కోడ్ {code}.","otpRegister":"నమోదు పూర్తి చేయడానికి దీన్ని ఉపయోగించండి.","otpVerify":"మీ ఇమెయిల్ చిరునామాను ధృవీకరించడానికి దీన్ని ఉపయోగించండి.","otpReset":"మీ పాస్‌వర్డ్‌ను మార్చడానికి దీన్ని ఉపయోగించండి.","otpExpiry":"ఇది 5 నిమిషాల్లో గడువు ముగుస్తుంది. మీరు అభ్యర్థించకపోతే ఈ ఇమెయిల్‌ను పట్టించుకోకండి."},
+  "caregiverNotifications": {"updateTitle":"DoseBuddy · రోగి సందేశం","updateBody":"రోగి తెలిపిన సమాచారం: {message}"}
 }
