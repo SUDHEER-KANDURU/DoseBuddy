@@ -7407,7 +7407,16 @@ async function loadCaregiverChat(force = false) {
         caregiverChatNode("caregiver-chat-state").textContent = "";
         renderCaregiverChatBadge(); renderCaregiverChatThreads();
         if (caregiverChatIsOpen()) { if (selected) await loadCaregiverChatMessages(force); else renderCaregiverChatMessages(); }
-    } catch (error) { if (currentUser?.id === owner) caregiverChatNode("caregiver-chat-state").textContent = error.message; }
+    } catch (error) {
+        if (currentUser?.id === owner) {
+            caregiverChatNode("caregiver-chat-state").textContent = error.message;
+            if (!caregiverChatThreads.length) {
+                caregiverChatNode("caregiver-chat-peer").textContent = "Conversation unavailable";
+                caregiverChatNode("caregiver-chat-messages").textContent = error.message;
+                caregiverChatNode("caregiver-chat-form").hidden = true;
+            }
+        }
+    }
     finally {
         caregiverChatLoading = false;
         if (caregiverChatLoadQueued) { caregiverChatLoadQueued = false; if (caregiverChatIsOpen()) void loadCaregiverChat(true); }

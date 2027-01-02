@@ -82,6 +82,27 @@ test("caregiver chat appears only inside an active patient's emergency", () => {
   assert.equal(loaded, 2);
 });
 
+test("chat setup failure replaces the loading label with an actionable state", async () => {
+  const source = app.slice(app.indexOf("async function loadCaregiverChat(force = false)"), app.indexOf('document.addEventListener("DOMContentLoaded", () => {', app.indexOf("async function loadCaregiverChat(force = false)")));
+  const nodes: Record<string, any> = {
+    "caregiver-chat-state": { textContent: "" },
+    "caregiver-chat-peer": { textContent: "Loading conversation…" },
+    "caregiver-chat-messages": { textContent: "" },
+    "caregiver-chat-form": { hidden: false }
+  };
+  const context = vm.createContext({ currentUser: { id: 45, role: "CAREGIVER" },
+    caregiverChatTargetPatientId: 17, caregiverChatOwnerId: 45, caregiverChatLoading: false,
+    caregiverChatLoadQueued: false, caregiverChatThreads: [],
+    caregiverChatIsOpen: () => true, caregiverChatNode: (id: string) => nodes[id],
+    caregiverChatApi: async () => { throw new Error("Chat is being set up. Please try again later."); }
+  });
+  vm.runInContext(`${source}; globalThis.load = loadCaregiverChat`, context);
+  await (context as any).load(true);
+  assert.equal(nodes["caregiver-chat-peer"].textContent, "Conversation unavailable");
+  assert.match(nodes["caregiver-chat-messages"].textContent, /Please try again later/);
+  assert.equal(nodes["caregiver-chat-form"].hidden, true);
+});
+
 test("Emergency Help chat card opens the existing conversation without closing the dialog", () => {
   const start = app.indexOf("    const open = event => {", app.indexOf("function caregiverChatIsOpen()"));
   const end = app.indexOf('    caregiverChatNode("caregiver-chat-older")', start);

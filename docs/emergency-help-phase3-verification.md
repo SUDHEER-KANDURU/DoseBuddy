@@ -1,5 +1,7 @@
 # Emergency Help Phase 3 — local browser verification
 
+**2 January 2027 update:** The previously pending production chat migration was applied with a guarded runner and reported `TIDB_CHAT_MIGRATION_PASS`. The earlier 503 screenshot showed the missing table before this change. The live chat conversation still needs a send/receive check.
+
 ## Scope and environment
 
 Tested the rebuilt frontend in the in-app Chromium browser against `tests/emergency-browser-fixture.mjs` on localhost. The fixture supplies synthetic patient and caregiver sessions and in-memory API responses; it does not contact production, run the real Worker, send push or email, or persist to MySQL/TiDB. Browser checks therefore verify rendered frontend interactions, not real delivery or deployed behavior. The fixture was stopped after testing.

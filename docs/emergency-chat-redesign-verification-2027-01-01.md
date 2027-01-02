@@ -1,5 +1,7 @@
 # Emergency Help and shared chat: local implementation review
 
+**2 January 2027 update:** The production `caregiver_chat_messages` migration was applied after a reported completed backup at 1 January 17:00 UTC. The guarded runner reported `TIDB_CHAT_MIGRATION_PASS mode=applied tables=37 columns=7 indexes=verified foreign_keys=verified`. The earlier pending-migration statements below describe the state of the 1 January review. A live chat send/receive check is still needed.
+
 Date: 1 January 2027. Scope: local verification of the Emergency Help and shared-chat changes. No deployment, production migration, or production data change was made for this work.
 
 ## Initial problems and causes
